@@ -1,0 +1,3 @@
+# Bound resistance to normal macOS operation
+
+Retreat will be designed to resist casual and moderately technical attempts to bypass an active Commitment, including attempts by a local administrator during a normally booted macOS session. The supported uninstaller must refuse to remove enforcement components until the Commitment expires, and deleting the UI app bundle must not remove the daemon-held Scope or stop enforcement. Retreat will not claim invincibility against Recovery Mode, alternate boot environments, MDM control, or erasing and reinstalling macOS. Exact enforcement, detection, and recovery mechanisms remain subject to technical validation and will be decided separately.

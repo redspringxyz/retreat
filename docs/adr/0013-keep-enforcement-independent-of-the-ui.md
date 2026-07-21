@@ -1,0 +1,3 @@
+# Keep enforcement independent of the UI
+
+Retreat's system extension and privileged daemon will own active Commitment enforcement independently of the main-window and menu-bar process. Closing or quitting the UI, logging out, or restarting the Mac must not weaken an active Commitment. Quitting during an active Commitment is allowed only after a confirmation clearly states that enforcement will continue until the End Time and that reopening Retreat restores its status UI. The menu-bar process will not launch at login by default; that preference affects convenience and visibility only, never enforcement.
