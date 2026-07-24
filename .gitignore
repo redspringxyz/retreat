@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcresult
+xcodebuild.log
+
+# Swift Package Manager
+.build/
+
+# Loop worktrees (see .claude/skills/work-frontier)
+.wayfinder-worktrees/

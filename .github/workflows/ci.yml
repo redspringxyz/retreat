@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & unit tests (macOS 15)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      # Code signing is disabled on CI: the filter system extension and daemon
+      # entitlements require Developer ID assets that never live on runners.
+      # Release signing/notarization is a separate local pipeline (ticket 0016,
+      # issue #32). UI tests are skipped on CI — they need a signed, windowed
+      # session; they run locally instead.
+      - name: Build and test
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Retreat/Retreat.xcodeproj \
+            -scheme Retreat \
+            -destination 'platform=macOS' \
+            -skip-testing:RetreatUITests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            test | tee xcodebuild.log | grep -vE '^$' | tail -200
+
+      - name: Swift package tests
+        # Local Swift packages (e.g. RetreatCore, ticket 0001/issue #17) are
+        # tested directly as they appear; safe no-op until then.
+        run: |
+          set -e
+          found=0
+          for pkg in $(find . -name Package.swift -not -path "*/.build/*" -not -path "*/checkouts/*"); do
+            found=1
+            dir=$(dirname "$pkg")
+            echo "== swift test in $dir =="
+            (cd "$dir" && swift test)
+          done
+          [ "$found" = "0" ] && echo "No Swift packages yet — skipping." || true
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
