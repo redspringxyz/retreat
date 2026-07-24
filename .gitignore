@@ -9,6 +9,7 @@ xcodebuild.log
 
 # Swift Package Manager
 .build/
+.swiftpm/
 
 # Loop worktrees (see .claude/skills/work-frontier)
 .wayfinder-worktrees/
