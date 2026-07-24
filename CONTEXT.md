@@ -21,7 +21,7 @@ The concrete set of Websites made unavailable by a Commitment. It is resolved wh
 _Avoid_: Snapshot, selection, Block List
 
 **End Time**:
-The finite date and time when a Commitment expires, chosen directly or derived from a duration.
+The projected date and time when a Commitment expires, derived in v1 from a chosen duration. It may move later after the Mac is powered off because powered-off time does not consume the Commitment's remaining duration.
 _Avoid_: Timer, deadline
 
 **Degraded**:

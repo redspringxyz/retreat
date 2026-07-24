@@ -1,3 +1,5 @@
 # Anchor Commitments against clock changes
 
-A duration-based Commitment measures real elapsed time, including system sleep and time while the Mac is powered off, while an explicitly chosen date and time becomes a fixed absolute instant at activation. Changing the system clock or time zone must never shorten an active Commitment. A time-zone change may change the local representation of its End Time but not the instant when it expires. The implementation must validate a reboot-resistant timing strategy rather than trusting mutable wall-clock time alone.
+Retreat v1 will offer duration-based Commitments only. A Commitment consumes its remaining duration while macOS is running, including system sleep, but not while the Mac is powered off. Its End Time is therefore a projection that may move later after shutdown rather than a fixed calendar instant.
+
+Changing the system clock or time zone must never shorten an active Commitment. Retreat will favor that resistance guarantee over counting powered-off time because macOS exposes no offline, reboot-persistent monotonic clock that an unmanaged local administrator cannot manipulate. After restart, Retreat will resume from at least the last durably recorded remaining duration rather than trust a favorable wall-clock change.
