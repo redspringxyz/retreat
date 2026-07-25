@@ -1,0 +1,47 @@
+import Foundation
+
+/// The complete set of operations the privileged daemon exposes.
+///
+/// This enum is the single source of truth for the daemon's wire surface, and
+/// it exists so the surface can be *enumerated* in a test: ADR 0004's one-way
+/// rule is only credible if there is provably no operation — not even a
+/// disabled or debug one — that could weaken an active Commitment.
+///
+/// Every case below either **inspects** a Commitment or makes it **stricter**.
+/// There is deliberately no stop, cancel, pause, shorten, shrink, remove,
+/// exception, override, or emergency-release operation, and none may ever be
+/// added: weakening a Commitment is not a capability Retreat's privileged
+/// authority has, so no UI, script, or future caller can request it.
+public enum DaemonOperation: String, CaseIterable, Hashable, Sendable {
+    /// Read the current authority state. Inspection only.
+    case status
+
+    /// Start the one permitted active Commitment (ADR 0006). Refused with
+    /// ``DaemonError/commitmentAlreadyActive`` while one is active — the app
+    /// routes that into strengthening (story 30).
+    case activate
+
+    /// Add Websites, or Groups resolved at this moment, to the active Scope.
+    /// Strictly additive: produces a new Scope generation that is a strict
+    /// superset of the previous one (ADR 0004, 0005; stories 35–37).
+    case strengthen
+
+    /// Move the End Time later, within the original 24-hour activation
+    /// boundary (ADR 0004; stories 38–40). Earlier End Times are refused.
+    case extend
+
+    /// Subscribe to authority state changes so presentation surfaces stay
+    /// truthful without polling. Inspection only.
+    case subscribeToStatusChanges
+
+    /// Selectors that, if they ever appeared on the daemon's wire surface,
+    /// would mean Retreat had grown a way to weaken an active Commitment.
+    /// ``DaemonOperation`` and the XPC protocols are tested against this list.
+    public static let forbiddenVerbs: Set<String> = [
+        "stop", "cancel", "pause", "resume", "suspend", "shorten", "reduce",
+        "shrink", "remove", "delete", "revoke", "disable", "deactivate",
+        "unblock", "allow", "exempt", "exception", "override", "bypass",
+        "release", "unlock", "weaken", "skip", "snooze", "reset", "clear",
+        "abort", "terminate", "end", "expire", "quit", "uninstall",
+    ]
+}

@@ -7,6 +7,8 @@ let package = Package(
     products: [
         .library(name: "RetreatCore", targets: ["RetreatCore"]),
         .library(name: "RetreatStorage", targets: ["RetreatStorage"]),
+        .library(name: "RetreatIPC", targets: ["RetreatIPC"]),
+        .library(name: "RetreatAuthority", targets: ["RetreatAuthority"]),
     ],
     targets: [
         .target(
@@ -29,6 +31,29 @@ let package = Package(
         .testTarget(
             name: "RetreatStorageTests",
             dependencies: ["RetreatStorage"]
+        ),
+        // The XPC vocabulary shared by the app, the menu bar process and the
+        // daemon (ticket 0003): the protocol, its requests and statuses, and
+        // the client that speaks it. Linked by presentation processes, which
+        // must never link RetreatAuthority — they command, they do not decide.
+        .target(
+            name: "RetreatIPC",
+            dependencies: ["RetreatCore"]
+        ),
+        .testTarget(
+            name: "RetreatIPCTests",
+            dependencies: ["RetreatIPC"]
+        ),
+        // The privileged side: the Commitment authority state machine, its
+        // durable checkpoint, and the XPC service. Linked only by the
+        // RetreatDaemon executable (ADR 0013).
+        .target(
+            name: "RetreatAuthority",
+            dependencies: ["RetreatCore", "RetreatIPC"]
+        ),
+        .testTarget(
+            name: "RetreatAuthorityTests",
+            dependencies: ["RetreatAuthority"]
         ),
     ]
 )

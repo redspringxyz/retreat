@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The launchd job for Retreat's Commitment authority. Copied into
+	     Retreat.app/Contents/Library/LaunchDaemons/, where SMAppService.daemon
+	     finds it by file name. Approval UX is ticket 0012's. -->
+	<key>Label</key>
+	<string>com.redspring.Retreat.daemon</string>
+
+	<!-- Path inside the app bundle. Registering by BundleProgram is what keeps
+	     the daemon's identity tied to the signed app bundle. -->
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/RetreatDaemon</string>
+
+	<!-- The privileged Mach service the app and menu bar connect to. -->
+	<key>MachServices</key>
+	<dict>
+		<key>com.redspring.Retreat.daemon</key>
+		<true/>
+	</dict>
+
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.redspring.Retreat</string>
+	</array>
+
+	<!-- Enforcement must not wait for a user to log in or open the app
+	     (ADR 0013, stories 55–59). Crash-restart policy and the rest of the
+	     daemon's lifecycle land with tickets 0006 and 0014. -->
+	<key>RunAtLoad</key>
+	<true/>
+
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>

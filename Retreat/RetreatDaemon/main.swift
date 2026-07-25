@@ -1,0 +1,68 @@
+import Foundation
+import RetreatAuthority
+import RetreatIPC
+
+// The root launch daemon: the sole local authority for Commitment state
+// (ADR 0013, 0017). It runs outside any login session, so quitting the UI,
+// logging out, or restarting cannot weaken an active Commitment.
+//
+// Everything worth testing lives in the RetreatAuthority and RetreatIPC package
+// targets, exercised by `swift test`. This entry point only decides how the
+// daemon runs.
+
+/// In development the daemon is loaded by `Scripts/dev-daemon.sh` from an
+/// unsigned build, where no Developer ID signature exists to pin. Production
+/// builds demand Retreat's own signature from every client.
+///
+/// The requirement itself is provisional; see ``CodeSigningRequirement`` and
+/// issue #8.
+#if DEBUG
+    let clientRequirement: CodeSigningRequirement? = nil
+#else
+    let clientRequirement: CodeSigningRequirement? = .official
+#endif
+
+/// Reports the daemon's status over XPC and exits — the development loop's
+/// `dev-daemon.sh status` uses it to prove the Mach service answers.
+///
+/// Read-only by construction: the only thing this mode can ask for is
+/// `status()`, so a diagnostic affordance can never become a way to weaken a
+/// Commitment.
+func reportStatusThenExit() -> Never {
+    final class Outcome: @unchecked Sendable {
+        var code: Int32 = 0
+    }
+
+    let outcome = Outcome()
+    let finished = DispatchSemaphore(value: 0)
+    let client = XPCCommitmentAuthorityClient(codeSigningRequirement: clientRequirement)
+
+    Task {
+        defer { finished.signal() }
+        do {
+            let status = try await client.status()
+            let json = try JSONEncoder().encode(status)
+            print(String(decoding: json, as: UTF8.self))
+        } catch {
+            FileHandle.standardError.write(
+                Data("Could not reach the Retreat daemon: \(error)\n".utf8)
+            )
+            outcome.code = 1
+        }
+    }
+
+    finished.wait()
+    exit(outcome.code)
+}
+
+if CommandLine.arguments.dropFirst().contains("--report-status") {
+    reportStatusThenExit()
+}
+
+// State survives daemon restarts through a durable checkpoint. This is a stub:
+// the real durability protocol — current and last-known-good Scope generations,
+// recovery, Degraded, fail-open — is ticket 0006, and the atomic persistence and
+// anti-rollback design is open in issue #8.
+let authority = CommitmentAuthority(checkpointStore: FileCommitmentCheckpointStore())
+let service = DaemonXPCService(authority: authority, codeSigningRequirement: clientRequirement)
+service.listenForever()
