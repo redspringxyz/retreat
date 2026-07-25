@@ -180,6 +180,29 @@ struct FilterArmingCoordinatorTests {
         #expect(try directives.load()?.scope?.domains.count == 2)
     }
 
+    /// A directive rewritten on every status change would churn the file once a
+    /// minute for the life of a Commitment — and, worse, a health verdict that
+    /// rewrote the directive could fail, producing another health verdict.
+    @Test("A status change that leaves the Scope alone does not rewrite the directive")
+    func statusChangesThatDoNotChangeTheScopeAreNotRepublished() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: RecordingFilterConfiguration(),
+            directives: directives
+        )
+        await coordinator.start()
+        _ = try await authority.activate(try request("reddit.com"))
+
+        _ = await authority.consumeRunningTime(60)
+        _ = await authority.recordEnforcementHealth(.degraded(.pathUnverified))
+        _ = await authority.recordEnforcementHealth(.healthy)
+        _ = await authority.reprojectEndTime()
+
+        #expect(directives.publishedDirectives.map(\.generation) == [0, 1])
+    }
+
     @Test("Expiry publishes an idle directive and disarms")
     func expiryDisarms() async throws {
         let authority = CommitmentAuthority(clock: { self.activation })
@@ -239,13 +262,13 @@ struct FilterArmingCoordinatorTests {
 
     @Test("A daemon that restarts mid-Commitment publishes the live Scope, not an idle one")
     func restartRepublishesTheLiveScope() async throws {
-        let checkpoints = InMemoryCommitmentCheckpointStore()
+        let checkpoints = DurableCommitmentStore.inMemory()
         let first = CommitmentAuthority(
-            checkpointStore: checkpoints, clock: { self.activation })
+            durableState: checkpoints, clock: { self.activation })
         _ = try await first.activate(try request("reddit.com"))
 
         let restarted = CommitmentAuthority(
-            checkpointStore: checkpoints, clock: { self.activation })
+            durableState: checkpoints, clock: { self.activation })
         let configuration = RecordingFilterConfiguration()
         let directives = InMemoryEnforcementDirectiveStore()
         let coordinator = coordinator(

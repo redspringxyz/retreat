@@ -59,11 +59,17 @@ if CommandLine.arguments.dropFirst().contains("--report-status") {
     reportStatusThenExit()
 }
 
-// State survives daemon restarts through a durable checkpoint. This is a stub:
-// the real durability protocol — current and last-known-good Scope generations,
-// recovery, Degraded, fail-open — is ticket 0006, and the atomic persistence and
-// anti-rollback design is open in issue #8.
-let authority = CommitmentAuthority(checkpointStore: FileCommitmentCheckpointStore())
+// State survives daemon restarts through two root-owned durable records: the
+// current one and the last-known-good copy behind it. Constructing the authority
+// walks ADR 0018's ladder — current, then last-known-good, then fail open — so
+// by the time this line returns the daemon is holding the strongest Commitment
+// state it could recover. Anti-rollback remains open in issue #8.
+let authority = CommitmentAuthority(durableState: .file())
+
+// Enforcement health (ADR 0018): the Degraded machine, the recovery retries, and
+// network-path revalidation. `restoreEnforcement()` settles what the daemon may
+// claim about the state it just recovered.
+let health = EnforcementHealthCoordinator(authority: authority)
 
 // The daemon's clock, and the only thing that consumes a Commitment's remaining
 // duration (ADR 0015). Its defaults are the production choices: the sleep-aware
@@ -90,9 +96,29 @@ Task { await commitmentClock.start() }
 // be a deadlock, not a guarantee.
 let filterCoordinator = FilterArmingCoordinator(
     authority: authority,
-    configuration: NEFilterManagerConfiguration()
+    configuration: NEFilterManagerConfiguration(),
+    faults: health
 )
-Task { await filterCoordinator.start() }
+
+// Restore enforcement *before* the Mach service starts answering. The
+// acceptance criterion is an ordering one — a restart must not report a healthy
+// Commitment before its Scope is back in force — and ordering is easiest to get
+// right when it is written down as ordering. Only the two cheap, local steps are
+// waited on: recovering the record and publishing the Scope. Arming the filter
+// configuration is not, because `NEFilterManager` completes on the main queue,
+// and blocking main until it finished would be a deadlock rather than a
+// guarantee; the daemon's own status stays honest in the meantime, since health
+// only reaches healthy once restoration has settled.
+let enforcementRestored = DispatchSemaphore(value: 0)
+Task {
+    await filterCoordinator.publishCurrentScope()
+    await health.restoreEnforcement()
+    await health.start()
+    enforcementRestored.signal()
+    // Arming happens after the wait is released, never inside it.
+    await filterCoordinator.start()
+}
+enforcementRestored.wait()
 
 let service = DaemonXPCService(authority: authority, codeSigningRequirement: clientRequirement)
 service.listenForever()

@@ -1,0 +1,233 @@
+import Foundation
+import RetreatCore
+import RetreatIPC
+
+/// Where a component that could not do its part of enforcement says so.
+///
+/// One direction only, and deliberately. Anything can report that enforcement
+/// broke — a directive that would not write, a filter configuration that would
+/// not arm — because a failure is self-evident. Nothing may report that it is
+/// working again, because a component's own opinion of itself is not evidence
+/// that the Scope is enforced; only ``EnforcementVerifying`` gets to say that
+/// (story 73).
+public protocol EnforcementFaultReporting: Sendable {
+    func reportEnforcementFault(_ reason: DegradedReason) async
+}
+
+/// ADR 0018's recovery behaviour, wired to the daemon's parts: the health
+/// machine, the durable-state ladder, the retry loop, and network-path
+/// revalidation.
+///
+/// **What this is not.** Issue #9 owns the *complete* enforcement-health state
+/// machine — onboarding validation, activation refusal, filter incompatibility,
+/// disarming without an enforcement gap. What is implemented here is exactly
+/// the behaviour ADR 0018 already specifies, behind seams that decision can
+/// harden: the verifier (ticket 0007), the fault reporter, and the health
+/// event 0011 turns into a notification.
+public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
+    private let authority: CommitmentAuthority
+    private let verifier: any EnforcementVerifying
+    private let paths: any NetworkPathObserving
+    private let backoff: RecoveryBackoff
+    private let onEvent: @Sendable (EnforcementHealthEvent) -> Void
+    private let nap: @Sendable (TimeInterval) async throws -> Void
+
+    private var machine = EnforcementHealthMachine(phase: .restoring)
+    private var lastPath: NetworkPathSnapshot?
+    private var pathTask: Task<Void, Never>?
+    private var recoveryTask: Task<Void, Never>?
+
+    /// - Parameters:
+    ///   - verifier: ticket 0007's end-to-end check. The default probes
+    ///     nothing and reports unverified, which keeps a Degraded daemon
+    ///     Degraded — the safe direction.
+    ///   - onHealthEvent: called once per crossing of the health boundary.
+    ///     Ticket 0011 turns ``EnforcementHealthEvent/enteredDegraded(_:)``
+    ///     into the single system notification ADR 0018 permits.
+    ///   - nap: how the retry loop waits. Injected so recovery can be tested
+    ///     without spending real minutes.
+    public init(
+        authority: CommitmentAuthority,
+        verifier: any EnforcementVerifying = UnprovenEnforcementVerifier(),
+        paths: any NetworkPathObserving = SystemNetworkPathObserver(),
+        backoff: RecoveryBackoff = .daemon,
+        nap: @escaping @Sendable (TimeInterval) async throws -> Void = {
+            try await Task.sleep(for: .seconds($0))
+        },
+        onHealthEvent: @escaping @Sendable (EnforcementHealthEvent) -> Void = { _ in }
+    ) {
+        self.authority = authority
+        self.verifier = verifier
+        self.paths = paths
+        self.backoff = backoff
+        self.nap = nap
+        self.onEvent = onHealthEvent
+    }
+
+    /// What the daemon currently claims about enforcement.
+    public var health: EnforcementHealthStatus { machine.status }
+
+    // MARK: - Start-up
+
+    /// Settles start-up health from whichever rung of the ladder the authority
+    /// landed on, and starts recovery if it is not the top one.
+    ///
+    /// **Call this before the daemon answers XPC.** Until it returns, the
+    /// authority reports Degraded for any state it has not put back in force,
+    /// which is what makes "a restart never answers healthy before enforcement
+    /// is restored" a property of the code rather than of the ordering in
+    /// `main.swift`. Either way it is cheap: no probe, no network, no waiting.
+    public func restoreEnforcement() async {
+        let recovery = await authority.recovery
+        if let reason = recovery.degradedReason {
+            // The ladder fell back or found nothing. Both are a crossing worth
+            // the one notification: the person's Commitment is not being
+            // enforced the way they left it.
+            emit(machine.degrade(reason))
+            await push()
+            startRecovering()
+        } else {
+            // Current state loaded, so the Scope the daemon came back to is the
+            // Scope it went down with. Reaching healthy from here announces
+            // nothing — a restart is not a failure.
+            emit(machine.confirmRestored())
+            await push()
+        }
+    }
+
+    /// Subscribes to network-path changes for the life of the daemon.
+    public func start() async {
+        guard pathTask == nil else { return }
+        let updates = paths.pathUpdates()
+        pathTask = Task { [weak self] in
+            for await path in updates {
+                await self?.observe(path)
+            }
+        }
+    }
+
+    public func stop() {
+        pathTask?.cancel()
+        pathTask = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+    }
+
+    // MARK: - Faults
+
+    public func reportEnforcementFault(_ reason: DegradedReason) async {
+        emit(machine.degrade(reason))
+        await push()
+        startRecovering()
+    }
+
+    // MARK: - Network path
+
+    /// Handles one observed network path.
+    ///
+    /// The first path observed is a baseline, not a change: the daemon has to
+    /// learn what it is on before it can notice moving off it, and revalidating
+    /// on start-up would probe the network every time launchd restarted the
+    /// daemon.
+    ///
+    /// Public so path revalidation can be tested by handing over snapshots.
+    public func observe(_ path: NetworkPathSnapshot) async {
+        defer { lastPath = path }
+        guard let previous = lastPath, path.isMaterialChange(from: previous) else { return }
+
+        // Only during a Commitment (story 75). With nothing to enforce there is
+        // nothing to revalidate, and probing an idle Mac every time its Wi-Fi
+        // changes would be surveillance-shaped busywork.
+        guard let scope = await activeScope() else { return }
+
+        let verification = await verifier.verifyEnforcement(of: scope)
+        emit(machine.recordVerification(verification))
+        await push()
+        if !machine.status.isHealthy { startRecovering() }
+    }
+
+    // MARK: - Recovery
+
+    /// One recovery attempt: repair durable state, then ask whether full
+    /// enforcement can be verified.
+    ///
+    /// Both halves are required, and in that order. A repair that succeeds
+    /// proves only that a file is readable again; the status may not move until
+    /// the enforcement itself is verified, which is the whole of story 73 and
+    /// the reason this cannot be simplified into "the write worked, so we're
+    /// fine".
+    ///
+    /// Public so recovery can be driven in tests without waiting out a backoff.
+    ///
+    /// - Returns: whether the daemon is healthy after the attempt.
+    @discardableResult
+    public func attemptRecovery() async -> Bool {
+        guard case .degraded = machine.phase else { return machine.status.isHealthy }
+
+        guard await authority.repairDurableState() else {
+            // Still cannot write a record it can read back. Nothing is
+            // announced — the person has already been told once — and the loop
+            // keeps trying until the End Time.
+            await push()
+            return false
+        }
+
+        let verification = await verifier.verifyEnforcement(of: await activeScope())
+        emit(machine.recordVerification(verification))
+        await push()
+        return machine.status.isHealthy
+    }
+
+    /// Runs recovery attempts on the backoff schedule until enforcement is
+    /// verified again.
+    ///
+    /// The loop is bounded by health, not by a deadline: it ends when the
+    /// daemon can verify enforcement again, and until then it keeps going for
+    /// as long as the Commitment lasts and beyond (story 72). Retrying past the
+    /// End Time costs one probe every five minutes and is the only thing that
+    /// can restore a daemon whose durable state is still unreadable when the
+    /// next Commitment starts.
+    private func startRecovering() {
+        guard recoveryTask == nil else { return }
+        recoveryTask = Task { [weak self] in
+            var attempt = 1
+            while !Task.isCancelled {
+                guard let self else { return }
+                do {
+                    try await self.wait(forAttempt: attempt)
+                } catch {
+                    return  // cancelled
+                }
+                if await self.attemptRecovery() { break }
+                attempt += 1
+            }
+            await self?.recoveryFinished()
+        }
+    }
+
+    private func wait(forAttempt attempt: Int) async throws {
+        try await nap(backoff.delay(forAttempt: attempt))
+    }
+
+    private func recoveryFinished() {
+        recoveryTask = nil
+    }
+
+    // MARK: - Plumbing
+
+    private func activeScope() async -> Scope? {
+        guard case .active(let commitment) = await authority.status().commitment else {
+            return nil
+        }
+        return Scope(generation: commitment.scopeGeneration, domains: commitment.scope)
+    }
+
+    private func push() async {
+        await authority.recordEnforcementHealth(machine.status)
+    }
+
+    private func emit(_ event: EnforcementHealthEvent?) {
+        guard let event else { return }
+        onEvent(event)
+    }
+}

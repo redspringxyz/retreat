@@ -11,9 +11,30 @@ public struct DaemonStatus: Hashable, Sendable, Codable {
 
     public let commitment: CommitmentStatus
 
-    public init(observedAt: Date, commitment: CommitmentStatus) {
+    /// Whether Retreat can verify that it is enforcing what it says it is, and
+    /// why not when it cannot (ADR 0018).
+    ///
+    /// Reported alongside the Commitment rather than only inside it, because
+    /// the two questions come apart at the worst moment: when no valid Scope
+    /// can be recovered at all, there is no Commitment to mark Degraded and
+    /// Retreat still must not claim protection. An idle
+    /// ``CommitmentStatus`` with a ``DegradedReason/failedOpen`` enforcement
+    /// status is exactly that case, and it is the honest shape for it.
+    ///
+    /// When a Commitment *is* active this agrees with
+    /// ``ActiveCommitmentStatus/health`` by construction — both are written
+    /// from the same verdict — so a surface may read whichever is closer to
+    /// hand.
+    public let enforcement: EnforcementHealthStatus
+
+    public init(
+        observedAt: Date,
+        commitment: CommitmentStatus,
+        enforcement: EnforcementHealthStatus = .healthy
+    ) {
         self.observedAt = observedAt
         self.commitment = commitment
+        self.enforcement = enforcement
     }
 
     public var isActive: Bool {

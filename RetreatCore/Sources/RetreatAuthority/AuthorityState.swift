@@ -9,8 +9,8 @@ import RetreatCore
 ///                     activate
 ///          ┌───────────────────────────────┐
 ///          │                               ▼
-///       ┌──────┐                  ┌──────────────────┐   recordHealth
-///       │ idle │                  │ active(.healthy) │ ⇄ recordHealth
+///       ┌──────┐                  ┌──────────────────┐ recordEnforcementHealth
+///       │ idle │                  │ active(.healthy) │ ⇄
 ///       └──────┘                  │ active(.degraded)│
 ///          ▲                      └──────────────────┘
 ///          │ acknowledgeExpiry /            │ remaining duration reaches zero

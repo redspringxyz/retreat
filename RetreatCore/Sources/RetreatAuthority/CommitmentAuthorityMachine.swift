@@ -17,15 +17,42 @@ import RetreatIPC
 public struct CommitmentAuthorityMachine: Sendable {
     public private(set) var state: AuthorityState
 
-    public init(state: AuthorityState = .idle) {
-        self.state = state
+    /// Whether Retreat can verify that the Scope is enforced, and why not when
+    /// it cannot.
+    ///
+    /// Not part of ``AuthorityState`` and deliberately not durable: health is a
+    /// claim about *right now*, and a claim about right now that survived a
+    /// restart would be the one lie ADR 0018 exists to prevent. A restarting
+    /// daemon re-establishes it by walking the recovery ladder.
+    public private(set) var enforcement: EnforcementHealthStatus
+
+    public init(
+        state: AuthorityState = .idle,
+        enforcement: EnforcementHealthStatus = .healthy
+    ) {
+        self.enforcement = enforcement
+        // A Commitment restored from a durable record carries the health it had
+        // when it was written, which is a claim about a daemon that no longer
+        // exists. The live verdict wins, so the two can never disagree — and a
+        // record written while healthy cannot make a restarting daemon look
+        // healthy before it has restored anything.
+        if case .active(var commitment) = state {
+            commitment.health = enforcement.health
+            self.state = .active(commitment)
+        } else {
+            self.state = state
+        }
     }
 
     // MARK: - Inspection
 
     /// The whole truth about the authority as of `now`.
     public func status(asOf now: Date) -> DaemonStatus {
-        DaemonStatus(observedAt: now, commitment: commitmentStatus(asOf: now))
+        DaemonStatus(
+            observedAt: now,
+            commitment: commitmentStatus(asOf: now),
+            enforcement: enforcement
+        )
     }
 
     private func commitmentStatus(asOf now: Date) -> CommitmentStatus {
@@ -75,8 +102,19 @@ public struct CommitmentAuthorityMachine: Sendable {
         let scope = Scope.resolving(request.selection, from: request.collectionSnapshot)
         guard !scope.domains.isEmpty else { throw .scopeResolvedEmpty }
 
+        // A Commitment starting on a daemon that already cannot verify
+        // enforcement is Degraded from its first instant. Refusing the
+        // activation outright might be better still, but which failures refuse
+        // and which merely degrade is part of the state machine **issue #9**
+        // owns; what this ticket will not do is let a new Commitment launder a
+        // known-bad enforcement path into a healthy-looking status.
         state = .active(
-            Commitment(activatedAt: now, duration: request.duration, scope: scope)
+            Commitment(
+                activatedAt: now,
+                duration: request.duration,
+                scope: scope,
+                health: enforcement.health
+            )
         )
         return status(asOf: now)
     }
@@ -153,23 +191,28 @@ public struct CommitmentAuthorityMachine: Sendable {
 
     // MARK: - Health
 
-    /// Records the enforcement-health verdict for the active Commitment
-    /// (ADR 0018).
+    /// Records the enforcement-health verdict (ADR 0018).
     ///
     /// Health is evidence reported *into* the authority, not a judgement it
-    /// makes: what counts as verified enforcement, when a Commitment may return
-    /// from Degraded to healthy, and the recovery/notification behaviour all
-    /// belong to ticket 0006 and the open enforcement-health decision in
-    /// **issue #9**. Recording Degraded never shortens or shrinks anything —
-    /// enforcement continues and recovery is attempted until the End Time.
+    /// makes: ``EnforcementHealthCoordinator`` owns the machine that decides
+    /// it, and the *complete* state machine — every onboarding, arming and
+    /// incompatibility transition — remains the open decision in **issue #9**.
+    ///
+    /// Recording Degraded never shortens or shrinks anything: enforcement of
+    /// whatever can be enforced continues, and recovery is attempted until the
+    /// End Time. It is accepted while idle too, because the worst case — no
+    /// valid Scope recovered at all — has no Commitment to attach itself to and
+    /// still must not be reported as healthy.
     @discardableResult
-    public mutating func recordHealth(
-        _ health: CommitmentHealth,
+    public mutating func recordEnforcementHealth(
+        _ enforcement: EnforcementHealthStatus,
         now: Date
-    ) throws(DaemonError) -> DaemonStatus {
-        guard case .active(var commitment) = state else { throw .noActiveCommitment }
-        commitment.health = health
-        state = .active(commitment)
+    ) -> DaemonStatus {
+        self.enforcement = enforcement
+        if case .active(var commitment) = state {
+            commitment.health = enforcement.health
+            state = .active(commitment)
+        }
         return status(asOf: now)
     }
 
