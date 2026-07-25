@@ -50,6 +50,24 @@ struct EnforcementRibbon: Hashable, Sendable {
                 label: "Ready",
                 detail: "Enforcement armed & verified. No active Commitment."
             )
+        case .enforcementUnverified(let reason):
+            // No Commitment is running *and* Retreat cannot verify enforcement
+            // (ADR 0018). Never reported as Ready — that would be Retreat
+            // claiming protection it has verified is absent. Ticket 0011 owns
+            // the full treatment and the single notification.
+            EnforcementRibbon(
+                tone: .degraded,
+                label: "Degraded",
+                detail: Self.unverifiedDetail(reason)
+            )
+        case .expired(_):
+            // A quiet, stateless beat; the window shows the acknowledgment card
+            // instead of this line (ADR 0011, App Map decision #7).
+            EnforcementRibbon(
+                tone: .ready,
+                label: "Commitment ended",
+                detail: "Those Websites are available again."
+            )
         case .active(let commitment):
             switch commitment.health {
             case .healthy:
@@ -69,6 +87,21 @@ struct EnforcementRibbon: Hashable, Sendable {
                         + "are blocked. It will keep trying until the End Time."
                 )
             }
+        }
+    }
+
+    /// What to say when Retreat cannot verify enforcement and no Commitment is
+    /// running. Each cause reads differently to a person, so each says its own
+    /// sentence rather than all three sharing a vague one (ADR 0018).
+    private static func unverifiedDetail(_ reason: DegradedReason) -> String {
+        switch reason {
+        case .recoveringFromCorruption:
+            "Retreat is restoring the state that records what it enforces."
+        case .pathUnverified:
+            "Retreat can’t confirm enforcement through the network path in front of this Mac."
+        case .failedOpen:
+            "Retreat has no verified Scope to enforce, so it isn’t blocking anything. "
+                + "It will keep trying."
         }
     }
 

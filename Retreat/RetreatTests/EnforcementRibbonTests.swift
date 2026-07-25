@@ -49,8 +49,12 @@ struct EnforcementRibbonTests {
 
     @Test func activeShowsAProjectedEndTimeWithATildeAndQualifier() {
         let now = date("2026-07-25T14:00:00Z")
-        var commitment = SampleCollection.commitment(health: .healthy, activatedAt: now)
-        commitment.remainingDuration = 90 * 60
+        let commitment = SampleCollection.commitment(
+            health: .healthy,
+            remaining: 90 * 60,
+            activatedAt: now,
+            observedAt: now
+        )
 
         let ribbon = EnforcementRibbon.describing(
             .active(commitment),

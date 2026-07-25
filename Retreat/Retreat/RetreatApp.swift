@@ -39,6 +39,18 @@ struct RetreatApp: App {
     @State private var authority: any CommitmentAuthorityClient
     private let readinessChecker: any EnforcementReadinessChecking
 
+    /// The window's single source of truth about enforcement, and its only
+    /// subscriber to the daemon's status stream (ticket 0010).
+    ///
+    /// The collection reads its ``EnforcementStatus`` from this same object, so
+    /// the status card, the ribbon, the collection edit hint and the Start entry
+    /// point cannot disagree about what is running (ui-spec §2 principle 6).
+    /// Against the stub client it reports what the stub knows — which, until
+    /// ticket 0014 connects a daemon, is a Mac whose enforcement has never been
+    /// validated, and therefore setup-incomplete. Retreat must never claim
+    /// enforcement it has not verified (ADR 0014).
+    @State private var active: ActiveCommitmentModel
+
     init() {
         let authority = StubCommitmentAuthorityClient()
         _authority = State(initialValue: authority)
@@ -48,18 +60,12 @@ struct RetreatApp: App {
             (try? CollectionStore.applicationSupportDirectory())
             ?? URL.applicationSupportDirectory.appending(
                 path: "Retreat", directoryHint: .isDirectory)
+        let store = CollectionStore(directory: directory)
+
+        let active = ActiveCommitmentModel(authority: authority, collection: store)
+        _active = State(initialValue: active)
         _viewModel = State(
-            initialValue: CollectionViewModel(
-                store: CollectionStore(directory: directory),
-                // Ticket 0003 landed the daemon and its `DaemonStatus`, but
-                // nothing installs or connects to it yet (that is ticket 0014,
-                // and the filter is 0005). Until then the only truthful state
-                // is setup-incomplete: Retreat must never claim enforcement it
-                // has not verified (ui-spec §2, ADR 0014). Wiring this up means
-                // mapping `RetreatIPC.CommitmentStatus` onto
-                // ``EnforcementStatus`` behind ``EnforcementStatusSource``.
-                enforcement: StubEnforcementStatusSource(status: .setupIncomplete)
-            )
+            initialValue: CollectionViewModel(store: store, enforcement: active)
         )
     }
 
@@ -67,6 +73,7 @@ struct RetreatApp: App {
         WindowGroup("Retreat") {
             MainWindow(
                 viewModel: viewModel,
+                active: active,
                 authority: authority,
                 readinessChecker: readinessChecker
             )

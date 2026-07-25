@@ -17,9 +17,17 @@ struct CollectionWindow: View {
     /// anything itself: there is no inline or quick activation (ADR 0004).
     var onStartCommitment: () -> Void = {}
 
+    /// False when the window above is already showing the active-Commitment
+    /// status card (ticket 0010), which carries the same truth in more detail.
+    /// Two status surfaces stacked on each other would be two chances to
+    /// disagree (ui-spec §2 principle 6).
+    var showsEnforcementRibbon = true
+
     var body: some View {
         VStack(spacing: 0) {
-            EnforcementRibbonView(ribbon: viewModel.ribbon())
+            if showsEnforcementRibbon {
+                EnforcementRibbonView(ribbon: viewModel.ribbon())
+            }
             if let hint = viewModel.collectionEditHint {
                 ActiveCommitmentHintView(hint: hint)
             }
