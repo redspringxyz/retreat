@@ -23,6 +23,15 @@ struct EnforcementRibbonView: View {
             Text("— \(ribbon.detail)")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
+            if ribbon.namesAnEndTime {
+                // The info affordance behind every projected End Time
+                // (App Map decision #3).
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .help(ProjectedEndTimeFormatter.poweredOffCaveat)
+                    .accessibilityLabel(ProjectedEndTimeFormatter.poweredOffCaveat)
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
@@ -63,6 +72,9 @@ struct ActiveCommitmentHintView: View {
     }
 }
 
+// Previews and their sample data are debug-only; none of this ships.
+#if DEBUG
+
 #Preview("Ribbon states") {
     VStack(spacing: 0) {
         EnforcementRibbonView(ribbon: .describing(.idle))
@@ -79,3 +91,5 @@ struct ActiveCommitmentHintView: View {
     }
     .frame(width: 640)
 }
+
+#endif

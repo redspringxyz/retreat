@@ -132,6 +132,9 @@ private struct DialogFrame<Content: View>: View {
     }
 }
 
+// Previews and their sample data are debug-only; none of this ships.
+#if DEBUG
+
 #Preview("Delete Group") {
     @Previewable @State var deletion = PreviewDeletions.groupDeletion()
     DeleteGroupSheet(deletion: $deletion, onCancel: {}, onDelete: {})
@@ -175,3 +178,5 @@ enum PreviewDeletions {
         )
     }
 }
+
+#endif

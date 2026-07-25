@@ -82,6 +82,21 @@ struct EnforcementRibbonTests {
         }
     }
 
+    /// Only a ribbon that actually prints an End Time offers the powered-off
+    /// explanation next to it.
+    @Test func onlyTheEndTimeRibbonAsksForTheProjectionExplanation() {
+        #expect(EnforcementRibbon.describing(.idle).namesAnEndTime == false)
+        #expect(EnforcementRibbon.describing(.setupIncomplete).namesAnEndTime == false)
+        #expect(
+            EnforcementRibbon.describing(.active(SampleCollection.commitment())).namesAnEndTime
+        )
+        #expect(
+            EnforcementRibbon.describing(
+                .active(SampleCollection.commitment(health: .degraded))
+            ).namesAnEndTime == false
+        )
+    }
+
     @Test func theEditHintAppearsOnlyWhileACommitmentIsActive() {
         #expect(EnforcementRibbon.collectionEditHint(for: .idle) == nil)
         #expect(EnforcementRibbon.collectionEditHint(for: .setupIncomplete) == nil)

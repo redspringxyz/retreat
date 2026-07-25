@@ -41,12 +41,16 @@ struct GroupDeletionCopy: Hashable, Sendable {
         guard alsoDeletingExclusiveWebsites, impact.exclusiveWebsiteCount > 0 else {
             return "\(lead) \(Self.stayClause(count: impact.members.count, sharedOnly: false))"
         }
+        // With the opt-in armed the paragraph must name *both* halves of the
+        // split: what is being deleted and what survives (ADR 0003).
+        let exclusive = impact.exclusiveWebsiteCount
+        let deletes = "It also deletes \(Self.exclusivePhrase(count: exclusive)) "
+            + "that \(exclusive == 1 ? "belongs" : "belong") only to it."
         guard impact.sharedWebsiteCount > 0 else {
-            let exclusive = impact.exclusiveWebsiteCount
-            return "\(lead) It also deletes \(Self.exclusivePhrase(count: exclusive)) "
-                + "that \(exclusive == 1 ? "belongs" : "belong") only to it."
+            return "\(lead) \(deletes)"
         }
-        return "\(lead) \(Self.stayClause(count: impact.sharedWebsiteCount, sharedOnly: true))"
+        return "\(lead) \(deletes) "
+            + Self.stayClause(count: impact.sharedWebsiteCount, sharedOnly: true)
     }
 
     /// The opt-in checkbox label — `nil` when the Group has no exclusive
@@ -79,7 +83,7 @@ struct GroupDeletionCopy: Hashable, Sendable {
     var confirmButtonTitle: String { "Delete Group" }
 
     private static func exclusivePhrase(count: Int) -> String {
-        count == 1 ? "1 Website" : "\(count) Websites"
+        counted(count, "Website", "Websites")
     }
 
     private static func stayClause(count: Int, sharedOnly: Bool) -> String {

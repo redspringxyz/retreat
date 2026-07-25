@@ -1,8 +1,11 @@
+#if DEBUG
+
 import Foundation
 import RetreatCore
 import RetreatStorage
 
-/// Throwaway collections for SwiftUI previews and unit tests.
+/// Throwaway collections for SwiftUI previews and unit tests. Debug-only: none
+/// of this ships.
 ///
 /// Every store lives in its own temporary directory, so nothing here can touch
 /// the user's real collection.
@@ -70,3 +73,5 @@ enum SampleCollection {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 }
+
+#endif

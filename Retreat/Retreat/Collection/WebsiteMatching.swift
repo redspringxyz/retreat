@@ -13,8 +13,9 @@ enum WebsiteMatching: Hashable, Sendable {
     /// its parent or siblings (story 4).
     case subdomainOnly
 
-    static func of(_ domain: Domain, using list: PublicSuffixList = .embedded) -> WebsiteMatching {
-        let registrable = list.registrableDomain(ofNormalizedHost: domain.name)
+    static func of(_ domain: Domain) -> WebsiteMatching {
+        let registrable = PublicSuffixList.embedded
+            .registrableDomain(ofNormalizedHost: domain.name)
         return registrable == domain.name ? .domainAndSubdomains : .subdomainOnly
     }
 

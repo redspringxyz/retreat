@@ -70,7 +70,7 @@ struct PendingWebsiteAddition: Hashable, Sendable, Identifiable {
         existingDomains.contains(domain)
     }
 
-    /// Copy for one candidate row in the subdomain choice (wireframe frame 3).
+    /// Copy for one candidate row in the subdomain choice (Main Window wireframe, frame 3).
     func candidateDetail(for choice: SubdomainChoice) -> String {
         switch choice {
         case .registrableDomain:

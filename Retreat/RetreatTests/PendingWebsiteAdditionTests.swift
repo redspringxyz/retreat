@@ -75,6 +75,15 @@ struct PendingWebsiteAdditionTests {
         )
     }
 
+    /// A subdomain input can carry URL trappings too. Offering the choice must
+    /// not swallow the removals — both are part of one visible transformation.
+    @Test func aSubdomainPastedAsAURLStillReportsWhatWasRemoved() throws {
+        let pending = try pending("https://old.reddit.com/r/all")
+
+        #expect(pending.offersSubdomainChoice)
+        #expect(pending.summary.removedPartTexts == ["https://", "the path"])
+    }
+
     @Test func flagsACandidateTheCollectionAlreadyHas() throws {
         let pending = try pending("old.reddit.com", existing: ["reddit.com"])
 

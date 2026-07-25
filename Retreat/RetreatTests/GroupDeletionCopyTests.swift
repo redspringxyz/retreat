@@ -61,13 +61,14 @@ struct GroupDeletionCopyTests {
         #expect(copy.confirmButtonTitle == "Delete Group")
     }
 
-    /// With the opt-in checked the body must stop claiming the exclusive
-    /// Websites survive.
-    @Test func checkedBodyPromisesOnlyTheSharedWebsites() {
+    /// With the opt-in checked the body must name both halves of the split:
+    /// what is destroyed and what survives.
+    @Test func checkedBodyNamesWhatIsDeletedAndWhatSurvives() {
         #expect(
             wireframeCopy().body(alsoDeletingExclusiveWebsites: true)
-                == "This removes the Group label. The 4 Websites shared with other Groups stay "
-                + "in your collection and in All Websites."
+                == "This removes the Group label. It also deletes 2 Websites that belong only "
+                + "to it. The 4 Websites shared with other Groups stay in your collection and "
+                + "in All Websites."
         )
     }
 
@@ -142,8 +143,9 @@ struct GroupDeletionCopyTests {
         )
         #expect(
             copy.body(alsoDeletingExclusiveWebsites: true)
-                == "This removes the Group label. The Website shared with another Group stays "
-                + "in your collection and in All Websites."
+                == "This removes the Group label. It also deletes 1 Website that belongs only "
+                + "to it. The Website shared with another Group stays in your collection and in "
+                + "All Websites."
         )
     }
 }
