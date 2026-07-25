@@ -26,11 +26,21 @@ Three consequences, and they are the reason for the shape:
 
 ### The menu-bar interpretation
 
-ADR 0014's "while the Retreat UI is running" is read as **either presentation
-process**. The main window and the menu bar extra (ticket 0013) both call
-`announceUserInterface()` on their own connection, and the daemon holds a set of
-announced connections rather than a flag. Nothing in ticket 0013 needs a new
-rule; a second process is a second element in that set.
+ADR 0014's "while the Retreat UI is running" is read as **any presentation
+process**: the daemon holds a set of announced connections rather than a flag,
+so presence rises with the first announcement and falls after the last
+connection has gone.
+
+**Ticket 0013 put the menu bar extra in the app, not in a helper process** — one
+`MenuBarExtra` scene in `RetreatApp`, reading the same `ActiveCommitmentModel`
+the window reads (`docs/design/menu-bar.md` records why). So there is one
+process, one connection, one announcement, and this section describes a case
+Retreat does not currently have.
+
+The counted shape still earns its keep. It is what makes a second presentation
+process a matter of adding one — a helper that opened at login without the app
+would announce on its own connection and need no new rule — and it is why
+`dev-daemon.sh status` arms nothing.
 
 ### The grace period
 
@@ -38,8 +48,9 @@ rule; a second process is a second element in that set.
 The rising edge is immediate, because the two mistakes are not symmetrical:
 arming a moment early costs filter-path overhead on an idle Mac, and disarming a
 moment early takes the filter down between an app quitting and the same app
-relaunching. Five seconds covers a relaunch, a crash-and-reopen, and the menu bar
-handing over to the main window.
+relaunching. Five seconds covers a relaunch and a crash-and-reopen. (It would
+also cover one presentation process handing over to another, if Retreat ever
+had two — see above.)
 
 ### Why none of this can weaken a Commitment
 

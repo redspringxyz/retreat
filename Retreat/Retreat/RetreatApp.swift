@@ -89,6 +89,18 @@ struct RetreatApp: App {
     /// and keeps the status subscription alive across a daemon that restarts.
     private let session: DaemonSession
 
+    /// The three preferences, and the two seams they reach (ui-spec §13).
+    @State private var settings: SettingsModel
+
+    /// What the menu bar has asked for, waiting for the window to pick it up.
+    ///
+    /// Owned here rather than by either surface: the menu bar can be clicked
+    /// with no window on screen, so the request has to outlive the click.
+    private let router = MenuBarRouter()
+
+    /// The window's identifier, so the menu bar can open one.
+    private static let mainWindowID = "main"
+
     init() {
         let authority = XPCCommitmentAuthorityClient(
             codeSigningRequirement: Self.daemonRequirement
@@ -114,6 +126,8 @@ struct RetreatApp: App {
         _viewModel = State(
             initialValue: CollectionViewModel(store: store, enforcement: active)
         )
+        let settings = SettingsModel(store: store)
+        _settings = State(initialValue: settings)
         let session = DaemonSession(authority: authority) { [active] status in
             active.apply(status)
         }
@@ -127,19 +141,65 @@ struct RetreatApp: App {
         // during a Commitment even if no window ever appeared, so it cannot
         // wait for one either.
         session.start()
+
+        // The countdown belongs to the process for the same reason: the menu
+        // bar shows the remaining time whether or not a window is open, and a
+        // ticker a window owned would stop with the last one (ticket 0013).
+        active.startCountdown()
+
         RetreatAppDelegate.statusSource = { [active] in active.daemonStatus }
+        RetreatAppDelegate.launchRuling = { [settings] in
+            LoginLaunch.ruling(
+                cause: .ofCurrentAppleEvent(),
+                showsMenuBarExtra: settings.showsMenuBarExtra
+            )
+        }
     }
 
     var body: some Scene {
-        WindowGroup("Retreat") {
+        // A `Window` rather than a `WindowGroup`: Retreat has one main window,
+        // and a second copy of it would be a second rendering of the single
+        // truth ADR 0006 exists to keep singular — two countdowns to disagree,
+        // two Start entry points, two status cards. It also makes the menu bar's
+        // "Open Retreat" bring *the* window forward rather than mint another.
+        Window("Retreat", id: Self.mainWindowID) {
             MainWindow(
                 viewModel: viewModel,
                 active: active,
                 authority: authority,
-                readinessChecker: readinessChecker
+                readinessChecker: readinessChecker,
+                router: router
             )
             .task { systemExtension.activateIfSupported() }
         }
         .windowResizability(.contentMinSize)
+
+        // The same `active` the window reads, so the two surfaces render one
+        // truth rather than two subscriptions that could drift (ADR 0006,
+        // ui-spec §2 principle 6). One process, so the daemon counts one
+        // announced user interface and ticket 0014 needs no new rule.
+        MenuBarExtra(isInserted: showsMenuBarExtra) {
+            MenuBarContentView(
+                active: active,
+                router: router,
+                mainWindowID: Self.mainWindowID
+            )
+        } label: {
+            MenuBarStatusLabel(active: active)
+        }
+        .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView(model: settings)
+        }
+    }
+
+    /// A binding built by hand: a scene body cannot declare the `@Bindable` a
+    /// view would use.
+    private var showsMenuBarExtra: Binding<Bool> {
+        Binding(
+            get: { settings.showsMenuBarExtra },
+            set: { settings.showsMenuBarExtra = $0 }
+        )
     }
 }

@@ -29,6 +29,10 @@ struct MainWindow: View {
     let authority: any CommitmentAuthorityClient
     let readinessChecker: any EnforcementReadinessChecking
 
+    /// What the menu bar has asked for. The window is where those requests are
+    /// carried out, because this is where the flows live (ticket 0013).
+    let router: MenuBarRouter
+
     @State private var activation: ActivationFlowModel?
 
     var body: some View {
@@ -42,11 +46,14 @@ struct MainWindow: View {
                 onFinishSetup: finishSetup
             )
         }
-        // One ticker for as long as the window is open. The subscription itself
-        // belongs to ``DaemonSession``, which the app scene runs — it outlives
-        // any one window and carries this process's presence with it.
-        .task { await active.runCountdown() }
+        // Neither the ticker nor the subscription belongs to this window. Both
+        // are started once by the app scene: the subscription carries this
+        // process's presence (ticket 0014), and the countdown feeds a menu bar
+        // that keeps running when the last window closes (ticket 0013).
         .task { await active.refresh() }
+        // A request made before this window existed is followed as it appears.
+        .task { follow() }
+        .onChange(of: router.pending) { follow() }
         .sheet(item: $activation) { model in
             ActivationFlowView(model: model)
         }
@@ -88,6 +95,23 @@ struct MainWindow: View {
         Task {
             _ = await readinessChecker.checkReadiness()
             await active.refresh()
+        }
+    }
+
+    /// Carries out whatever the menu bar asked for, if anything.
+    ///
+    /// The destination is decided by ``MenuBarRouting`` against the status *as
+    /// it is now*, not as it was when the menu was drawn — so a start clicked a
+    /// heartbeat before a Commitment began opens strengthening (ADR 0006).
+    /// Settings never arrives here: SwiftUI's `SettingsLink` opens that scene
+    /// itself.
+    private func follow() {
+        guard let intent = router.consume() else { return }
+        switch MenuBarRouting.destination(of: intent, in: active.status) {
+        case .mainWindow, .settings:
+            break
+        case .activationFlow, .strengthen:
+            startOrStrengthen()
         }
     }
 

@@ -74,8 +74,31 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: activeCommitmentCopy())
         lines.append(contentsOf: hardStatesCopy())
         lines.append(contentsOf: quitCopy())
+        lines.append(contentsOf: menuBarCopy())
+        lines.append(contentsOf: SettingsCopy.everyLine)
         lines.append(ProjectedEndTimeFormatter.poweredOffCaveat)
         return lines
+    }
+
+    /// The menu bar's entries and everything it says in each of the five states
+    /// (ticket 0013). Every state, so a rejected synonym cannot hide in the one
+    /// nobody previewed.
+    private func menuBarCopy() -> [String] {
+        let statuses: [EnforcementStatus] =
+            [
+                .setupIncomplete,
+                .idle,
+                .expired(endedAt: .now),
+                .active(SampleCollection.commitment()),
+                .active(SampleCollection.commitment(health: .degraded)),
+            ] + DegradedReason.allCases.map(EnforcementStatus.enforcementUnverified)
+
+        return MenuBarIntent.allCases.map { MenuBarItem(intent: $0).title }
+            + statuses.flatMap { status -> [String] in
+                let menu = MenuBarPresentation.describing(status)
+                return [menu.headline, menu.detail, menu.accessibilityLabel]
+                    + [menu.remainingSpoken, menu.statusBarText].compactMap { $0 }
+            }
     }
 
     /// The quit-during-a-Commitment confirmation (ticket 0014, ADR 0013).

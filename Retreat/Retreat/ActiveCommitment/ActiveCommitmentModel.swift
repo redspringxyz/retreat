@@ -35,9 +35,13 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         var id: Self { self }
     }
 
-    /// How long the quiet expiry acknowledgment stays before the window returns
-    /// to Idle on its own (App Map decision #7).
-    static let expiryAutoReturnInterval: Duration = .seconds(8)
+    /// How long the quiet expiry acknowledgment stays before Retreat returns to
+    /// Idle on its own (App Map decision #7).
+    ///
+    /// `nonisolated` so it can be a default argument: this type is
+    /// `@MainActor`, and a default argument is evaluated in the caller's
+    /// context, which need not be.
+    nonisolated static let expiryAutoReturnInterval: Duration = .seconds(8)
 
     // MARK: - Dependencies
 
@@ -45,6 +49,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     private let collection: CollectionStore
     private let normalizer: DomainNormalizer
     private let endTimeFormatter: ProjectedEndTimeFormatter
+    private let expiryAutoReturn: Duration
     private let clock: @Sendable () -> Date
 
     /// The product's whole notification surface, behind a seam (ui-spec §14).
@@ -78,6 +83,13 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     private(set) var hasAcknowledgedExpiry = false
 
     private(set) var isCommanding = false
+
+    /// The running ticker, held so ``startCountdown(whileActive:otherwise:)``
+    /// cannot begin a second one.
+    private var countdown: Task<Void, Never>?
+
+    /// The pending end of the quiet expiry beat, held for the same reason.
+    private var expiryReturn: Task<Void, Never>?
 
     /// Why the last command did not go through, in the user's words. A refused
     /// strengthening leaves the Commitment exactly as it was.
@@ -124,6 +136,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         normalizer: DomainNormalizer = DomainNormalizer(),
         endTimeFormatter: ProjectedEndTimeFormatter = ProjectedEndTimeFormatter(),
         notifier: any NotificationPosting = InertNotificationPoster(),
+        expiryAutoReturn: Duration = ActiveCommitmentModel.expiryAutoReturnInterval,
         clock: @escaping @Sendable () -> Date = { .now }
     ) {
         self.notifier = notifier
@@ -131,6 +144,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         self.collection = collection
         self.normalizer = normalizer
         self.endTimeFormatter = endTimeFormatter
+        self.expiryAutoReturn = expiryAutoReturn
         self.clock = clock
         self.now = clock()
     }
@@ -152,6 +166,16 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     var commitment: ObservedCommitment? { status.activeCommitment }
 
+    /// What the menu bar shows, derived from this same object (ticket 0013).
+    ///
+    /// A property here rather than a second model, because the menu bar and the
+    /// window must never disagree and the cheapest way to guarantee that is for
+    /// there to be nothing to disagree *with*: one subscriber, one status, two
+    /// renderings of it (ui-spec §2 principle 6, ADR 0006/0013).
+    var menuBar: MenuBarPresentation {
+        .describing(status, asOf: now, formatter: endTimeFormatter)
+    }
+
     var isActive: Bool { commitment != nil }
 
     /// Whether the quiet end-of-Commitment moment is on screen.
@@ -161,6 +185,30 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     }
 
     // MARK: - Live updates
+
+    /// Starts the ticker for the life of the process (ticket 0013).
+    ///
+    /// Idempotent, and deliberately not a window's `.task`. The menu bar shows
+    /// the remaining time whether or not a window is open, so a countdown a
+    /// window owned would freeze the moment the last one closed and leave the
+    /// menu bar re-rendering the same minute until the daemon's next push
+    /// (ui-spec §12). The app scene starts this once, beside ``DaemonSession``,
+    /// for the same reason that session is not a window's either.
+    func startCountdown(
+        whileActive activeInterval: Duration = .seconds(1),
+        otherwise idleInterval: Duration = .seconds(15)
+    ) {
+        guard countdown == nil else { return }
+        countdown = Task { [weak self] in
+            await self?.runCountdown(whileActive: activeInterval, otherwise: idleInterval)
+        }
+    }
+
+    /// Ends the ticker. Only tests need this — the app's ends with the process.
+    func stopCountdown() {
+        countdown?.cancel()
+        countdown = nil
+    }
 
     /// Moves the countdown between pushes. Nothing is asked of the daemon.
     ///
@@ -216,6 +264,26 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
         daemonStatus = pushed
         advanceClock(to: max(now, pushed.observedAt))
+        scheduleReturnToIdleIfExpired(pushed)
+    }
+
+    /// Closes the quiet expiry beat on a timer, wherever it is being shown.
+    ///
+    /// Owned here rather than by the status card, because the card is not the
+    /// only surface that shows it: the menu bar reflects expiry too, and it can
+    /// be the *only* thing on screen (App Map decision #7, menu-bar matrix row).
+    /// A beat that ended only when somebody opened a window and pressed Done
+    /// would leave a menu bar announcing a Commitment that finished hours ago.
+    private func scheduleReturnToIdleIfExpired(_ pushed: DaemonStatus) {
+        guard case .expired = pushed.commitment else {
+            expiryReturn?.cancel()
+            expiryReturn = nil
+            return
+        }
+        guard expiryReturn == nil else { return }
+        expiryReturn = Task { [weak self, expiryAutoReturn] in
+            await self?.returnToIdleAfterExpiry(after: expiryAutoReturn)
+        }
     }
 
     /// Asked for at first arm rather than at first launch.
