@@ -83,16 +83,34 @@ public actor CommitmentAuthority {
         )
     }
 
-    /// Repairs the current durable record from the state the ladder recovered.
+    /// Where enforcement failures are reported, so a durable write that fails
+    /// while a Commitment is running becomes a Degraded status rather than a
+    /// silently missing record.
     ///
-    /// Called by ``EnforcementHealthCoordinator`` while Degraded. It writes
-    /// what is in memory, which is the last-known-good copy the daemon is
-    /// already enforcing plus whatever has happened since — so a repair can
-    /// never reinstate a Scope smaller than the one in force.
+    /// Set after construction because the coordinator needs the authority to
+    /// exist first; the daemon wires the pair together in `main.swift`.
+    private var faults: (any EnforcementFaultReporting)?
+
+    public func setFaultReporter(_ faults: any EnforcementFaultReporting) {
+        self.faults = faults
+    }
+
+    /// Attempts to make durable state sound again — the repair half of
+    /// ADR 0018's "continue enforcing and attempt to restore".
+    ///
+    /// Called by ``EnforcementHealthCoordinator`` while Degraded.
     ///
     /// - Returns: whether the durable record is sound again.
     @discardableResult
     public func repairDurableState() -> Bool {
+        if recovery.source == .failedOpen, machine.state.activeCommitment == nil {
+            return recoverFromFailOpen()
+        }
+
+        // There *is* a Commitment in memory — the last-known-good copy the
+        // daemon is already enforcing, plus whatever has happened since — so
+        // the repair writes that. It can never reinstate a Scope smaller than
+        // the one in force.
         let checkpoint = nextCheckpoint(at: clock())
         try? durableState.repair(with: checkpoint)
 
@@ -103,6 +121,38 @@ public actor CommitmentAuthority {
         let recovered = durableState.recover()
         recovery = recovered
         if recovered.isSound { lastCheckpoint = checkpoint }
+        return recovered.isSound
+    }
+
+    /// Retries the ladder from disk after Retreat failed open.
+    ///
+    /// Deliberately reads before it writes. Having failed open there is no
+    /// Commitment in memory, so writing "what is in memory" would put an *idle*
+    /// record over the current slot — and the ladder would then happily report
+    /// it sound, with the last-known-good copy that might have become readable
+    /// again never consulted. That would turn a transient double read failure
+    /// into a permanent loss of the Commitment, which is the opposite of story
+    /// 68. So the ladder is walked again, and a Commitment it manages to
+    /// recover is adopted and announced, putting the Scope back in force.
+    private func recoverFromFailOpen() -> Bool {
+        let recovered = durableState.recover()
+        recovery = recovered
+
+        guard let checkpoint = recovered.checkpoint,
+            checkpoint.state.activeCommitment != nil
+        else {
+            return recovered.isSound
+        }
+
+        lastCheckpoint = checkpoint
+        machine = CommitmentAuthorityMachine(
+            state: checkpoint.state,
+            enforcement: machine.enforcement
+        )
+        // Told to everyone watching, because this is a Commitment coming back:
+        // the filter has to be armed and the Scope handed to the provider, and
+        // both of those hang off this announcement.
+        announce(machine.status(asOf: clock()))
         return recovered.isSound
     }
 
@@ -274,9 +324,9 @@ public actor CommitmentAuthority {
 
         // A failed record write must never fail the request: the Commitment is
         // already in force in memory, and refusing the request would be the one
-        // outcome that weakens it. It is not swallowed either — the ladder is
-        // walked again so the coordinator's next look sees that durable state is
-        // no longer sound, and enters Degraded with recovery running.
+        // outcome that weakens it. It is not swallowed either — a Commitment
+        // whose state is not being written down is one a restart would lose, so
+        // it is reported as Degraded and the recovery loop starts retrying.
         if machine.state != before.state {
             let checkpoint = nextCheckpoint(at: now)
             do {
@@ -286,6 +336,12 @@ public actor CommitmentAuthority {
             } catch {
                 recovery = CommitmentStateRecovery(
                     checkpoint: lastCheckpoint, source: .lastKnownGood)
+                if let faults {
+                    // On a Task rather than awaited: `commit` is the tail of
+                    // every request, and a request must not be held open on the
+                    // health machine's answer.
+                    Task { await faults.reportEnforcementFault(.recoveringFromCorruption) }
+                }
             }
         }
         announce(status)

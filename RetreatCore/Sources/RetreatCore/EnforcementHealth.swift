@@ -9,8 +9,16 @@ import Foundation
 /// three are Degraded — an honesty state, never an off state — and none of them
 /// is a lever the user can pull to weaken a Commitment (ui-spec §11).
 public enum DegradedReason: String, Hashable, Sendable, Codable, CaseIterable {
-    /// Current Commitment state could not be read and Retreat is continuing
-    /// from a verified last-known-good copy while it repairs (story 67).
+    /// Retreat could not read or write the state that says what it is
+    /// enforcing, and is continuing from the last copy it verified while it
+    /// repairs (stories 67–68).
+    ///
+    /// Named for its commonest cause — a damaged record — but it covers every
+    /// way durable state stops being trustworthy without enforcement stopping:
+    /// a checkpoint that will not decode, a record that will not write, a Scope
+    /// that could not be handed to the provider. What they share is the thing
+    /// the user needs told: Retreat is still blocking, on state it is in the
+    /// middle of restoring.
     case recoveringFromCorruption
 
     /// The network path changed materially — a VPN came up, an interface

@@ -37,6 +37,17 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     private var pathTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
 
+    /// Bumped every time the health verdict changes.
+    ///
+    /// Verification suspends — it is a network probe — and anything can happen
+    /// while it is out: a directive can fail to publish, a second path change
+    /// can arrive. A `verified` answer computed before one of those must not be
+    /// allowed to land on top of it, or a fault reported at T2 is erased by a
+    /// probe that passed at T1 and Retreat claims healthy on evidence that is
+    /// no longer current (ui-spec §11). A *failed* answer is applied whatever
+    /// the epoch: admitting a problem late is safe, claiming health late is not.
+    private var verdictEpoch = 0
+
     /// - Parameters:
     ///   - verifier: ticket 0007's end-to-end check. The default probes
     ///     nothing and reports unverified, which keeps a Degraded daemon
@@ -83,6 +94,7 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
             // The ladder fell back or found nothing. Both are a crossing worth
             // the one notification: the person's Commitment is not being
             // enforced the way they left it.
+            verdictEpoch += 1
             emit(machine.degrade(reason))
             await push()
             startRecovering()
@@ -116,6 +128,7 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     // MARK: - Faults
 
     public func reportEnforcementFault(_ reason: DegradedReason) async {
+        verdictEpoch += 1
         emit(machine.degrade(reason))
         await push()
         startRecovering()
@@ -145,9 +158,9 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
         // changes would be surveillance-shaped busywork.
         guard let scope = await activeScope() else { return }
 
+        let epoch = verdictEpoch
         let verification = await verifier.verifyEnforcement(of: scope)
-        emit(machine.recordVerification(verification))
-        await push()
+        await apply(verification, establishedAt: epoch)
         if !machine.status.isHealthy { startRecovering() }
     }
 
@@ -169,6 +182,7 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     public func attemptRecovery() async -> Bool {
         guard case .degraded = machine.phase else { return machine.status.isHealthy }
 
+        let epoch = verdictEpoch
         guard await authority.repairDurableState() else {
             // Still cannot write a record it can read back. Nothing is
             // announced — the person has already been told once — and the loop
@@ -178,8 +192,7 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
         }
 
         let verification = await verifier.verifyEnforcement(of: await activeScope())
-        emit(machine.recordVerification(verification))
-        await push()
+        await apply(verification, establishedAt: epoch)
         return machine.status.isHealthy
     }
 
@@ -201,12 +214,12 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
                 do {
                     try await self.wait(forAttempt: attempt)
                 } catch {
-                    return  // cancelled
+                    break  // cancelled
                 }
                 if await self.attemptRecovery() { break }
                 attempt += 1
             }
-            await self?.recoveryFinished()
+            await self?.recoveryFinished(cancelled: Task.isCancelled)
         }
     }
 
@@ -214,11 +227,32 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
         try await nap(backoff.delay(forAttempt: attempt))
     }
 
-    private func recoveryFinished() {
+    private func recoveryFinished(cancelled: Bool) {
         recoveryTask = nil
+        guard !cancelled else { return }
+        // A fault reported while the loop was winding down found a task that
+        // was still there and declined to start another one. The machine is the
+        // authority on whether recovery is still needed, so ask it rather than
+        // trust that window — a Commitment left Degraded with nothing retrying
+        // would quietly break story 72.
+        if case .degraded = machine.phase { startRecovering() }
     }
 
     // MARK: - Plumbing
+
+    /// Applies a verification verdict, unless it is a `verified` answer that
+    /// was overtaken while the probe was out.
+    private func apply(_ verification: EnforcementVerification, establishedAt epoch: Int) async {
+        if case .verified = verification, epoch != verdictEpoch {
+            // Something went wrong after this probe started. Its "all is well"
+            // describes a state Retreat has left, so it is discarded rather than
+            // used to claim health.
+            return
+        }
+        verdictEpoch += 1
+        emit(machine.recordVerification(verification))
+        await push()
+    }
 
     private func activeScope() async -> Scope? {
         guard case .active(let commitment) = await authority.status().commitment else {
