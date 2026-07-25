@@ -51,15 +51,9 @@ struct EnforcementRibbon: Hashable, Sendable {
                 detail: "Enforcement armed & verified. No active Commitment."
             )
         case .enforcementUnverified(let reason):
-            // No Commitment is running *and* Retreat cannot verify enforcement
-            // (ADR 0018). Never reported as Ready — that would be Retreat
-            // claiming protection it has verified is absent. Ticket 0011 owns
-            // the full treatment and the single notification.
-            EnforcementRibbon(
-                tone: .degraded,
-                label: "Degraded",
-                detail: Self.unverifiedDetail(reason)
-            )
+            // No Commitment running *and* enforcement unverified: ADR 0018's
+            // fail-open case, never reported as Ready.
+            degraded(.describing(reason, subject: .noCommitment))
         case .expired:
             // A quiet, stateless beat (ADR 0011, App Map decision #7). The main
             // window shows ``ExpiredCommitmentView`` in place of this ribbon;
@@ -82,34 +76,20 @@ struct EnforcementRibbon: Hashable, Sendable {
                     namesAnEndTime: true
                 )
             case .degraded:
-                EnforcementRibbon(
-                    tone: .degraded,
-                    label: "Degraded",
-                    detail: "Retreat can’t currently verify that all Websites in your Commitment "
-                        + "are blocked. It will keep trying until the End Time."
-                )
+                degraded(.describing(commitment.degradedReason, subject: .commitment))
             }
         }
     }
 
-    /// What to say when Retreat cannot verify enforcement and no Commitment is
-    /// running. Each cause reads differently to a person, so each says its own
-    /// sentence rather than all three sharing a vague one (ADR 0018).
-    ///
-    /// Placeholder wording, deliberately: **ticket 0011 owns the Degraded
-    /// language and its treatment.** These sentences exist only so this ribbon
-    /// cannot report a fail-open Mac as "Ready" in the meantime, and 0011 should
-    /// feel free to replace all three.
-    private static func unverifiedDetail(_ reason: DegradedReason) -> String {
-        switch reason {
-        case .recoveringFromCorruption:
-            "Retreat is restoring the state that records what it enforces."
-        case .pathUnverified:
-            "Retreat can’t confirm enforcement through the network path in front of this Mac."
-        case .failedOpen:
-            "Retreat has no verified Scope to enforce, so it isn’t blocking anything. "
-                + "It will keep trying."
-        }
+    /// One Degraded line, however the status arrived at it, so this ribbon and
+    /// the status card cannot word the same failure differently (ui-spec §2
+    /// principle 6, ticket 0011).
+    private static func degraded(_ presentation: DegradedPresentation) -> EnforcementRibbon {
+        EnforcementRibbon(
+            tone: .degraded,
+            label: presentation.label,
+            detail: presentation.detail
+        )
     }
 
     /// Why the Start entry point is unavailable, or `nil` when it is available
@@ -125,9 +105,8 @@ struct EnforcementRibbon: Hashable, Sendable {
             nil
         case .setupIncomplete:
             "Finish setting up Retreat to start a Commitment."
-        case .enforcementUnverified:
-            "Retreat can’t verify that it is enforcing anything right now, so it won’t take on "
-                + "a Commitment. It will keep trying."
+        case .enforcementUnverified(let reason):
+            DegradedPresentation.describing(reason, subject: .noCommitment).detail
         case .expired:
             "Your Commitment has just ended."
         }

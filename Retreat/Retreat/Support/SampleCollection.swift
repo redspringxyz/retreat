@@ -64,6 +64,7 @@ enum SampleCollection {
     /// One active Commitment as the daemon would report it.
     static func activeStatus(
         health: CommitmentHealth = .healthy,
+        reason: DegradedReason = .pathUnverified,
         remaining: TimeInterval = 90 * 60,
         activatedAt: Date = .now.addingTimeInterval(-30 * 60),
         observedAt: Date = .now,
@@ -87,7 +88,7 @@ enum SampleCollection {
                     health: health
                 )
             ),
-            enforcement: health == .degraded ? .degraded(.pathUnverified) : .healthy,
+            enforcement: health == .degraded ? .degraded(reason) : .healthy,
             readiness: validatedReadiness(asOf: observedAt)
         )
     }
@@ -98,9 +99,24 @@ enum SampleCollection {
         EnforcementReadinessReport(filterIsArmed: true, validation: .passed, validatedAt: now)
     }
 
+    /// The fail-open pair: no Commitment running, and enforcement unverified.
+    /// Not a healthy idle Mac (ADR 0018, stories 69–70).
+    static func unverifiedStatus(
+        reason: DegradedReason = .failedOpen,
+        observedAt: Date = .now
+    ) -> DaemonStatus {
+        DaemonStatus(
+            observedAt: observedAt,
+            commitment: .idle,
+            enforcement: .degraded(reason),
+            readiness: validatedReadiness(asOf: observedAt)
+        )
+    }
+
     /// A Commitment as a presentation surface holds it.
     static func commitment(
         health: CommitmentHealth = .healthy,
+        reason: DegradedReason = .pathUnverified,
         remaining: TimeInterval = 90 * 60,
         activatedAt: Date = .now.addingTimeInterval(-30 * 60),
         observedAt: Date = .now,
@@ -108,6 +124,7 @@ enum SampleCollection {
     ) -> ObservedCommitment {
         let status = activeStatus(
             health: health,
+            reason: reason,
             remaining: remaining,
             activatedAt: activatedAt,
             observedAt: observedAt,
@@ -116,7 +133,11 @@ enum SampleCollection {
         guard case .active(let active) = status.commitment else {
             preconditionFailure("activeStatus always reports an active Commitment")
         }
-        return ObservedCommitment(status: active, observedAt: observedAt)
+        return ObservedCommitment(
+            status: active,
+            observedAt: observedAt,
+            enforcement: status.enforcement
+        )
     }
 
     // MARK: - Models
@@ -132,6 +153,7 @@ enum SampleCollection {
     /// the status-card and strengthen previews.
     static func activeModel(
         health: CommitmentHealth = .healthy,
+        reason: DegradedReason = .pathUnverified,
         scopeSize: ScopeSize = .small,
         projectionMovedLater: Bool = false,
         atActivationBoundary: Bool = false,
@@ -150,6 +172,7 @@ enum SampleCollection {
             model.apply(
                 activeStatus(
                     health: health,
+                    reason: reason,
                     remaining: 3600,
                     activatedAt: activatedAt,
                     observedAt: observedAt,
@@ -173,6 +196,7 @@ enum SampleCollection {
             model.apply(
                 activeStatus(
                     health: health,
+                    reason: reason,
                     remaining: 90 * 60,
                     activatedAt: activatedAt,
                     observedAt: observedAt,

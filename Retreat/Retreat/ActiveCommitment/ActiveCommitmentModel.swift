@@ -47,6 +47,16 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     private let endTimeFormatter: ProjectedEndTimeFormatter
     private let clock: @Sendable () -> Date
 
+    /// The product's whole notification surface, behind a seam (ui-spec §14).
+    private let notifier: any NotificationPosting
+
+    /// Watches the status stream for the two edges worth telling a person
+    /// about. Held here because this model is the window's one subscriber, so
+    /// there is exactly one thing counting crossings (ADR 0018).
+    private var notificationEdges = NotificationEdges()
+
+    private var hasRequestedNotificationAuthorization = false
+
     // MARK: - Live state
 
     /// The daemon's last word. `nil` until the first status arrives — which is
@@ -113,8 +123,10 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         collection: CollectionStore,
         normalizer: DomainNormalizer = DomainNormalizer(),
         endTimeFormatter: ProjectedEndTimeFormatter = ProjectedEndTimeFormatter(),
+        notifier: any NotificationPosting = InertNotificationPoster(),
         clock: @escaping @Sendable () -> Date = { .now }
     ) {
+        self.notifier = notifier
         self.authority = authority
         self.collection = collection
         self.normalizer = normalizer
@@ -206,8 +218,32 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         if case .expired = pushed.commitment {} else {
             hasAcknowledgedExpiry = false
         }
+
+        // Before adopting the new status, while the previous one is still what
+        // `isActive` reports: arming a Commitment is the first moment a
+        // notification could matter, and therefore the moment to ask.
+        if !isActive, pushed.isActive { requestNotificationAuthorization() }
+
+        for notification in notificationEdges.notifications(for: pushed) {
+            notifier.post(notification)
+        }
+
         daemonStatus = pushed
         advanceClock(to: max(now, pushed.observedAt))
+    }
+
+    /// Asked for at first arm rather than at first launch.
+    ///
+    /// A permission prompt on launch asks a stranger to agree to messages from
+    /// something they have not used yet, and Retreat would have nothing to send:
+    /// the only notifications that exist belong to a running Commitment. Asking
+    /// when one is armed puts the request next to the thing it is for — and a
+    /// person who declines still loses nothing structural, because the window
+    /// and the menu bar carry the same truth (ADR 0013, ui-spec §14).
+    private func requestNotificationAuthorization() {
+        guard !hasRequestedNotificationAuthorization else { return }
+        hasRequestedNotificationAuthorization = true
+        notifier.requestAuthorizationIfNeeded()
     }
 
     func dismissProjectionExplanation() {
@@ -263,19 +299,23 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     var hiddenScopeCount: Int { max(0, scopeDomains.count - visibleScopeDomains.count) }
 
+    /// The Degraded treatment to render, or `nil` when Retreat can verify what
+    /// it is doing. Covers both shapes: a Degraded Commitment, and the fail-open
+    /// case where nothing is running and nothing is being blocked (ADR 0018).
+    var degradedPresentation: DegradedPresentation? { status.degradedPresentation }
+
+    /// Why enforcement is unverified, when it is.
+    var degradedReason: DegradedReason? { degradedPresentation?.reason }
+
+    var isDegraded: Bool { degradedPresentation != nil }
+
     var healthBadge: String {
-        commitment?.health == .degraded
-            ? ActiveCommitmentCopy.degradedBadge
-            : ActiveCommitmentCopy.healthyBadge
+        degradedPresentation?.headline ?? ActiveCommitmentCopy.healthyBadge
     }
 
     var healthDetail: String {
-        commitment?.health == .degraded
-            ? ActiveCommitmentCopy.degradedDetail
-            : ActiveCommitmentCopy.healthyDetail
+        degradedPresentation?.detail ?? ActiveCommitmentCopy.healthyDetail
     }
-
-    var isDegraded: Bool { commitment?.health == .degraded }
 
     // MARK: - Opening a strengthen surface
 

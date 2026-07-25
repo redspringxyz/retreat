@@ -72,14 +72,44 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: activationCopy())
         lines.append(contentsOf: refusalCopy())
         lines.append(contentsOf: activeCommitmentCopy())
+        lines.append(contentsOf: hardStatesCopy())
         lines.append(ProjectedEndTimeFormatter.poweredOffCaveat)
+        return lines
+    }
+
+    /// The Degraded treatment, the setup gate and both notifications
+    /// (ticket 0011). Every variant, so a rejected synonym cannot hide in the
+    /// one reason nobody previewed.
+    private func hardStatesCopy() -> [String] {
+        var lines: [String] = []
+
+        let reasons: [DegradedReason?] = [nil] + DegradedReason.allCases.map { $0 }
+        for subject in DegradedSubject.allCases {
+            for reason in reasons {
+                lines.append(
+                    contentsOf: DegradedPresentation.describing(reason, subject: subject).everyLine
+                )
+            }
+        }
+        lines.append(DegradedCopy.strengthenStillAvailable)
+
+        lines.append(contentsOf: SetupGate.describing(.setupIncomplete)?.everyLine ?? [])
+        lines.append(SetupGateCopy.collectionStillEditable)
+
+        let notifications: [RetreatNotification] =
+            [.commitmentEnded]
+            + DegradedSubject.allCases.flatMap { subject in
+                DegradedReason.allCases.map { .becameDegraded($0, subject: subject) }
+            }
+        lines.append(contentsOf: notifications.map(\.title))
+        lines.append(contentsOf: notifications.map(\.body))
+
         return lines
     }
 
     private func activeCommitmentCopy() -> [String] {
         var lines = [
             ActiveCommitmentCopy.healthyBadge, ActiveCommitmentCopy.healthyDetail,
-            ActiveCommitmentCopy.degradedBadge, ActiveCommitmentCopy.degradedDetail,
             ActiveCommitmentCopy.remainingHeading, ActiveCommitmentCopy.endTimeHeading,
             ActiveCommitmentCopy.scopeHeading, ActiveCommitmentCopy.startedHeading,
             ActiveCommitmentCopy.boundaryHeading, ActiveCommitmentCopy.boundaryReachedShort,

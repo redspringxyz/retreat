@@ -14,12 +14,9 @@ enum ActiveCommitmentCopy {
     static let healthyBadge = "Active"
     static let healthyDetail = "Enforcement verified."
 
-    /// The Degraded slot. Ticket 0011 owns its visual treatment and its single
-    /// notification; the words are already the honest ones (ui-spec §11).
-    static let degradedBadge = "Degraded"
-    static let degradedDetail =
-        "Retreat can’t currently verify that all Websites in your Commitment are blocked. "
-        + "It will keep trying until the End Time."
+    /// The Degraded slot's words live in ``DegradedCopy``, because Degraded is
+    /// not only a state of a Commitment: the same treatment has to cover a Mac
+    /// that failed open with nothing running (ADR 0018, ticket 0011).
 
     static let remainingHeading = "Remaining"
     static let endTimeHeading = "Projected End Time"

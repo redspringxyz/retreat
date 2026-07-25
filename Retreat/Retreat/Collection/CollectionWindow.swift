@@ -23,9 +23,17 @@ struct CollectionWindow: View {
     /// disagree (ui-spec §2 principle 6).
     var showsEnforcementRibbon = true
 
+    /// Opens ticket 0012's onboarding flow from the setup gate.
+    var onFinishSetup: () -> Void = {}
+
     var body: some View {
         VStack(spacing: 0) {
-            if showsEnforcementRibbon {
+            if let gate = viewModel.setupGate {
+                // The gate replaces the ribbon rather than sitting beside it:
+                // before the end-to-end test passes there is one thing to say
+                // and one thing to do (ADR 0014).
+                SetupGateView(gate: gate, onFinishSetup: onFinishSetup)
+            } else if showsEnforcementRibbon {
                 EnforcementRibbonView(ribbon: viewModel.ribbon())
             }
             if let hint = viewModel.collectionEditHint {
@@ -132,14 +140,27 @@ struct CollectionWindow: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
             Spacer()
-            if let reason = viewModel.startCommitmentUnavailableReason {
-                Text(reason)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+            if viewModel.offersStartEntryPoint {
+                if let reason = viewModel.startCommitmentUnavailableReason {
+                    Text(reason)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+                Button(viewModel.startCommitmentTitle, action: onStartCommitment)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(viewModel.startCommitmentUnavailableReason != nil)
+            } else {
+                // No start entry point at all — not a disabled one. Retreat has
+                // no evidence it can enforce anything, so the path does not
+                // exist to be pressed (ADR 0014, ADR 0018, ticket 0011).
+                Text(
+                    viewModel.setupGate == nil
+                        ? viewModel.startCommitmentUnavailableReason ?? ""
+                        : SetupGateCopy.collectionStillEditable
+                )
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
             }
-            Button(viewModel.startCommitmentTitle, action: onStartCommitment)
-                .buttonStyle(.borderedProminent)
-                .disabled(viewModel.startCommitmentUnavailableReason != nil)
         }
         .padding(EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16))
         .background(.quaternary.opacity(0.25))
@@ -202,11 +223,22 @@ struct CollectionWindow: View {
     )
 }
 
-#Preview("Setup incomplete") {
+/// The gate, and the footer where the start entry point is *not* rendered.
+#Preview("Setup incomplete — the gate") {
     CollectionWindow(
         viewModel: SampleCollection.viewModel(
             store: SampleCollection.populatedStore(),
             status: .setupIncomplete
+        )
+    )
+}
+
+/// Fail-open with nothing running: no start entry point either (ADR 0018).
+#Preview("Enforcement unverified — no Commitment running") {
+    CollectionWindow(
+        viewModel: SampleCollection.viewModel(
+            store: SampleCollection.populatedStore(),
+            status: .enforcementUnverified(.failedOpen)
         )
     )
 }

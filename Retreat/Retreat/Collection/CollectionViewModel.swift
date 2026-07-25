@@ -93,6 +93,29 @@ final class CollectionViewModel {
         EnforcementRibbon.collectionEditHint(for: status)
     }
 
+    /// The setup-incomplete gate, or `nil` once onboarding has passed
+    /// (ADR 0014, ticket 0011).
+    var setupGate: SetupGate? { SetupGate.describing(status) }
+
+    /// Whether the window renders a start entry point **at all**.
+    ///
+    /// Not the same question as whether it is enabled. In the two states where
+    /// Retreat has no evidence it can enforce anything — setup unfinished
+    /// (ADR 0014) and enforcement unverified (ADR 0018) — there is no control,
+    /// because a disabled one still claims the path exists and is merely shut
+    /// for now. Everywhere else the control is rendered and says for itself why
+    /// it cannot be pressed, which is a different and honest thing.
+    ///
+    /// The expiry beat keeps it: it lasts seconds and resolves into Idle on its
+    /// own, and pulling the control out and putting it back is a flicker, not a
+    /// gate.
+    var offersStartEntryPoint: Bool {
+        switch status {
+        case .setupIncomplete, .enforcementUnverified: false
+        case .idle, .active, .expired: true
+        }
+    }
+
     var groups: [Group] { store.groups }
 
     var isCollectionEmpty: Bool { store.websites.isEmpty }
