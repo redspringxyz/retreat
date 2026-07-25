@@ -11,7 +11,10 @@ import RetreatCore
 struct ProjectedEndTimeFormatter: Sendable {
     private let calendar: Calendar
 
-    init(calendar: Calendar = .autoupdatingCurrent) {
+    /// `nonisolated` so this can be a default argument: a default-argument
+    /// expression is evaluated in the caller's isolation, and there is nothing
+    /// here that needs an actor.
+    nonisolated init(calendar: Calendar = .autoupdatingCurrent) {
         self.calendar = calendar
     }
 
