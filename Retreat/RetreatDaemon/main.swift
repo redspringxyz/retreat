@@ -78,5 +78,21 @@ let authority = CommitmentAuthority(checkpointStore: FileCommitmentCheckpointSto
 let commitmentClock = CommitmentClock(authority: authority)
 Task { await commitmentClock.start() }
 
+// The content filter's controller (ADR 0014, ticket 0005). It publishes the
+// Scope the provider enforces and arms the filter configuration while a
+// Commitment is active or a Retreat user interface is running. The UI half of
+// that condition is not wired yet — how the daemon learns a presentation
+// process is running is ticket 0014's — so today only an active Commitment
+// arms the filter, which is the safe half.
+//
+// Started on a Task, like the clock above: `NEFilterManager` delivers its
+// completions on the main queue, so blocking main until arming finished would
+// be a deadlock, not a guarantee.
+let filterCoordinator = FilterArmingCoordinator(
+    authority: authority,
+    configuration: NEFilterManagerConfiguration()
+)
+Task { await filterCoordinator.start() }
+
 let service = DaemonXPCService(authority: authority, codeSigningRequirement: clientRequirement)
 service.listenForever()

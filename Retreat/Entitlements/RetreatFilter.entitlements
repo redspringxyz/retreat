@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The content-filter provider entitlement. Requires the Network
+	     Extension capability on the team's Apple Developer account and a
+	     provisioning profile that carries it; see docs/enforcement/
+	     network-extension.md. -->
+	<key>com.apple.developer.networking.networkextension</key>
+	<array>
+		<string>content-filter-provider</string>
+	</array>
+</dict>
+</plist>

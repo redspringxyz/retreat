@@ -28,6 +28,13 @@
 			remoteGlobalIDString = 2ADCD003000000000000000C;
 			remoteInfo = RetreatDaemon;
 		};
+		2ADCF0050000000000000015 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2ADC0F0F3013A30D004BE07C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2ADCF0050000000000000012;
+			remoteInfo = RetreatFilter;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
@@ -40,6 +47,10 @@
 		2ADCD0030000000000000006 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADCD0030000000000000005 /* main.swift */; };
 		2ADCD0030000000000000008 /* com.redspring.Retreat.daemon.plist in Embed Daemon launchd plist */ = {isa = PBXBuildFile; fileRef = 2ADCD0030000000000000007 /* com.redspring.Retreat.daemon.plist */; };
 		2ADCD003000000000000000A /* RetreatDaemon in Embed Daemon */ = {isa = PBXBuildFile; fileRef = 2ADCD0030000000000000009 /* RetreatDaemon */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		2ADCF0050000000000000004 /* FilterDataProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADCF0050000000000000002 /* FilterDataProvider.swift */; };
+		2ADCF005000000000000001B /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADCF005000000000000001A /* main.swift */; };
+		2ADCF0050000000000000005 /* RetreatFiltering in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCF0050000000000000006 /* RetreatFiltering */; };
+		2ADCF005000000000000000A /* RetreatFilter.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 2ADCF0050000000000000001 /* RetreatFilter.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -49,6 +60,13 @@
 		2ADCD0030000000000000005 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		2ADCD0030000000000000007 /* com.redspring.Retreat.daemon.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = com.redspring.Retreat.daemon.plist; sourceTree = "<group>"; };
 		2ADCD0030000000000000009 /* RetreatDaemon */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = RetreatDaemon; sourceTree = BUILT_PRODUCTS_DIR; };
+		2ADCF0050000000000000001 /* RetreatFilter.systemextension */ = {isa = PBXFileReference; explicitFileType = "wrapper.system-extension"; includeInIndex = 0; path = RetreatFilter.systemextension; sourceTree = BUILT_PRODUCTS_DIR; };
+		2ADCF0050000000000000002 /* FilterDataProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterDataProvider.swift; sourceTree = "<group>"; };
+		2ADCF0050000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		2ADCF005000000000000001A /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		2ADCF0050000000000000016 /* Retreat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Retreat.entitlements; sourceTree = "<group>"; };
+		2ADCF0050000000000000017 /* RetreatDaemon.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RetreatDaemon.entitlements; sourceTree = "<group>"; };
+		2ADCF0050000000000000018 /* RetreatFilter.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RetreatFilter.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -104,6 +122,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		2ADCF005000000000000000D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2ADCF0050000000000000005 /* RetreatFiltering in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -112,6 +138,8 @@
 			children = (
 				2ADC0F193013A30D004BE07C /* Retreat */,
 				2ADCD003000000000000000B /* RetreatDaemon */,
+				2ADCF005000000000000000B /* RetreatFilter */,
+				2ADCF0050000000000000019 /* Entitlements */,
 				2ADC0F273013A30F004BE07C /* RetreatTests */,
 				2ADC0F313013A30F004BE07C /* RetreatUITests */,
 				2ADC0F183013A30D004BE07C /* Products */,
@@ -123,6 +151,7 @@
 			children = (
 				2ADC0F173013A30D004BE07C /* Retreat.app */,
 				2ADCD0030000000000000009 /* RetreatDaemon */,
+				2ADCF0050000000000000001 /* RetreatFilter.systemextension */,
 				2ADC0F243013A30F004BE07C /* RetreatTests.xctest */,
 				2ADC0F2E3013A30F004BE07C /* RetreatUITests.xctest */,
 			);
@@ -138,6 +167,26 @@
 			path = RetreatDaemon;
 			sourceTree = "<group>";
 		};
+		2ADCF005000000000000000B /* RetreatFilter */ = {
+			isa = PBXGroup;
+			children = (
+				2ADCF005000000000000001A /* main.swift */,
+				2ADCF0050000000000000002 /* FilterDataProvider.swift */,
+				2ADCF0050000000000000003 /* Info.plist */,
+			);
+			path = RetreatFilter;
+			sourceTree = "<group>";
+		};
+		2ADCF0050000000000000019 /* Entitlements */ = {
+			isa = PBXGroup;
+			children = (
+				2ADCF0050000000000000016 /* Retreat.entitlements */,
+				2ADCF0050000000000000017 /* RetreatDaemon.entitlements */,
+				2ADCF0050000000000000018 /* RetreatFilter.entitlements */,
+			);
+			path = Entitlements;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -150,11 +199,13 @@
 				2ADC0F153013A30D004BE07C /* Resources */,
 				2ADCD0030000000000000012 /* Embed Daemon */,
 				2ADCD0030000000000000013 /* Embed Daemon launchd plist */,
+				2ADCF0050000000000000013 /* Embed System Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				2ADCD0030000000000000014 /* PBXTargetDependency */,
+				2ADCF0050000000000000014 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				2ADC0F193013A30D004BE07C /* Retreat */,
@@ -236,6 +287,26 @@
 			productReference = 2ADCD0030000000000000009 /* RetreatDaemon */;
 			productType = "com.apple.product-type.tool";
 		};
+		2ADCF0050000000000000012 /* RetreatFilter */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2ADCF0050000000000000011 /* Build configuration list for PBXNativeTarget "RetreatFilter" */;
+			buildPhases = (
+				2ADCF005000000000000000C /* Sources */,
+				2ADCF005000000000000000D /* Frameworks */,
+				2ADCF005000000000000000E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RetreatFilter;
+			packageProductDependencies = (
+				2ADCF0050000000000000006 /* RetreatFiltering */,
+			);
+			productName = RetreatFilter;
+			productReference = 2ADCF0050000000000000001 /* RetreatFilter.systemextension */;
+			productType = "com.apple.product-type.system-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -260,6 +331,9 @@
 					2ADCD003000000000000000C = {
 						CreatedOnToolsVersion = 26.3;
 					};
+					2ADCF0050000000000000012 = {
+						CreatedOnToolsVersion = 26.3;
+					};
 				};
 			};
 			buildConfigurationList = 2ADC0F123013A30D004BE07C /* Build configuration list for PBXProject "Retreat" */;
@@ -281,6 +355,7 @@
 			targets = (
 				2ADC0F163013A30D004BE07C /* Retreat */,
 				2ADCD003000000000000000C /* RetreatDaemon */,
+				2ADCF0050000000000000012 /* RetreatFilter */,
 				2ADC0F233013A30F004BE07C /* RetreatTests */,
 				2ADC0F2D3013A30F004BE07C /* RetreatUITests */,
 			);
@@ -310,6 +385,17 @@
 			name = "Embed Daemon launchd plist";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		2ADCF0050000000000000013 /* Embed System Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(SYSTEM_EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (
+				2ADCF005000000000000000A /* RetreatFilter.systemextension in Embed System Extensions */,
+			);
+			name = "Embed System Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -328,6 +414,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		2ADC0F2C3013A30F004BE07C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2ADCF005000000000000000E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -366,6 +459,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		2ADCF005000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2ADCF005000000000000001B /* main.swift in Sources */,
+				2ADCF0050000000000000004 /* FilterDataProvider.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -383,6 +485,11 @@
 			isa = PBXTargetDependency;
 			target = 2ADCD003000000000000000C /* RetreatDaemon */;
 			targetProxy = 2ADCD0030000000000000015 /* PBXContainerItemProxy */;
+		};
+		2ADCF0050000000000000014 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2ADCF0050000000000000012 /* RetreatFilter */;
+			targetProxy = 2ADCF0050000000000000015 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -512,6 +619,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/Retreat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -544,6 +652,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/Retreat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -655,6 +764,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/RetreatDaemon.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = TJ3XUYKKCF;
@@ -677,6 +787,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/RetreatDaemon.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = TJ3XUYKKCF;
@@ -686,6 +797,50 @@
 				MACOSX_DEPLOYMENT_TARGET = 15.7;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.redspring.Retreat.daemon;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		2ADCF005000000000000000F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Entitlements/RetreatFilter.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TJ3XUYKKCF;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = RetreatFilter/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.redspring.Retreat.filter;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		2ADCF0050000000000000010 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Entitlements/RetreatFilter.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TJ3XUYKKCF;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = RetreatFilter/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 15.7;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.redspring.Retreat.filter;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -743,6 +898,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		2ADCF0050000000000000011 /* Build configuration list for PBXNativeTarget "RetreatFilter" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2ADCF005000000000000000F /* Debug */,
+				2ADCF0050000000000000010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -776,6 +940,10 @@
 		2ADCD0030000000000000002 /* RetreatIPC */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RetreatIPC;
+		};
+		2ADCF0050000000000000006 /* RetreatFiltering */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RetreatFiltering;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

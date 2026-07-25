@@ -1,0 +1,313 @@
+import Foundation
+import RetreatCore
+import RetreatFiltering
+import RetreatIPC
+import Testing
+
+@testable import RetreatAuthority
+
+/// Records what the daemon asked the filter configuration to do, and can be
+/// told to fail.
+final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable {
+    struct Refusal: Error {}
+
+    private let lock = NSLock()
+    private var storage: [Bool] = []
+    private var failuresRemaining = 0
+
+    init(failingFirst failures: Int = 0) {
+        self.failuresRemaining = failures
+    }
+
+    var calls: [Bool] { lock.withLock { storage } }
+
+    func setEnabled(_ enabled: Bool) async throws {
+        try lock.withLock {
+            storage.append(enabled)
+            if failuresRemaining > 0 {
+                failuresRemaining -= 1
+                throw Refusal()
+            }
+        }
+    }
+}
+
+/// A directive channel that cannot be written to — a full or unwritable
+/// `/Library/Application Support/Retreat`.
+struct UnwritableEnforcementDirectiveStore: EnforcementDirectivePublishing {
+    struct Refusal: Error {}
+
+    func publish(_ directive: EnforcementDirective) throws {
+        throw Refusal()
+    }
+}
+
+@Suite("Arming the filter (ADR 0014, stories 53–55)")
+struct FilterArmingPolicyTests {
+    @Test("Nothing running and nothing active means disarmed (story 54)")
+    func idleAndClosedIsDisarmed() {
+        #expect(FilterArmingPolicy.state(for: .init()) == .disarmed)
+    }
+
+    @Test("An open user interface arms the filter (story 53)")
+    func openUserInterfaceArms() {
+        #expect(
+            FilterArmingPolicy.state(for: .init(userInterfaceIsRunning: true)) == .armed)
+    }
+
+    @Test("An active Commitment arms the filter with no user interface at all (story 55)")
+    func activeCommitmentArmsWithoutUI() {
+        #expect(
+            FilterArmingPolicy.state(
+                for: .init(userInterfaceIsRunning: false, commitmentIsActive: true)) == .armed)
+    }
+
+    @Test("Quitting during a Commitment does not disarm (stories 55–56)")
+    func quittingDuringACommitmentDoesNotDisarm() {
+        var conditions = FilterArmingPolicy.Conditions(
+            userInterfaceIsRunning: true, commitmentIsActive: true)
+        #expect(FilterArmingPolicy.state(for: conditions) == .armed)
+        conditions.userInterfaceIsRunning = false
+        #expect(FilterArmingPolicy.state(for: conditions) == .armed)
+    }
+}
+
+@Suite("The daemon drives Scope delivery and arming")
+struct FilterArmingCoordinatorTests {
+    let activation = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    func request(duration: Double = 2, _ names: String...) throws -> ActivationRequest {
+        ActivationRequest(
+            selection: .allWebsites,
+            collectionSnapshot: try names.map { Website(domain: try #require(Domain($0))) },
+            duration: try #require(CommitmentDuration.hours(duration))
+        )
+    }
+
+    func coordinator(
+        authority: CommitmentAuthority,
+        configuration: RecordingFilterConfiguration,
+        directives: InMemoryEnforcementDirectiveStore
+    ) -> FilterArmingCoordinator {
+        FilterArmingCoordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: directives,
+            clock: { self.activation }
+        )
+    }
+
+    @Test("An idle daemon publishes an idle directive and leaves the filter disarmed")
+    func idleDaemonDisarms() async {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(
+            authority: authority, configuration: configuration, directives: directives)
+
+        await coordinator.start()
+
+        #expect(directives.publishedDirectives.map(\.generation) == [0])
+        #expect(configuration.calls == [false])
+        #expect(await coordinator.armingState == .disarmed)
+    }
+
+    @Test("Activating publishes the Scope and arms the filter")
+    func activationPublishesAndArms() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(
+            authority: authority, configuration: configuration, directives: directives)
+        await coordinator.start()
+
+        _ = try await authority.activate(try request("reddit.com", "youtube.com"))
+
+        let published = try #require(try directives.load())
+        #expect(published.generation == 1)
+        #expect(published.scope?.domains.count == 2)
+        #expect(published.isEnforcing)
+
+        await waitUntil { await coordinator.armingState == .armed }
+        #expect(configuration.calls == [false, true])
+    }
+
+    /// Story 52's ordering requirement, from the daemon's side: the Scope must
+    /// be delivered before the Commitment is reported active, not after.
+    @Test("The Scope is published before activation returns to the client")
+    func scopeIsPublishedBeforeActivationIsAcknowledged() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: RecordingFilterConfiguration(),
+            directives: directives
+        )
+        await coordinator.start()
+
+        let status = try await authority.activate(try request("reddit.com"))
+
+        // Read synchronously right after `activate` returns: no waiting, no
+        // polling. If publication were asynchronous this would still be idle.
+        let published = try #require(try directives.load())
+        #expect(published.isEnforcing)
+        #expect(status.isActive)
+    }
+
+    @Test("Strengthening publishes the new generation")
+    func strengtheningPublishesTheNewGeneration() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: RecordingFilterConfiguration(),
+            directives: directives
+        )
+        await coordinator.start()
+
+        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.strengthen(
+            .selection(
+                .allWebsites,
+                collectionSnapshot: [
+                    Website(domain: try #require(Domain("reddit.com"))),
+                    Website(domain: try #require(Domain("youtube.com"))),
+                ]
+            )
+        )
+
+        #expect(directives.publishedDirectives.map(\.generation) == [0, 1, 2])
+        #expect(try directives.load()?.scope?.domains.count == 2)
+    }
+
+    @Test("Expiry publishes an idle directive and disarms")
+    func expiryDisarms() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(
+            authority: authority, configuration: configuration, directives: directives)
+        await coordinator.start()
+
+        _ = try await authority.activate(try request(duration: 1, "reddit.com"))
+        await waitUntil { await coordinator.armingState == .armed }
+
+        _ = await authority.consumeRunningTime(3600)
+
+        await waitUntil { await coordinator.armingState == .disarmed }
+        #expect(try directives.load()?.isEnforcing == false)
+        #expect(configuration.calls == [false, true, false])
+    }
+
+    @Test("An open user interface arms an idle daemon, and quitting disarms it")
+    func userInterfacePresenceArmsAndDisarms() async {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore()
+        )
+        await coordinator.start()
+
+        await coordinator.setUserInterfaceIsRunning(true)
+        #expect(await coordinator.armingState == .armed)
+
+        await coordinator.setUserInterfaceIsRunning(false)
+        #expect(await coordinator.armingState == .disarmed)
+        #expect(configuration.calls == [false, true, false])
+    }
+
+    @Test("Quitting the user interface during a Commitment keeps the filter armed")
+    func quittingDuringACommitmentKeepsTheFilterArmed() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore()
+        )
+        await coordinator.start()
+        await coordinator.setUserInterfaceIsRunning(true)
+
+        _ = try await authority.activate(try request("reddit.com"))
+        await coordinator.setUserInterfaceIsRunning(false)
+
+        #expect(await coordinator.armingState == .armed)
+        #expect(configuration.calls == [false, true])
+    }
+
+    @Test("A daemon that restarts mid-Commitment publishes the live Scope, not an idle one")
+    func restartRepublishesTheLiveScope() async throws {
+        let checkpoints = InMemoryCommitmentCheckpointStore()
+        let first = CommitmentAuthority(
+            checkpointStore: checkpoints, clock: { self.activation })
+        _ = try await first.activate(try request("reddit.com"))
+
+        let restarted = CommitmentAuthority(
+            checkpointStore: checkpoints, clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(
+            authority: restarted, configuration: configuration, directives: directives)
+
+        await coordinator.start()
+
+        #expect(try directives.load()?.isEnforcing == true)
+        #expect(await coordinator.armingState == .armed)
+        #expect(configuration.calls == [true])
+    }
+
+    /// A Scope that could not be delivered must not look delivered. What that
+    /// *means* for enforcement health — Degraded, refusing activation — is
+    /// ticket 0006's; this ticket only refuses to hide it.
+    @Test("A directive that could not be written is reported, not swallowed")
+    func unwritableDirectiveIsReported() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let coordinator = FilterArmingCoordinator(
+            authority: authority,
+            configuration: RecordingFilterConfiguration(),
+            directives: UnwritableEnforcementDirectiveStore(),
+            clock: { self.activation }
+        )
+
+        await coordinator.start()
+        #expect(await coordinator.hasUnpublishedDirective)
+
+        // And the failure does not stop the Commitment from being recorded:
+        // refusing the request would be the one outcome that weakens it.
+        let status = try await authority.activate(try request("reddit.com"))
+        #expect(status.isActive)
+        await waitUntil { await coordinator.hasUnpublishedDirective }
+    }
+
+    @Test("A configuration that refuses to arm is retried on the next change")
+    func failedArmingIsRetried() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration(failingFirst: 1)
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore()
+        )
+
+        await coordinator.start()
+        #expect(await coordinator.armingState == nil)
+
+        await coordinator.setUserInterfaceIsRunning(true)
+        #expect(await coordinator.armingState == .armed)
+        #expect(configuration.calls == [false, true])
+    }
+
+    func waitUntil(
+        timeout: Duration = .seconds(5),
+        _ condition: @Sendable () async -> Bool
+    ) async {
+        let giveUpAt = ContinuousClock.now.advanced(by: timeout)
+        while ContinuousClock.now < giveUpAt {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        Issue.record("Timed out")
+    }
+}

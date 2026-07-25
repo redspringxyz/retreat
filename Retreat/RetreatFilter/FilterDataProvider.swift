@@ -1,0 +1,137 @@
+import Foundation
+import NetworkExtension
+import RetreatFiltering
+import os
+
+/// Retreat's enforcement mechanism: a firewall-grade socket-flow content
+/// filter that drops connections positively attributed to the active Scope,
+/// from every application on the Mac (ADR 0010, stories 47–49).
+///
+/// Deliberately thin. Everything that decides whether a Commitment holds — the
+/// evidence-bounded attribution rules, the bounded name associations, the
+/// bounded peek budget, the Scope delivery — lives in the `RetreatFiltering`
+/// package and is covered by `swift test`. What is left here is the part that
+/// can only be exercised by a signed, human-approved system extension:
+/// translating `NEFilterFlow` into evidence and a ``FlowDisposition`` into a
+/// `NEFilterVerdict`.
+///
+/// The provider holds **no** Commitment authority. It enforces what the daemon
+/// publishes and has no way to shorten, weaken, or end a Commitment (ADR 0013).
+final class FilterDataProvider: NEFilterDataProvider {
+    private let classifier = FlowClassifier()
+    private let log = Logger(subsystem: "com.redspring.Retreat.filter", category: "enforcement")
+
+    private let lock = NSLock()
+    private var watcher: EnforcementDirectiveWatcher?
+
+    // MARK: - Lifecycle
+
+    override func startFilter(completionHandler: @escaping (Error?) -> Void) {
+        // `nil` settings are the framework's default: no rules, and a default
+        // action of "filter data". Every non-loopback flow therefore reaches
+        // `handleNewFlow`, which is what system-wide means (ADR 0010) — the
+        // provider decides per flow rather than pre-declaring address rules it
+        // would have to keep in step with DNS.
+        apply(nil) { [weak self] error in
+            guard let self else { return completionHandler(error) }
+            guard error == nil else { return completionHandler(error) }
+
+            let classifier = self.classifier
+            let log = self.log
+            let watcher = EnforcementDirectiveWatcher { directive in
+                classifier.adopt(directive)
+                // Counters and a generation number. Never a domain, an
+                // address, or a flow (ADR 0011, stories 81 and 85).
+                log.notice("adopted directive \(classifier.diagnosticCounters.description)")
+            }
+            self.lock.withLock { self.watcher = watcher }
+            watcher.start()
+            completionHandler(nil)
+        }
+    }
+
+    override func stopFilter(
+        with reason: NEProviderStopReason,
+        completionHandler: @escaping () -> Void
+    ) {
+        let watcher = lock.withLock {
+            defer { self.watcher = nil }
+            return self.watcher
+        }
+        watcher?.stop()
+        log.notice(
+            "filter stopped, reason \(reason.rawValue) \(self.classifier.diagnosticCounters.description)"
+        )
+        completionHandler()
+    }
+
+    // MARK: - Flows
+
+    override func handleNewFlow(_ flow: NEFilterFlow) -> NEFilterNewFlowVerdict {
+        switch classifier.classifyNewFlow(FlowEvidence(flow: flow)).disposition {
+        case .drop:
+            // The connection fails at the system level. There is no block page
+            // and no per-browser cooperation; Retreat's own surfaces explain
+            // why (ADR 0002, stories 49–50).
+            return .drop()
+        case .allowAndRelease:
+            return .allow()
+        case .allowUnderInspection(let peekBytes):
+            return .filterDataVerdict(
+                withFilterInbound: true,
+                peekInboundBytes: peekBytes,
+                filterOutbound: true,
+                peekOutboundBytes: peekBytes
+            )
+        }
+    }
+
+    override func handleOutboundData(
+        from flow: NEFilterFlow,
+        readBytesStartOffset offset: Int,
+        readBytes: Data
+    ) -> NEFilterDataVerdict {
+        verdict(for: flow, bytesInspected: offset + readBytes.count)
+    }
+
+    override func handleInboundData(
+        from flow: NEFilterFlow,
+        readBytesStartOffset offset: Int,
+        readBytes: Data
+    ) -> NEFilterDataVerdict {
+        verdict(for: flow, bytesInspected: offset + readBytes.count)
+    }
+
+    override func handleOutboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict {
+        .allow()
+    }
+
+    override func handleInboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict {
+        .allow()
+    }
+
+    /// Re-judges a flow that is still under inspection against the Scope in
+    /// force *now*.
+    ///
+    /// This is story 52's best-effort half inside the provider: a flow the
+    /// filter is still attached to is denied on this read or write once it
+    /// becomes attributable — because the Scope was strengthened, or because a
+    /// name association arrived after the flow started. What it cannot reach
+    /// is a flow already released from inspection; macOS offers no way to
+    /// reclaim one, and that residual gap is flagged for the physical-Mac
+    /// enforcement proofs in issues #10–#13.
+    private func verdict(for flow: NEFilterFlow, bytesInspected: Int) -> NEFilterDataVerdict {
+        let classification = classifier.classifyInspectedFlow(
+            FlowEvidence(flow: flow),
+            bytesInspected: bytesInspected
+        )
+        switch classification.disposition {
+        case .drop:
+            return .drop()
+        case .allowAndRelease:
+            return .allow()
+        case .allowUnderInspection(let peekBytes):
+            return NEFilterDataVerdict(passBytes: bytesInspected, peekBytes: peekBytes)
+        }
+    }
+}

@@ -13,6 +13,16 @@ import SwiftUI
 struct RetreatApp: App {
     @State private var viewModel: CollectionViewModel
 
+    /// ADR 0014 keeps the filter system extension installed and authorized at
+    /// all times, so every launch asks for it. macOS only shows an approval
+    /// prompt when something is actually missing.
+    ///
+    /// Bare on purpose: the checklist, the "Open System Settings" deep link and
+    /// the denied/stuck recovery panel are ticket 0012's onboarding flow, and
+    /// this ticket stops at the request so 0012 has a real activation state to
+    /// render rather than a mock.
+    private let systemExtension = SystemExtensionActivator()
+
     init() {
         let directory =
             (try? CollectionStore.applicationSupportDirectory())
@@ -36,6 +46,7 @@ struct RetreatApp: App {
     var body: some Scene {
         WindowGroup("Retreat") {
             CollectionWindow(viewModel: viewModel)
+                .task { systemExtension.activateIfSupported() }
         }
         .windowResizability(.contentMinSize)
     }
