@@ -47,28 +47,29 @@ final class FakeMonotonicTimeSource: MonotonicTimeSource, @unchecked Sendable {
 /// honest clock would make.
 final class TestWallClock: @unchecked Sendable {
     private let lock = NSLock()
-    private var now: Date
+    private var instant: Date
 
-    init(_ now: Date) {
-        self.now = now
+    init(_ instant: Date) {
+        self.instant = instant
     }
 
     var reader: @Sendable () -> Date {
-        { self.lock.withLock { self.now } }
+        { self.lock.withLock { self.instant } }
     }
 
-    var now_: Date {
-        lock.withLock { now }
+    /// What this clock currently claims the time is.
+    var currentReading: Date {
+        lock.withLock { instant }
     }
 
     func advance(by seconds: TimeInterval) {
-        lock.withLock { now = now.addingTimeInterval(seconds) }
+        lock.withLock { instant = instant.addingTimeInterval(seconds) }
     }
 
     /// What a local administrator does in System Settings, or what a hostile
     /// script does with `date`: the clock simply reads differently now.
     func jump(to instant: Date) {
-        lock.withLock { now = instant }
+        lock.withLock { self.instant = instant }
     }
 }
 

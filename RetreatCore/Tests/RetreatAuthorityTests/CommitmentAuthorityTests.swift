@@ -21,24 +21,6 @@ struct CommitmentAuthorityTests {
         )
     }
 
-    /// A clock the test moves by hand, so nothing depends on real time.
-    final class TestClock: @unchecked Sendable {
-        private let lock = NSLock()
-        private var now: Date
-
-        init(_ now: Date) {
-            self.now = now
-        }
-
-        var reader: @Sendable () -> Date {
-            { self.lock.withLock { self.now } }
-        }
-
-        func advance(by seconds: TimeInterval) {
-            lock.withLock { now = now.addingTimeInterval(seconds) }
-        }
-    }
-
     @Test("A fresh authority is idle")
     func freshAuthorityIsIdle() async {
         let authority = CommitmentAuthority(clock: { self.activation })
@@ -73,7 +55,7 @@ struct CommitmentAuthorityTests {
     @Test("Every state change reaches registered observers")
     func observersSeeEveryTransition() async throws {
         let authority = CommitmentAuthority(clock: { self.activation })
-        let recorder = StatusRecorder()
+        let recorder = StatusLog()
         let token = await authority.addStatusObserver { status in recorder.append(status) }
 
         _ = try await authority.activate(try request(duration: 1))
@@ -93,7 +75,7 @@ struct CommitmentAuthorityTests {
     @Test("A no-op state change notifies nobody")
     func unchangedStateDoesNotNotify() async throws {
         let authority = CommitmentAuthority(clock: { self.activation })
-        let recorder = StatusRecorder()
+        let recorder = StatusLog()
         _ = await authority.addStatusObserver { status in recorder.append(status) }
 
         _ = await authority.consumeRunningTime(60)  // idle: nothing to consume
@@ -110,7 +92,7 @@ struct CommitmentAuthorityTests {
     @Test("A restarted daemon comes back to the same Commitment")
     func stateSurvivesADaemonRestart() async throws {
         let store = InMemoryCommitmentCheckpointStore()
-        let clock = TestClock(activation)
+        let clock = TestWallClock(activation)
 
         let first = CommitmentAuthority(checkpointStore: store, clock: clock.reader)
         _ = try await first.activate(try request(duration: 4))
@@ -188,20 +170,6 @@ struct CommitmentAuthorityTests {
         try store.save(checkpoint)
 
         #expect(try store.load() == checkpoint)
-    }
-}
-
-/// Collects statuses pushed by the authority.
-private final class StatusRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var recorded: [DaemonStatus] = []
-
-    var statuses: [DaemonStatus] {
-        lock.withLock { recorded }
-    }
-
-    func append(_ status: DaemonStatus) {
-        lock.withLock { recorded.append(status) }
     }
 }
 

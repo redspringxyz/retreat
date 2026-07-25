@@ -16,6 +16,13 @@ public enum ProjectionInvalidation: Hashable, Sendable {
 
     /// The system time zone changed.
     case timeZoneChanged
+
+    // Waking from sleep is deliberately *not* a case here. A root launch daemon
+    // has no session to take `NSWorkspace` wake notifications from, and it does
+    // not need one: waking is visible in the counter itself, as a gap between two
+    // samples far larger than the tick interval, and ``CommitmentClock`` treats
+    // that gap as both the time to consume and the moment to re-render. The
+    // evidence is the measurement rather than a notification that could be missed.
 }
 
 /// Where ``CommitmentClock`` learns that a projection needs re-rendering.

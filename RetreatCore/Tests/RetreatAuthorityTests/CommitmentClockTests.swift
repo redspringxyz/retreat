@@ -154,7 +154,7 @@ struct CommitmentClockTests {
 
         #expect(store.durableRemainingDuration == 8 * 3600.0 - 45)
         #expect(log.statuses.count == announcementsBeforeSleep + 1)
-        #expect(log.statuses.last?.observedAt == wall.now_)
+        #expect(log.statuses.last?.observedAt == wall.currentReading)
     }
 
     @Test("Powered-off time is not consumed: a counter that restarts is charged nothing (story 43)")
@@ -224,12 +224,13 @@ struct CommitmentClockTests {
         // even though the firm number did not move (story 46).
         #expect(log.statuses.count == announcements + 1)
         let afterJump = try #require(log.statuses.last)
-        #expect(afterJump.observedAt == wall.now_)
+        #expect(afterJump.observedAt == wall.currentReading)
         guard case .active(let projected) = afterJump.commitment else {
             Issue.record("Expected the Commitment to still be active")
             return
         }
-        #expect(projected.projectedEndTime.date == wall.now_.addingTimeInterval(8 * 3600 - 1))
+        let oneSecondConsumed = wall.currentReading.addingTimeInterval(8 * 3600 - 1)
+        #expect(projected.projectedEndTime.date == oneSecondConsumed)
 
         // And backwards — a rollback attempt is just another re-render.
         monotonic.advance(by: 1)
@@ -276,10 +277,10 @@ struct CommitmentClockTests {
 
         // Expiry is a change of kind, not a smaller number: it is written down
         // and announced immediately, whatever the checkpoint cadence says.
-        #expect(await authority.status().commitment == .expired(endedAt: wall.now_))
+        #expect(await authority.status().commitment == .expired(endedAt: wall.currentReading))
         #expect(store.saved.count == writesBefore + 1)
-        #expect(store.saved.last?.state == .expired(endedAt: wall.now_))
-        #expect(log.statuses.last?.commitment == .expired(endedAt: wall.now_))
+        #expect(store.saved.last?.state == .expired(endedAt: wall.currentReading))
+        #expect(log.statuses.last?.commitment == .expired(endedAt: wall.currentReading))
     }
 
     @Test("A restart resumes from the checkpoint, not from a wall-clock delta (story 45)")
@@ -328,7 +329,9 @@ struct CommitmentClockTests {
         let projectionAfterRestart = try #require(
             await restarted.status().commitment.activeProjectedEndTime
         )
-        #expect(projectionAfterRestart.date == restartedWall.now_.addingTimeInterval(8 * 3600 - 60))
+        let projectedFromResumedDuration =
+            restartedWall.currentReading.addingTimeInterval(8 * 3600 - 60)
+        #expect(projectionAfterRestart.date == projectedFromResumedDuration)
         #expect(projectionAfterRestart > projectionBeforeShutdown)
 
         // And accounting picks up against the new counter origin, charging only
@@ -358,8 +361,8 @@ struct CommitmentClockTests {
         await clock.start()
 
         // Nothing in the test drives the clock: the daemon's own metronome does.
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while await authority.remainingDurationIfActive == 3600, ContinuousClock.now < deadline {
+        let giveUpAt = ContinuousClock.now.advanced(by: .seconds(5))
+        while await authority.remainingDurationIfActive == 3600, ContinuousClock.now < giveUpAt {
             try await Task.sleep(for: .milliseconds(5))
         }
         let consumed = try #require(await authority.remainingDurationIfActive)
@@ -442,15 +445,15 @@ struct CommitmentClockTests {
         wall.advance(by: 5 * 3600)
         events.send(event)
 
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while log.statuses.count == announcements, ContinuousClock.now < deadline {
+        let giveUpAt = ContinuousClock.now.advanced(by: .seconds(5))
+        while log.statuses.count == announcements, ContinuousClock.now < giveUpAt {
             try await Task.sleep(for: .milliseconds(5))
         }
 
         #expect(log.statuses.count == announcements + 1)
         #expect(await authority.remainingDurationIfActive == 8 * 3600)
         let reRendered = try #require(log.statuses.last?.commitment.activeProjectedEndTime)
-        #expect(reRendered.date == wall.now_.addingTimeInterval(8 * 3600))
+        #expect(reRendered.date == wall.currentReading.addingTimeInterval(8 * 3600))
     }
 
     @Test("A wall clock that lies on every reading cannot move the firm number")
@@ -507,7 +510,7 @@ struct CommitmentClockTests {
         // can only add.
         wall.advance(by: 5 * 3600)
         _ = try await authority.extend(
-            to: ProjectedEndTime(date: wall.now_.addingTimeInterval(3 * 3600))
+            to: ProjectedEndTime(date: wall.currentReading.addingTimeInterval(3 * 3600))
         )
         #expect(await authority.remainingDurationIfActive == 3 * 3600.0)
 
@@ -515,7 +518,7 @@ struct CommitmentClockTests {
         // "extend" can never be used as "shorten" (story 32, ADR 0004).
         await #expect(throws: DaemonError.self) {
             _ = try await authority.extend(
-                to: ProjectedEndTime(date: wall.now_.addingTimeInterval(600))
+                to: ProjectedEndTime(date: wall.currentReading.addingTimeInterval(600))
             )
         }
         #expect(await authority.remainingDurationIfActive == 3 * 3600.0)

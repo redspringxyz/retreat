@@ -129,16 +129,9 @@ public actor CommitmentAuthority {
         _ seconds: TimeInterval,
         recording: RunningTimeRecording = .durable
     ) -> DaemonStatus {
-        let now = clock()
-        let before = machine.state
-        let status = machine.consumeRunningTime(seconds, now: now)
-        let commitmentEnded = before.activeCommitment != nil && machine.state.activeCommitment == nil
-        return commit(
-            status,
-            changedFrom: before,
-            at: now,
-            durably: recording == .durable || commitmentEnded
-        )
+        applyWithoutThrowing(recording: recording) { machine, now in
+            machine.consumeRunningTime(seconds, now: now)
+        }
     }
 
     /// Re-announces the current status without touching any state — the answer
@@ -152,7 +145,7 @@ public actor CommitmentAuthority {
     @discardableResult
     public func reprojectEndTime() -> DaemonStatus {
         let status = machine.status(asOf: clock())
-        for observer in observers.values { observer(status) }
+        announce(status)
         return status
     }
 
@@ -191,36 +184,48 @@ public actor CommitmentAuthority {
     }
 
     private func applyWithoutThrowing(
+        recording: RunningTimeRecording = .durable,
         _ body: (inout CommitmentAuthorityMachine, Date) -> DaemonStatus
     ) -> DaemonStatus {
         let now = clock()
         let before = machine.state
         let status = body(&machine, now)
-        return commit(status, changedFrom: before, at: now)
+        return commit(status, changedFrom: before, at: now, recording: recording)
     }
 
     /// Makes a state change durable and tells everyone watching — and does
     /// neither when nothing actually changed, so a no-op request cannot look
     /// like a transition.
     ///
-    /// - Parameter durably: `false` keeps the change in memory only, for the
-    ///   timing engine's routine countdown. It is never used for a change of
-    ///   kind, and it is only ever safe in one direction: an unwritten second is
-    ///   a second a restart would forgive, so the Commitment can come back
-    ///   marginally longer, never shorter.
+    /// - Parameter recording: ``RunningTimeRecording/inMemory`` keeps the change
+    ///   in memory — neither written nor announced — for the timing engine's
+    ///   routine countdown. It cannot hold back a change of *kind*: a Commitment
+    ///   that started or ended is always written and always announced, whatever
+    ///   the caller's cadence. Deferring a mere number is safe in one direction
+    ///   only, and it is the safe one: an unwritten second is a second a restart
+    ///   forgives, so a Commitment can come back marginally longer, never
+    ///   shorter.
     private func commit(
         _ status: DaemonStatus,
         changedFrom before: AuthorityState,
         at now: Date,
-        durably: Bool = true
+        recording: RunningTimeRecording = .durable
     ) -> DaemonStatus {
-        guard machine.state != before, durably else { return status }
+        guard machine.state != before else { return status }
+        let changedKind =
+            (before.activeCommitment == nil) != (machine.state.activeCommitment == nil)
+        guard recording == .durable || changedKind else { return status }
+
         // A failed checkpoint write must never fail the request: the Commitment
         // is already in force in memory, and refusing the request would be the
         // one outcome that weakens it. Durable-write failure handling — retry,
         // last-known-good, Degraded — is ticket 0006's.
         try? checkpointStore.save(CommitmentCheckpoint(state: machine.state, writtenAt: now))
-        for observer in observers.values { observer(status) }
+        announce(status)
         return status
+    }
+
+    private func announce(_ status: DaemonStatus) {
+        for observer in observers.values { observer(status) }
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import RetreatIPC
 
 /// The daemon's clock: the one component that consumes a Commitment's remaining
 /// duration, and the reason a local administrator cannot shorten a Commitment by
@@ -88,9 +89,15 @@ public actor CommitmentClock {
     /// The previous monotonic reading, or `nil` before the first sample.
     private var lastReading: TimeInterval?
 
-    /// The previous wall-clock reading. Kept only to notice that the clock was
-    /// *set* — the one thing the wall clock is allowed to tell this engine.
-    private var lastWallReading: Date?
+    /// How far the wall clock sat from the monotonic counter at the previous
+    /// sample.
+    ///
+    /// An honest wall clock keeps a near-constant offset from a counter that also
+    /// runs through sleep; the offset only moves when the clock is *set*. Kept as
+    /// the offset rather than the raw reading so the two baselines cannot drift
+    /// apart — the one thing the wall clock is allowed to tell this engine is
+    /// "I was changed".
+    private var lastClockOffset: TimeInterval?
 
     /// Whether a Commitment was active at the previous sample.
     ///
@@ -159,11 +166,18 @@ public actor CommitmentClock {
 
     /// Re-renders the projection after the system's idea of the time changed.
     private func reprojectAfterSystemTimeChange() async {
-        // Keep the wall-clock baseline in step, so the tick that follows does not
-        // report the same jump a second time.
-        lastWallReading = wallClock()
+        // Take the new offset, so the tick that follows does not report the same
+        // jump a second time. Sampling the counter here is free and changes no
+        // accounting: the tick's own baseline is untouched, so the running time
+        // measured across this window is still charged in full.
+        lastClockOffset = clockOffset(wall: wallClock(), monotonic: monotonic.secondsSinceOrigin)
         guard await authority.hasActiveCommitment else { return }
         await authority.reprojectEndTime()
+    }
+
+    /// The wall clock's distance from the monotonic counter, in seconds.
+    private func clockOffset(wall: Date, monotonic reading: TimeInterval) -> TimeInterval {
+        wall.timeIntervalSinceReferenceDate - reading
     }
 
     /// Stops the metronome. Consumes nothing further until ``start()`` is called
@@ -179,7 +193,7 @@ public actor CommitmentClock {
         // Forget the baseline, so a clock that starts again measures from then
         // rather than back-charging an interval nothing was watching.
         lastReading = nil
-        lastWallReading = nil
+        lastClockOffset = nil
         wasActiveAtLastSample = false
     }
 
@@ -192,18 +206,19 @@ public actor CommitmentClock {
     public func tick() async {
         let sampledGeneration = generation
         let reading = monotonic.secondsSinceOrigin
-        let wallReading = wallClock()
-        let previousReading = lastReading
-        let previousWallReading = lastWallReading
-        let wasActive = wasActiveAtLastSample
-
-        lastReading = reading
-        lastWallReading = wallReading
+        let offset = clockOffset(wall: wallClock(), monotonic: reading)
         let isActive = await authority.hasActiveCommitment
-        wasActiveAtLastSample = isActive
 
-        // Stopped while this tick was suspended on the authority: charge nothing.
+        // Stopped while this tick was suspended on the authority: charge nothing,
+        // and leave the baselines as `stop()` left them.
         guard sampledGeneration == generation else { return }
+
+        let previousReading = lastReading
+        let previousOffset = lastClockOffset
+        let wasActive = wasActiveAtLastSample
+        lastReading = reading
+        lastClockOffset = offset
+        wasActiveAtLastSample = isActive
 
         // The first sample of a process — including a daemon that has just
         // restarted — establishes a baseline and charges nothing. Restart
@@ -217,23 +232,25 @@ public actor CommitmentClock {
         // charged and the next window measures against the new origin.
         guard elapsed > 0 else { return }
 
-        // How far the wall clock disagrees with measured time over the same
-        // window. Both counters run through sleep, so a large disagreement means
-        // the clock was *set*: a time-zone-driven jump, System Settings, `date`,
-        // or an attempted rollback. It changes the calendar rendering of the End
-        // Time and nothing else.
+        // The wall clock moved away from the counter it should keep pace with, so
+        // it was *set*: a time-zone-driven jump, System Settings, `date`, or an
+        // attempted rollback. That changes the calendar rendering of the End Time
+        // and nothing else.
         let clockWasSet =
-            previousWallReading.map {
-                abs(wallReading.timeIntervalSince($0) - elapsed) > cadence.wallClockJumpTolerance
-            } ?? false
+            previousOffset.map { abs(offset - $0) > cadence.wallClockJumpTolerance } ?? false
         let wokeFromAGap = elapsed >= cadence.sleepGapThreshold
 
         var announced = false
         if wasActive {
             unrecordedConsumption += elapsed
             let durable = wokeFromAGap || unrecordedConsumption >= cadence.checkpointInterval
-            await authority.consumeRunningTime(elapsed, recording: durable ? .durable : .inMemory)
-            if durable {
+            let status = await authority.consumeRunningTime(
+                elapsed,
+                recording: durable ? .durable : .inMemory
+            )
+            // Expiry is written and announced by the authority whatever the
+            // cadence said, so nothing is left owing once the Commitment ends.
+            if durable || !status.isActive {
                 unrecordedConsumption = 0
                 announced = true
             }
