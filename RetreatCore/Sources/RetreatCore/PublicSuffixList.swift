@@ -22,10 +22,9 @@ import Foundation
 /// domain rather than being widened to `github.io`), at the cost of refusing
 /// bare private suffixes themselves as Websites.
 ///
-/// Matching is exact on labels after lowercasing. Internationalized labels
-/// match in the form the list carries (Unicode); punycode input for an IDN
-/// suffix falls back to the wildcard default rule, which still yields a
-/// usable registrable domain.
+/// Matching is exact on labels after lowercasing. IDN rules are indexed both
+/// in the Unicode form the list carries and in their IDNA (punycode) form,
+/// matching ``DomainNormalizer``'s canonicalization of hosts to A-labels.
 public struct PublicSuffixList: Sendable {
     /// Rules like `com` or `co.uk`.
     private let exactRules: Set<String>
@@ -46,17 +45,27 @@ public struct PublicSuffixList: Sendable {
             guard !trimmed.isEmpty, !trimmed.hasPrefix("//") else { return }
             let rule = trimmed.split(separator: " ", maxSplits: 1)[0].lowercased()
             if rule.hasPrefix("!") {
-                exceptions.insert(String(rule.dropFirst()))
+                Self.insert(String(rule.dropFirst()), into: &exceptions)
             } else if rule.hasPrefix("*.") {
-                wildcards.insert(String(rule.dropFirst(2)))
+                Self.insert(String(rule.dropFirst(2)), into: &wildcards)
             } else {
-                exact.insert(rule)
+                Self.insert(rule, into: &exact)
             }
         }
 
         self.exactRules = exact
         self.wildcardParents = wildcards
         self.exceptionRules = exceptions
+    }
+
+    /// Indexes a rule under the form the list carries and, for IDN rules,
+    /// under the ASCII (punycode) form as well — lookups happen after
+    /// ``DomainNormalizer`` canonicalizes hosts into the ASCII namespace.
+    private static func insert(_ rule: String, into set: inout Set<String>) {
+        set.insert(rule)
+        if !rule.allSatisfy(\.isASCII), let ascii = IDNA.asciiForm(of: rule) {
+            set.insert(ascii)
+        }
     }
 
     /// The list embedded in this package as a resource. Parsed once.

@@ -36,7 +36,9 @@ public struct Domain: Hashable, Sendable, CustomStringConvertible, Comparable {
         if character.isWhitespace { return false }
         // Characters that delimit URL components or are otherwise impossible
         // in a hostname label. Non-ASCII letters are allowed so a directly
-        // typed internationalized domain is not rejected.
+        // typed internationalized domain is not rejected; ``DomainNormalizer``
+        // canonicalizes those to their punycode (A-label) form before they
+        // enter a Website collection or a Scope.
         return !"/\\?#@:[]\"'<>,;=&%+!*()".contains(character)
     }
 
