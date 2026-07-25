@@ -64,10 +64,9 @@ Two signing facts for whoever builds the distributable (tickets 0012/0016):
    `xcodebuild` command line without touching the project.)
 2. **A signed build.** Archive, embed the profiles, apply the suffixed
    entitlements, re-sign inside-out with the Developer ID identity.
-3. **The project-controlled test domain** (for the enforcement checks below
-   and all of ticket 0007). Nothing exists yet; it needs an apex plus
-   `old.`, `new.`, and `deep.old.` subdomains so the sibling/subdomain matcher
-   behaviour is observable.
+3. ~~The project-controlled test domain.~~ **Done** — `blocktest.redspring.dev`
+   with `old.`, `new.` and `deep.old.` subdomains, all answering
+   `ok <hostname>` over HTTPS. See `docs/enforcement/validation.md`.
 
 CI never signs (`CODE_SIGNING_ALLOWED=NO`), so none of this affects the build.
 
@@ -113,6 +112,9 @@ human. Record transcripts on issue #21.
     `recoveringFromCorruption`, and rewrite the current record. Then corrupt
     both records and restart: it must fail open, report Degraded with reason
     `failedOpen`, and say so exactly once (ADR 0018, stories 67–71).
+
+Ticket 0007's end-to-end validation has its own checklist in
+`docs/enforcement/validation.md`; run it after step 4 here.
 
 The full enforcement matrix — Safari, Chrome, Firefox, curl, Network.framework
 and a BSD-socket harness against a controlled DNS zone with CNAMEs, shared
