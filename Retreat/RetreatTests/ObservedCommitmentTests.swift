@@ -86,7 +86,6 @@ struct ObservedCommitmentTests {
     @Test func aFreshCommitmentHasRoomToExtend() {
         let observed = commitment(remaining: 3600)
 
-        #expect(observed.isAtActivationBoundary(asOf: activatedAt) == false)
         #expect(observed.maximumExtension(asOf: activatedAt) == 23 * 3600)
     }
 
@@ -99,7 +98,6 @@ struct ObservedCommitmentTests {
             activatedAt: activatedAt
         )
 
-        #expect(observed.isAtActivationBoundary(asOf: activatedAt))
         #expect(observed.maximumExtension(asOf: activatedAt) == 0)
     }
 
@@ -159,6 +157,5 @@ struct ObservedCommitmentTests {
         #expect(observed.orderedDomains.map(\.name) == [
             "instagram.com", "reddit.com", "youtube.com",
         ])
-        #expect(observed.websiteCount == 3)
     }
 }

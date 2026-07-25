@@ -92,10 +92,7 @@ struct ActiveCommitmentView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Text(heading.uppercased())
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .kerning(0.7)
-                    .foregroundStyle(.tertiary)
+                SectionHeading(heading)
                 if showsPoweredOffCaveat {
                     // The info affordance behind every projected End Time
                     // (App Map decision #3).
@@ -138,10 +135,7 @@ struct ActiveCommitmentView: View {
     private var scope: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(ActiveCommitmentCopy.scopeHeading.uppercased())
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .kerning(0.7)
-                    .foregroundStyle(.tertiary)
+                SectionHeading(ActiveCommitmentCopy.scopeHeading)
                 Text(counted(model.scopeDomains.count, "Website", "Websites"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -171,10 +165,7 @@ struct ActiveCommitmentView: View {
 
     private var strengthen: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(ActiveCommitmentCopy.strengthenHeading.uppercased())
-                .font(.system(size: 9.5, weight: .semibold))
-                .kerning(0.7)
-                .foregroundStyle(.tertiary)
+            SectionHeading(ActiveCommitmentCopy.strengthenHeading)
             Text(ActiveCommitmentCopy.strengthenSubtitle)
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
@@ -202,6 +193,21 @@ struct ActiveCommitmentView: View {
         // Amber, never red: enforcement may still be working; Retreat just can't
         // verify it (App Map decision #2).
         model.isDegraded ? .orange : .green
+    }
+}
+
+/// The small uppercase label above a block of facts. One definition, so the
+/// status card and the strengthen dialogs cannot drift apart on it.
+struct SectionHeading: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: 9.5, weight: .semibold))
+            .kerning(0.7)
+            .foregroundStyle(.tertiary)
     }
 }
 

@@ -370,38 +370,52 @@ struct ExtendEndTimeView: View {
 
             currentFacts
 
+            // Two dialogs, not one dialog with pieces switched off: at the
+            // boundary there is nothing to choose and nothing to confirm, so
+            // the screen says *why* and offers a way out instead of showing a
+            // dead control (ui-spec §9, ADR 0004).
             if let reason = model.extensionUnavailableReason {
-                // The boundary is reached: say *why* the control is unavailable
-                // rather than letting it disappear (ui-spec §9, ADR 0004).
-                Label(reason, systemImage: "checkmark.seal")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                boundaryReached(reason)
             } else {
-                options
-                newEndTime
+                offerToExtend
             }
+        }
+    }
+
+    private func boundaryReached(_ reason: String) -> some View {
+        Group {
+            Label(reason, systemImage: "checkmark.seal")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 0)
-            if model.extensionUnavailableReason == nil { IrreversibilityNotice() }
+
+            HStack {
+                Spacer()
+                Button(ActiveCommitmentCopy.dismissTitle, action: model.dismissSheet)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    private var offerToExtend: some View {
+        Group {
+            options
+            newEndTime
+
+            Spacer(minLength: 0)
+            IrreversibilityNotice()
             CommandProblem(model: model)
 
-            if model.extensionUnavailableReason == nil {
-                StrengthenFooter(
-                    model: model,
-                    title: ActiveCommitmentCopy.extendConfirm,
-                    isEnabled: model.canConfirmExtension,
-                    unavailableNote: model.chosenExtension == nil
-                        ? ActiveCommitmentCopy.extendChooseAmount : nil
-                ) {
-                    await model.confirmExtension()
-                }
-            } else {
-                HStack {
-                    Spacer()
-                    Button(ActiveCommitmentCopy.dismissTitle, action: model.dismissSheet)
-                        .keyboardShortcut(.defaultAction)
-                }
+            StrengthenFooter(
+                model: model,
+                title: ActiveCommitmentCopy.extendConfirm,
+                isEnabled: model.canConfirmExtension,
+                unavailableNote: model.chosenExtension == nil
+                    ? ActiveCommitmentCopy.extendChooseAmount : nil
+            ) {
+                await model.confirmExtension()
             }
         }
     }
@@ -451,10 +465,7 @@ struct ExtendEndTimeView: View {
 
     private func labelled(_ heading: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(heading.uppercased())
-                .font(.system(size: 9.5, weight: .semibold))
-                .kerning(0.7)
-                .foregroundStyle(.tertiary)
+            SectionHeading(heading)
             Text(value)
                 .font(.system(size: 13, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
@@ -477,19 +488,6 @@ struct StrengthenHeading: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-struct SectionHeading: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 9.5, weight: .semibold))
-            .kerning(0.7)
-            .foregroundStyle(.tertiary)
     }
 }
 

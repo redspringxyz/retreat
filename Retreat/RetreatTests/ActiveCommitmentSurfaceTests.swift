@@ -145,7 +145,6 @@ struct ActiveCommitmentSurfaceTests {
         #expect(preview.newToScope.map(\.name) == ["youtube.com"])
         #expect(preview.alreadyInScope.map(\.name) == ["old.reddit.com", "reddit.com"])
         #expect(preview.addsNothing == false)
-        #expect(preview.resolvedCount == 3)
     }
 
     @Test func anAdditionThatChangesNothingSaysSo() {

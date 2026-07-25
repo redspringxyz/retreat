@@ -214,10 +214,6 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         projectionMovedLater = false
     }
 
-    func dismissCommandProblem() {
-        commandProblem = nil
-    }
-
     // MARK: - Status card
 
     /// The firm number: running time left, re-projected locally from the last
@@ -241,29 +237,21 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     }
 
     /// When this Commitment originally started — the instant the 24-hour
-    /// boundary is anchored to.
+    /// boundary is anchored to. A fact, so it carries no tilde.
     var startedText: String? {
-        commitment.map { commitment in
-            endTimeFormatter.text(
-                for: ProjectedEndTime(date: commitment.activatedAt),
-                asOf: now
-            )
-            // The tilde belongs to a *projection*; the activation instant is a
-            // fact, so it is stripped back off here rather than the formatter
-            // learning a second mode.
-            .replacingOccurrences(of: "~", with: "")
-        }
+        commitment.map { endTimeFormatter.text(forInstant: $0.activatedAt, asOf: now) }
     }
 
     /// The far edge of the 24-hour boundary, or the reason there is no further
     /// End Time to reach.
+    ///
+    /// Also a fact rather than a projection: the boundary is fixed at
+    /// activation and cannot move, whatever happens to the End Time inside it
+    /// (ADR 0004).
     var boundaryText: String? {
         guard let commitment else { return nil }
         guard !extensionOptions.isEmpty else { return ActiveCommitmentCopy.boundaryReachedShort }
-        return endTimeFormatter.text(
-            for: ProjectedEndTime(date: commitment.latestPermittedEndTime),
-            asOf: now
-        )
+        return endTimeFormatter.text(forInstant: commitment.latestPermittedEndTime, asOf: now)
     }
 
     var scopeDomains: [Domain] { commitment?.orderedDomains ?? [] }
@@ -411,8 +399,11 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// Adds Websites to the running Scope, then saves any newly entered one to
     /// the collection so it can be reused later.
     ///
-    /// The collection is only touched once the daemon has accepted: a refused
-    /// strengthening must leave everything as it was.
+    /// ui-spec §9 offers "a new or existing Website" here, and a *new* one that
+    /// vanished at the End Time would not really have been added to Retreat —
+    /// so it joins the collection too, and the dialog says so before the user
+    /// confirms. The collection is only touched once the daemon has accepted:
+    /// a refused strengthening must leave everything as it was.
     func confirmAddWebsites() async {
         let additions = pendingWebsiteAdditions
         guard !additions.isEmpty else { return }
@@ -489,7 +480,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         guard let commitment, extensionOptions.isEmpty else { return nil }
         return ActiveCommitmentCopy.boundaryReached(
             latestPermittedEndTime: endTimeFormatter.text(
-                for: ProjectedEndTime(date: commitment.latestPermittedEndTime),
+                forInstant: commitment.latestPermittedEndTime,
                 asOf: now
             )
         )

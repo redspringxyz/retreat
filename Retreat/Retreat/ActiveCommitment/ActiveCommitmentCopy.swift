@@ -166,14 +166,11 @@ enum RemainingDurationText {
 
     /// The same duration in words, for VoiceOver and for the menu bar (ticket
     /// 0013), where a colon-separated clock reads badly.
+    ///
+    /// Rounded *down* to the minute, unlike a chosen duration, which rounds to
+    /// nearest: a Commitment with fifty seconds left has "0 minutes remaining",
+    /// not a minute it does not have.
     static func spoken(for seconds: TimeInterval) -> String {
-        let total = Int(max(0, seconds).rounded(.down))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let parts = [
-            hours > 0 ? counted(hours, "hour", "hours") : nil,
-            minutes > 0 || hours == 0 ? counted(minutes, "minute", "minutes") : nil,
-        ].compactMap { $0 }
-        return parts.joined(separator: " ") + " remaining"
+        durationProse(minutes: Int(max(0, seconds).rounded(.down)) / 60) + " remaining"
     }
 }
