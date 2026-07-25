@@ -1,0 +1,212 @@
+import Foundation
+import RetreatCore
+import RetreatIPC
+
+/// The Commitment authority's rules, as a value type.
+///
+/// This is where "the daemon is the sole local authority" is actually written
+/// down (issue #15, ADR 0013/0017): exactly one active Commitment, activation
+/// while active routed into strengthening, Scope resolved here from a snapshot
+/// the app supplied, extensions measured against the original 24-hour boundary.
+/// The UI cannot reach these rules from the other side — it can only send the
+/// requests in ``DaemonOperation``.
+///
+/// Keeping the rules in a plain `struct` means every one of them is testable
+/// in-process, with no XPC, no launchd, and no clock of its own: callers pass
+/// `now`. ``CommitmentAuthority`` wraps this with durability and observers.
+public struct CommitmentAuthorityMachine: Hashable, Sendable, Codable {
+    public private(set) var state: AuthorityState
+
+    public init(state: AuthorityState = .idle) {
+        self.state = state
+    }
+
+    // MARK: - Inspection
+
+    /// The whole truth about the authority as of `now`.
+    public func status(asOf now: Date) -> DaemonStatus {
+        DaemonStatus(observedAt: now, commitment: commitmentStatus(asOf: now))
+    }
+
+    private func commitmentStatus(asOf now: Date) -> CommitmentStatus {
+        switch state {
+        case .idle:
+            .idle
+        case .active(let commitment):
+            .active(Self.activeStatus(for: commitment, asOf: now))
+        case .expired(let endedAt):
+            .expired(endedAt: endedAt)
+        }
+    }
+
+    static func activeStatus(for commitment: Commitment, asOf now: Date) -> ActiveCommitmentStatus {
+        ActiveCommitmentStatus(
+            activatedAt: commitment.activatedAt,
+            scopeGeneration: commitment.scope.generation,
+            scope: commitment.scope.domains,
+            remainingDuration: commitment.remainingDuration,
+            projectedEndTime: commitment.projectedEndTime(asOf: now),
+            latestPermittedEndTime: commitment.boundary.latestPermittedEndTime,
+            health: commitment.health
+        )
+    }
+
+    // MARK: - Activation
+
+    /// Starts the one permitted Commitment.
+    ///
+    /// The Scope is resolved **here**, from the snapshot in the request, and
+    /// only the result is kept (ADR 0005): the daemon never reads the app's
+    /// collection store, at activation or afterwards, so no later collection
+    /// edit can reach an active Scope.
+    ///
+    /// - Throws: ``DaemonError/commitmentAlreadyActive(active:)`` when one is
+    ///   already running — the signal the app turns into a strengthen flow
+    ///   rather than a second Commitment (ADR 0006, story 30).
+    @discardableResult
+    public mutating func activate(
+        _ request: ActivationRequest,
+        now: Date
+    ) throws(DaemonError) -> DaemonStatus {
+        if case .active(let existing) = state {
+            throw .commitmentAlreadyActive(active: Self.activeStatus(for: existing, asOf: now))
+        }
+
+        let scope = Scope.resolving(request.selection, from: request.collectionSnapshot)
+        guard !scope.domains.isEmpty else { throw .scopeResolvedEmpty }
+
+        state = .active(
+            Commitment(activatedAt: now, duration: request.duration, scope: scope)
+        )
+        return status(asOf: now)
+    }
+
+    // MARK: - Strengthening
+
+    /// Adds Websites — or Groups resolved at this moment — to the active Scope.
+    ///
+    /// Strictly additive: the new Scope generation is a verified strict superset
+    /// of the previous one (ADR 0004, 0005; stories 35–37). Groups resolve
+    /// against the snapshot supplied *now*, so a Group whose membership changed
+    /// since activation contributes its current Websites and nothing is ever
+    /// taken away.
+    @discardableResult
+    public mutating func strengthen(
+        _ addition: ScopeAddition,
+        now: Date
+    ) throws(DaemonError) -> DaemonStatus {
+        guard case .active(var commitment) = state else { throw .noActiveCommitment }
+
+        do {
+            switch addition {
+            case .websites(let domains):
+                try commitment.strengthen(byAdding: domains)
+            case .selection(let selection, let snapshot):
+                try commitment.strengthen(byResolving: selection, from: snapshot)
+            }
+        } catch {
+            throw DaemonError.strengtheningAddsNoWebsites
+        }
+
+        state = .active(commitment)
+        return status(asOf: now)
+    }
+
+    // MARK: - Extension
+
+    /// Moves the End Time later.
+    ///
+    /// Validated with ``RetreatCore/ActivationBoundary`` against the *original*
+    /// activation instant, never against the latest extension, so repeated
+    /// extensions cannot walk a v1 Commitment past 24 hours (ADR 0004,
+    /// stories 39–40). An End Time that is not strictly later is refused: this
+    /// operation cannot be used to shorten (story 32).
+    ///
+    /// The stored quantity is remaining duration — the firm number — so the
+    /// target End Time is converted here and re-projected afterwards.
+    @discardableResult
+    public mutating func extend(
+        to newEndTime: ProjectedEndTime,
+        now: Date
+    ) throws(DaemonError) -> DaemonStatus {
+        guard case .active(var commitment) = state else { throw .noActiveCommitment }
+
+        let current = commitment.projectedEndTime(asOf: now)
+        switch commitment.boundary.rulingForExtension(from: current, to: newEndTime) {
+        case .permitted:
+            commitment.remainingDuration = newEndTime.date.timeIntervalSince(now)
+            state = .active(commitment)
+            return status(asOf: now)
+        case .doesNotStrengthen:
+            throw .extensionDoesNotStrengthen(currentEndTime: current)
+        case .exceedsOriginalBoundary(let latestPermittedEndTime):
+            throw .extensionExceedsActivationBoundary(
+                latestPermittedEndTime: latestPermittedEndTime
+            )
+        }
+    }
+
+    // MARK: - Health
+
+    /// Records the enforcement-health verdict for the active Commitment
+    /// (ADR 0018).
+    ///
+    /// Health is evidence reported *into* the authority, not a judgement it
+    /// makes: what counts as verified enforcement, when a Commitment may return
+    /// from Degraded to healthy, and the recovery/notification behaviour all
+    /// belong to ticket 0006 and the open enforcement-health decision in
+    /// **issue #9**. Recording Degraded never shortens or shrinks anything —
+    /// enforcement continues and recovery is attempted until the End Time.
+    @discardableResult
+    public mutating func recordHealth(
+        _ health: CommitmentHealth,
+        now: Date
+    ) throws(DaemonError) -> DaemonStatus {
+        guard case .active(var commitment) = state else { throw .noActiveCommitment }
+        commitment.health = health
+        state = .active(commitment)
+        return status(asOf: now)
+    }
+
+    // MARK: - Duration accounting seam
+
+    /// Consumes `seconds` of measured running time, expiring the Commitment
+    /// when nothing is left.
+    ///
+    /// **Seam for ticket 0004.** This method only subtracts what it is told to
+    /// subtract. Where the number comes from — a sleep-aware monotonic source,
+    /// what happens across power-off, why wall-clock and time-zone changes can
+    /// never reduce it — is the timing engine's problem, and the daemon
+    /// skeleton deliberately schedules no duration accounting of its own yet.
+    ///
+    /// Non-positive values are ignored: nothing may *add* remaining duration
+    /// through this path except a deliberate extension.
+    @discardableResult
+    public mutating func consumeRunningTime(
+        _ seconds: TimeInterval,
+        now: Date
+    ) -> DaemonStatus {
+        guard seconds > 0, case .active(var commitment) = state else { return status(asOf: now) }
+
+        commitment.remainingDuration -= seconds
+        if commitment.remainingDuration <= 0 {
+            state = .expired(endedAt: now)
+        } else {
+            state = .active(commitment)
+        }
+        return status(asOf: now)
+    }
+
+    // MARK: - Expiry
+
+    /// Clears an expired Commitment, returning the authority to idle.
+    ///
+    /// Called once a surface has shown the quiet end-of-Commitment
+    /// acknowledgement, and implied by the next activation. Nothing is
+    /// retained: no summary, no streak, no history (ADR 0011).
+    @discardableResult
+    public mutating func acknowledgeExpiry(now: Date) -> DaemonStatus {
+        if case .expired = state { state = .idle }
+        return status(asOf: now)
+    }
+}

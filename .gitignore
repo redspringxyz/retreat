@@ -13,3 +13,6 @@ xcodebuild.log
 
 # Loop worktrees (see .claude/skills/work-frontier)
 .wayfinder-worktrees/
+
+# Coverage artifacts from `swift test`
+default.profraw
