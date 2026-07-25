@@ -1,5 +1,6 @@
 import Foundation
 import RetreatCore
+import RetreatIPC
 import RetreatStorage
 import Testing
 
@@ -70,7 +71,61 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: viewModelCopy())
         lines.append(contentsOf: activationCopy())
         lines.append(contentsOf: refusalCopy())
+        lines.append(contentsOf: activeCommitmentCopy())
         lines.append(ProjectedEndTimeFormatter.poweredOffCaveat)
+        return lines
+    }
+
+    private func activeCommitmentCopy() -> [String] {
+        var lines = [
+            ActiveCommitmentCopy.healthyBadge, ActiveCommitmentCopy.healthyDetail,
+            ActiveCommitmentCopy.degradedBadge, ActiveCommitmentCopy.degradedDetail,
+            ActiveCommitmentCopy.remainingHeading, ActiveCommitmentCopy.endTimeHeading,
+            ActiveCommitmentCopy.scopeHeading, ActiveCommitmentCopy.startedHeading,
+            ActiveCommitmentCopy.boundaryHeading, ActiveCommitmentCopy.boundaryReachedShort,
+            ActiveCommitmentCopy.strengthenHeading, ActiveCommitmentCopy.strengthenSubtitle,
+            ActiveCommitmentCopy.projectionMovedLaterTitle,
+            ActiveCommitmentCopy.projectionMovedLaterBody, ActiveCommitmentCopy.dismissTitle,
+            ActiveCommitmentCopy.scopeShowAll, ActiveCommitmentCopy.scopeShowLess,
+            ActiveCommitmentCopy.strengthenWindowTitle,
+            ActiveCommitmentCopy.strengthenChooserTitle,
+            ActiveCommitmentCopy.strengthenChooserSubtitle,
+            ActiveCommitmentCopy.irreversibleUntilEndTime,
+            ActiveCommitmentCopy.addWebsitesTitle, ActiveCommitmentCopy.addWebsitesSubtitle,
+            ActiveCommitmentCopy.addWebsitesCollectionHeading,
+            ActiveCommitmentCopy.addWebsitesStagedHeading,
+            ActiveCommitmentCopy.addWebsitesConfirm,
+            ActiveCommitmentCopy.addWebsitesEmptyCollection,
+            ActiveCommitmentCopy.typedWebsitePrompt, ActiveCommitmentCopy.typedWebsiteAdd,
+            ActiveCommitmentCopy.typedWebsiteAlsoSaved, ActiveCommitmentCopy.nothingNewChosen,
+            ActiveCommitmentCopy.alreadyInScope(Domain("reddit.com")!),
+            ActiveCommitmentCopy.addGroupsTitle, ActiveCommitmentCopy.addGroupsSubtitle,
+            ActiveCommitmentCopy.addGroupsNewHeading,
+            ActiveCommitmentCopy.addGroupsAlreadyHeading,
+            ActiveCommitmentCopy.addGroupsConfirm, ActiveCommitmentCopy.addGroupsNothingNew,
+            ActiveCommitmentCopy.extendTitle, ActiveCommitmentCopy.extendSubtitle,
+            ActiveCommitmentCopy.extendNewEndTimeHeading, ActiveCommitmentCopy.extendConfirm,
+            ActiveCommitmentCopy.extendChooseAmount,
+            ActiveCommitmentCopy.boundaryReached(latestPermittedEndTime: "~Fri 3:00 PM"),
+            ActiveCommitmentCopy.expiredTitle, ActiveCommitmentCopy.expiredBody,
+            ActiveCommitmentCopy.expiredDone,
+            RemainingDurationText.spoken(for: 90 * 60),
+            RemainingDurationText.spoken(for: 45),
+        ]
+
+        lines.append(contentsOf: StrengthenVerb.allCases.map(\.title))
+        lines.append(contentsOf: StrengthenVerb.allCases.map(\.subtitle))
+        lines.append(contentsOf: ExtensionOption.offered.map(\.title))
+
+        let refusals: [DaemonError] = [
+            .strengtheningAddsNoWebsites,
+            .extensionDoesNotStrengthen(currentEndTime: ProjectedEndTime(date: .now)),
+            .extensionExceedsActivationBoundary(latestPermittedEndTime: .now),
+            .noActiveCommitment,
+            .daemonUnavailable(detail: "not installed"),
+            .internalFailure(detail: "unexpected"),
+        ]
+        lines.append(contentsOf: refusals.map(ActiveCommitmentCopy.problem))
         return lines
     }
 
@@ -139,12 +194,14 @@ struct CanonicalLanguageTests {
     }
 
     private func ribbonCopy() -> [String] {
-        let statuses: [EnforcementStatus] = [
-            .setupIncomplete,
-            .idle,
-            .active(SampleCollection.commitment()),
-            .active(SampleCollection.commitment(health: .degraded)),
-        ]
+        let statuses: [EnforcementStatus] =
+            [
+                .setupIncomplete,
+                .idle,
+                .expired(endedAt: .now),
+                .active(SampleCollection.commitment()),
+                .active(SampleCollection.commitment(health: .degraded)),
+            ] + DegradedReason.allCases.map(EnforcementStatus.enforcementUnverified)
         return statuses.flatMap { status -> [String] in
             let ribbon = EnforcementRibbon.describing(status)
             return [ribbon.label, ribbon.detail]

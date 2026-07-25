@@ -1,72 +1,107 @@
+import Foundation
 import Observation
 import RetreatCore
+import RetreatIPC
 
 /// What the UI knows about enforcement right now: the product-level state
-/// machine of ui-spec §5, minus the transitional Expired beat that ticket 0010
-/// owns.
+/// machine of ui-spec §5.
 ///
-/// The collection UI needs this for three reasons, and no others: to say
-/// truthfully whether a Commitment is running, to warn that a deleted Website
-/// stays blocked until the End Time (ADR 0005), and to keep the Start entry
-/// point honest while setup is incomplete (ADR 0014).
+/// One value, read by every surface in the window, so the status card, the
+/// collection ribbon and the Start entry point can never disagree about what is
+/// running (ui-spec §2 principle 6).
 enum EnforcementStatus: Hashable, Sendable {
     /// Onboarding unfinished or the end-to-end enforcement test not passed.
-    /// A Commitment cannot be started (ticket 0011 owns the full gate).
+    /// A Commitment cannot be started (ticket 0012 owns the full gate).
     case setupIncomplete
 
     /// Filter armed and validated, no active Commitment.
     case idle
 
-    /// One Commitment running. Its health distinguishes Active from Degraded.
-    case active(Commitment)
+    /// No Commitment is running **and** Retreat cannot verify enforcement.
+    ///
+    /// The fail-open case (ADR 0018, stories 69–70): no valid Scope could be
+    /// recovered, so Retreat has stopped blocking and says so. It is emphatically
+    /// not a healthy idle Mac, which is why it is its own case rather than being
+    /// folded into ``idle``. Ticket 0011 owns its full Degraded treatment and its
+    /// single notification; what matters here is that the mapping cannot quietly
+    /// launder it into "Ready".
+    case enforcementUnverified(DegradedReason)
 
-    var activeCommitment: Commitment? {
+    /// One Commitment running. Its health distinguishes Active from Degraded.
+    case active(ObservedCommitment)
+
+    /// The Commitment has ended. A brief, stateless acknowledgment, then back to
+    /// Idle — no statistics of any kind (ADR 0011, App Map decision #7).
+    case expired(endedAt: Date)
+
+    var activeCommitment: ObservedCommitment? {
         switch self {
         case .active(let commitment): commitment
-        case .setupIncomplete, .idle: nil
+        case .setupIncomplete, .idle, .enforcementUnverified, .expired: nil
         }
     }
 
-    /// True only in Idle: a Commitment cannot be started before setup passes
-    /// (ADR 0014), and while one is active every start entry point becomes a
-    /// strengthen entry point instead (ADR 0006, ticket 0010).
+    /// True only when a Commitment could actually be started: not before setup
+    /// passes (ADR 0014), and not while one is active — every start entry point
+    /// becomes a strengthen entry point instead (ADR 0006).
     var canStartCommitment: Bool {
         switch self {
-        case .idle: true
-        case .setupIncomplete, .active: false
+        // An ended Commitment leaves the authority ready to accept the next one;
+        // the acknowledgment is a beat in the UI, not a state that blocks.
+        case .idle, .expired: true
+        case .setupIncomplete, .enforcementUnverified, .active: false
         }
     }
 
+    /// Maps the daemon's whole answer onto the window's state (ADR 0013: the UI
+    /// renders ``DaemonStatus``, it does not hold Commitment state).
+    ///
+    /// The idle case is the one that needs care. An idle Commitment paired with
+    /// Degraded enforcement is the fail-open case, and reporting it as "Ready"
+    /// would be Retreat claiming protection it has verified is absent — so
+    /// enforcement health is read *before* readiness, and only a healthy,
+    /// validated daemon reaches ``idle``.
+    static func describing(_ daemon: DaemonStatus, asOf now: Date) -> EnforcementStatus {
+        switch daemon.commitment {
+        case .active(let active):
+            return .active(ObservedCommitment(status: active, observedAt: daemon.observedAt))
+        case .expired(let endedAt):
+            return .expired(endedAt: endedAt)
+        case .idle:
+            return withoutCommitment(daemon, asOf: now)
+        }
+    }
+
+    /// What the window shows when no Commitment is running — either because
+    /// none has started, or because the one that was has ended and been
+    /// acknowledged.
+    ///
+    /// Enforcement health is read before readiness so the fail-open case cannot
+    /// be reported as "Ready", and only a healthy, recently validated daemon
+    /// reaches ``idle``.
+    static func withoutCommitment(_ daemon: DaemonStatus, asOf now: Date) -> EnforcementStatus {
+        if let reason = daemon.enforcement.degradedReason {
+            return .enforcementUnverified(reason)
+        }
+        return daemon.readiness.permitsActivation(asOf: now) ? .idle : .setupIncomplete
+    }
 }
 
 /// The seam between this window and the privileged daemon that actually holds
 /// the Commitment (ADR 0013).
 ///
-/// Ticket 0014 replaces the stub below with a source backed by ticket 0003's
-/// XPC client, mapping `RetreatIPC.CommitmentStatus` onto ``EnforcementStatus``
-/// — the extra `setupIncomplete` case is the app's, not the daemon's, because
-/// onboarding readiness is not something the daemon reports. Nothing in the
-/// collection UI may reach past this protocol: the daemon is the sole authority
-/// on active Commitment state, and editing the collection can never touch an
-/// active Scope (ADR 0005).
-///
-/// **What ticket 0006 added to the other side of this seam.** `DaemonStatus`
-/// now carries `enforcement: EnforcementHealthStatus` — healthy, or Degraded
-/// with a reason (recovering from corruption, path unverified, failed open) —
-/// alongside the Commitment. The two come apart in exactly one case, and it is
-/// the case that matters: when no valid Scope could be recovered at all, the
-/// Commitment reads idle and enforcement reads Degraded, because Retreat has
-/// stopped blocking and must not report that as a healthy idle Mac. Whichever
-/// ticket wires this source up should map that pair, not just the Commitment;
-/// ticket 0011 owns the Degraded presentation and its single notification
-/// (ui-spec §11). Nothing about the activation flow's readiness gate changes.
+/// Nothing in the window may reach past this protocol: the daemon is the sole
+/// authority on active Commitment state, and editing the collection can never
+/// touch an active Scope (ADR 0005). ``ActiveCommitmentModel`` is the conforming
+/// type in the shipping app — it is the one subscriber to the daemon's status
+/// stream, so there is exactly one place the window's truth comes from.
 @MainActor
 protocol EnforcementStatusSource: AnyObject, Observable {
     var status: EnforcementStatus { get }
 }
 
-/// A stand-in status source until ticket 0003 lands: it reports whatever it is
-/// told to report and talks to nothing.
+/// A stand-in status source: it reports whatever it is told to report and talks
+/// to nothing.
 ///
 /// Deliberately settable so previews and tests can render every state in
 /// ui-spec §5 without a daemon.

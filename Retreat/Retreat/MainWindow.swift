@@ -7,31 +7,74 @@ import SwiftUI
 ///
 /// ``CollectionWindow`` stays a presentation surface with a
 /// ``CollectionWindow/onStartCommitment`` seam; this view is what that seam
-/// leads to. Keeping the composition here means the same activation flow can
-/// later be opened from the menu bar (ticket 0013) without the collection UI
-/// knowing anything about it.
+/// leads to. Keeping the composition here means the same activation and
+/// strengthen flows can later be opened from the menu bar (ticket 0013) without
+/// the collection UI knowing anything about it.
+///
+/// The one rule this view exists to make structural: **while a Commitment is
+/// running, the Start entry point opens strengthening** (ADR 0006, story 30).
+/// There is no branch here that could produce a second Commitment, and none
+/// that could stop or shorten the one running.
 struct MainWindow: View {
     @Bindable var viewModel: CollectionViewModel
 
-    /// Ticket 0014 swaps this for the XPC-backed client; ticket 0007 swaps the
-    /// readiness checker for the real end-to-end validation. Nothing else about
-    /// the flow changes when either lands.
+    /// The window's one source of truth about the running Commitment, and the
+    /// only subscriber to the daemon's status stream.
+    @Bindable var active: ActiveCommitmentModel
+
+    /// Ticket 0014 swaps this for the XPC-backed client; ticket 0007's real
+    /// end-to-end validation is already behind the readiness checker. Nothing
+    /// else about either flow changes when the daemon lands.
     let authority: any CommitmentAuthorityClient
     let readinessChecker: any EnforcementReadinessChecking
 
     @State private var activation: ActivationFlowModel?
 
     var body: some View {
-        CollectionWindow(viewModel: viewModel, onStartCommitment: startCommitment)
-            .sheet(item: $activation) { model in
-                ActivationFlowView(model: model)
-            }
+        VStack(spacing: 0) {
+            statusHeader
+
+            CollectionWindow(
+                viewModel: viewModel,
+                onStartCommitment: startOrStrengthen,
+                showsEnforcementRibbon: !showsStatusHeader
+            )
+        }
+        // One subscription, one ticker, for as long as the window is open.
+        .task { await active.observeStatusChanges() }
+        .task { await active.runCountdown() }
+        .task { await active.refresh() }
+        .sheet(item: $activation) { model in
+            ActivationFlowView(model: model)
+        }
+        .sheet(item: $active.sheet) { sheet in
+            StrengthenSheet(model: active, sheet: sheet)
+        }
     }
 
-    private func startCommitment() {
-        // While a Commitment is active every start entry point is a strengthen
-        // entry point (ADR 0006, ticket 0010). Until that flow exists there is
-        // simply nothing here — never a second activation path.
+    @ViewBuilder
+    private var statusHeader: some View {
+        if active.isShowingExpiryAcknowledgment {
+            ExpiredCommitmentView(model: active)
+        } else if active.isActive {
+            ActiveCommitmentView(model: active)
+        }
+    }
+
+    private var showsStatusHeader: Bool {
+        active.isActive || active.isShowingExpiryAcknowledgment
+    }
+
+    /// The single start entry point.
+    ///
+    /// While a Commitment is running this opens strengthening and nothing else
+    /// — there is no path here that appears to create a second Commitment
+    /// (ADR 0006, ui-spec §8).
+    private func startOrStrengthen() {
+        if active.isActive {
+            active.presentStrengthenChooser()
+            return
+        }
         guard viewModel.status.canStartCommitment else { return }
 
         activation = ActivationFlowModel(
@@ -46,12 +89,21 @@ struct MainWindow: View {
     private func finish(_ outcome: ActivationFlowModel.Outcome) {
         activation = nil
         switch outcome {
-        case .activated, .alreadyActive:
-            // Ticket 0010 owns the active status surface and the strengthen
-            // flow this hands off to. Until then the window's own status
-            // source is the single truth, and it is the daemon that changed —
-            // not anything this flow holds.
-            break
+        case .activated(let status):
+            // The daemon is the authority on what just started; adopting its
+            // reply is how the status card appears without the window forming a
+            // second opinion about the Commitment.
+            active.apply(status)
+        case .alreadyActive:
+            // A Commitment was already running, so this was a strengthen all
+            // along (story 30). The refusal carries the Commitment, but asking
+            // the authority for its whole answer brings enforcement health and
+            // readiness with it — one round trip instead of a status this
+            // window assembled itself.
+            Task {
+                await active.refresh()
+                active.presentStrengthenChooser()
+            }
         case .cancelled:
             break
         }

@@ -10,15 +10,28 @@ import RetreatIPC
 /// It holds Commitment state in memory and talks to nothing. Swapping it for
 /// the real client is a one-line change at the composition root, because every
 /// surface only ever sees ``CommitmentAuthorityClient``.
+///
+/// Its rules deliberately mirror `CommitmentAuthorityMachine`'s rather than
+/// being lenient stand-ins: one active Commitment, strictly additive
+/// strengthening, extensions measured against the *original* activation
+/// boundary. A stub that said yes to something the daemon would refuse would let
+/// a surface be built against a promise the product does not make.
 @MainActor
 @Observable
 final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
-    /// What ``status()`` reports and what ``activate(_:)`` returns on success.
-    var currentStatus: DaemonStatus
+    /// What ``status()`` reports and what commands mutate.
+    private(set) var currentStatus: DaemonStatus
 
     /// When set, ``activate(_:)`` throws this instead of activating — the hook
     /// the refused-activation previews and tests use.
     var activationFailure: DaemonError?
+
+    /// When set, ``strengthen(_:)`` throws this — the hook for a refused
+    /// strengthening.
+    var strengtheningFailure: DaemonError?
+
+    /// When set, ``extend(to:)`` throws this.
+    var extensionFailure: DaemonError?
 
     /// When set, ``validateEnforcement()`` throws this — the hook for the
     /// daemon being unreachable or unverifiable.
@@ -28,16 +41,28 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     /// crossed the seam.
     private(set) var activationRequests: [ActivationRequest] = []
 
+    /// Every strengthening, likewise — including the collection snapshot a
+    /// Group addition resolved against.
+    private(set) var strengthenRequests: [ScopeAddition] = []
+
+    /// Every proposed End Time.
+    private(set) var extensionRequests: [ProjectedEndTime] = []
+
     /// How many times a readiness check was asked for, so a test can assert the
     /// flow re-checks rather than remembering.
     private(set) var validationRequests = 0
 
+    private let clock: @Sendable () -> Date
+    private var observers: [UUID: AsyncStream<DaemonStatus>.Continuation] = [:]
+
     init(
         currentStatus: DaemonStatus = DaemonStatus(observedAt: .now, commitment: .idle),
-        activationFailure: DaemonError? = nil
+        activationFailure: DaemonError? = nil,
+        clock: @escaping @Sendable () -> Date = { .now }
     ) {
         self.currentStatus = currentStatus
         self.activationFailure = activationFailure
+        self.clock = clock
     }
 
     func status() async throws -> DaemonStatus { currentStatus }
@@ -49,12 +74,11 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
             throw DaemonError.commitmentAlreadyActive(active: active)
         }
 
-        let activatedAt = Date.now
+        let activatedAt = clock()
         let scope = Scope.resolving(request.selection, from: request.collectionSnapshot)
         guard !scope.domains.isEmpty else { throw DaemonError.scopeResolvedEmpty }
 
-        let status = DaemonStatus(
-            observedAt: activatedAt,
+        return publish(
             commitment: .active(
                 ActiveCommitmentStatus(
                     activatedAt: activatedAt,
@@ -67,22 +91,99 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
                     ),
                     latestPermittedEndTime: ActivationBoundary(activatedAt: activatedAt)
                         .latestPermittedEndTime,
-                    health: .healthy
+                    health: currentStatus.enforcement.health
                 )
-            )
+            ),
+            at: activatedAt
         )
-        currentStatus = status
-        return status
     }
 
-    /// Strengthening and extension are ticket 0010's surfaces; the stub refuses
-    /// rather than pretending, so nothing can quietly depend on it.
+    /// Adds Websites, or Groups resolved now, to the active Scope.
+    ///
+    /// Strictly additive: the result is a verified strict superset of the
+    /// current generation, and an addition that would change nothing is refused
+    /// rather than minting an identical generation (ADR 0004/0005).
     func strengthen(_ addition: ScopeAddition) async throws -> DaemonStatus {
-        throw DaemonError.noActiveCommitment
+        strengthenRequests.append(addition)
+        if let strengtheningFailure { throw strengtheningFailure }
+        guard case .active(let active) = currentStatus.commitment else {
+            throw DaemonError.noActiveCommitment
+        }
+
+        let now = clock()
+        let scope = Scope(generation: active.scopeGeneration, domains: active.scope)
+        let strengthened: Scope
+        do {
+            switch addition {
+            case .websites(let domains):
+                strengthened = try scope.strengthened(byAdding: domains)
+            case .selection(let selection, let snapshot):
+                strengthened = try scope.strengthened(byResolving: selection, from: snapshot)
+            }
+        } catch ScopeStrengtheningError.noAdditionalDomains {
+            throw DaemonError.strengtheningAddsNoWebsites
+        }
+
+        let remaining = remainingDuration(of: active, asOf: now)
+        return publish(
+            commitment: .active(
+                ActiveCommitmentStatus(
+                    activatedAt: active.activatedAt,
+                    scopeGeneration: strengthened.generation,
+                    scope: strengthened.domains,
+                    remainingDuration: remaining,
+                    projectedEndTime: ProjectedEndTime(
+                        projectingFrom: now,
+                        remainingDuration: remaining
+                    ),
+                    latestPermittedEndTime: active.latestPermittedEndTime,
+                    health: active.health
+                )
+            ),
+            at: now
+        )
     }
 
+    /// Moves the End Time later, checked against the *original* activation
+    /// boundary rather than the latest extension, so repeated extensions cannot
+    /// walk past 24 hours (ADR 0004, stories 39–40). An End Time that is not
+    /// strictly later is refused: this cannot be used to shorten.
     func extend(to newEndTime: ProjectedEndTime) async throws -> DaemonStatus {
-        throw DaemonError.noActiveCommitment
+        extensionRequests.append(newEndTime)
+        if let extensionFailure { throw extensionFailure }
+        guard case .active(let active) = currentStatus.commitment else {
+            throw DaemonError.noActiveCommitment
+        }
+
+        let now = clock()
+        let remaining = remainingDuration(of: active, asOf: now)
+        let current = ProjectedEndTime(projectingFrom: now, remainingDuration: remaining)
+        let boundary = ActivationBoundary(activatedAt: active.activatedAt)
+
+        switch boundary.rulingForExtension(from: current, to: newEndTime) {
+        case .doesNotStrengthen:
+            throw DaemonError.extensionDoesNotStrengthen(currentEndTime: current)
+        case .exceedsOriginalBoundary(let latestPermittedEndTime):
+            throw DaemonError.extensionExceedsActivationBoundary(
+                latestPermittedEndTime: latestPermittedEndTime
+            )
+        case .permitted:
+            let extended = newEndTime.date.timeIntervalSince(now)
+            return publish(
+                commitment: .active(
+                    ActiveCommitmentStatus(
+                        activatedAt: active.activatedAt,
+                        scopeGeneration: active.scopeGeneration,
+                        scope: active.scope,
+                        remainingDuration: extended,
+                        projectedEndTime: newEndTime,
+                        latestPermittedEndTime: active.latestPermittedEndTime,
+                        health: active.health
+                    )
+                ),
+                at: now
+            )
+        }
     }
 
     /// The stub runs no check, so it reports the readiness it was given —
@@ -95,16 +196,93 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         return currentStatus
     }
 
-    /// Yields the current status once and finishes: this client is not
-    /// connected to anything that could push again, and a stream that went
-    /// quietly silent would let a surface keep showing state nobody is
-    /// maintaining.
+    /// Pushes status to every live subscriber, the way the daemon does.
+    ///
+    /// The first element a subscriber sees is the status at subscription time,
+    /// and the stream stays open — this client *is* connected to something that
+    /// can push again, namely itself, so finishing after one element would be
+    /// the stub lying about a capability the real client has.
     nonisolated func statusChanges() -> AsyncStream<DaemonStatus> {
         AsyncStream { continuation in
             Task { @MainActor in
+                let id = UUID()
+                continuation.onTermination = { _ in
+                    Task { @MainActor in self.observers[id] = nil }
+                }
+                observers[id] = continuation
                 continuation.yield(currentStatus)
-                continuation.finish()
             }
         }
+    }
+
+    // MARK: - Driving the stub
+
+    /// Replaces the whole status and pushes it — how a preview or a test stands
+    /// the surfaces up in a state the stub has no command for.
+    func publish(_ status: DaemonStatus) {
+        currentStatus = status
+        for observer in observers.values { observer.yield(status) }
+    }
+
+    /// Ends the active Commitment the way running out of duration does, so the
+    /// quiet expiry beat can be driven without a timing engine.
+    func expire(at instant: Date? = nil) {
+        let endedAt = instant ?? clock()
+        publish(
+            DaemonStatus(
+                observedAt: endedAt,
+                commitment: .expired(endedAt: endedAt),
+                enforcement: currentStatus.enforcement,
+                readiness: currentStatus.readiness
+            )
+        )
+    }
+
+    /// Records enforcement health without disturbing the Commitment — the hook
+    /// ticket 0011's Degraded surfaces will drive.
+    func recordEnforcementHealth(_ enforcement: EnforcementHealthStatus) {
+        var commitment = currentStatus.commitment
+        if case .active(let active) = commitment {
+            commitment = .active(
+                ActiveCommitmentStatus(
+                    activatedAt: active.activatedAt,
+                    scopeGeneration: active.scopeGeneration,
+                    scope: active.scope,
+                    remainingDuration: active.remainingDuration,
+                    projectedEndTime: active.projectedEndTime,
+                    latestPermittedEndTime: active.latestPermittedEndTime,
+                    health: enforcement.health
+                )
+            )
+        }
+        publish(
+            DaemonStatus(
+                observedAt: currentStatus.observedAt,
+                commitment: commitment,
+                enforcement: enforcement,
+                readiness: currentStatus.readiness
+            )
+        )
+    }
+
+    @discardableResult
+    private func publish(commitment: CommitmentStatus, at instant: Date) -> DaemonStatus {
+        let status = DaemonStatus(
+            observedAt: instant,
+            commitment: commitment,
+            enforcement: currentStatus.enforcement,
+            readiness: currentStatus.readiness
+        )
+        publish(status)
+        return status
+    }
+
+    /// The remaining duration decayed from the last observation — the same
+    /// arithmetic the daemon's clock does, so the stub cannot hand back time
+    /// that has already been consumed.
+    private func remainingDuration(of active: ActiveCommitmentStatus, asOf now: Date) -> TimeInterval
+    {
+        let elapsed = max(0, now.timeIntervalSince(currentStatus.observedAt))
+        return max(0, active.remainingDuration - elapsed)
     }
 }
