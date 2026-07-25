@@ -7,7 +7,7 @@ import Testing
 @testable import RetreatAuthority
 
 /// ADR 0011, applied to the one component in Retreat that deliberately makes
-/// network connections: a validation probe must not persist what it probed
+/// network connector: a validation probe must not persist what it probed
 /// beyond counters and verdicts.
 ///
 /// The check runs on every material network-path change and on every recovery
@@ -48,7 +48,7 @@ struct ValidationPrivacyTests {
         // The recovery loop runs this every five seconds at first. The only
         // thing that may change between runs is the verdict and its instant.
         let lender = RecordingLender()
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             ValidationDomains.blocktest.probed: .connectionFailed,
             ValidationDomains.blocktest.control: .answered,
         ])
@@ -56,7 +56,7 @@ struct ValidationPrivacyTests {
         let validator = EnforcementValidator(
             lender: lender,
             path: StubFilterPath(),
-            prober: prober,
+            connector: connector,
             recorder: authority,
             clock: { self.now }
         )

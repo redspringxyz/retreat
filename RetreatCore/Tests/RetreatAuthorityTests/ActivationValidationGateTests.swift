@@ -232,7 +232,7 @@ struct ValidateEnforcementXPCTests {
 
         func validate() async -> EnforcementValidation {
             lock.withLock { runs += 1 }
-            await recorder?.recordEnforcementValidation(validation, at: at)
+            await recorder?.recordValidation(validation, at: at)
             return validation
         }
     }

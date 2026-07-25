@@ -23,6 +23,14 @@ public enum FilterArmingState: Hashable, Sendable {
 ///   and validated by the time someone reaches for the activation control
 ///   (story 53), rather than being armed for the first time under time
 ///   pressure.
+/// - **An end-to-end enforcement validation is running.** ADR 0014's sentence
+///   is "opening Retreat arms *and validates* the filter" — the two go
+///   together, and a check run against a disarmed filter could only ever
+///   report that the filter is disarmed. Without this the product deadlocks:
+///   the filter arms for a Commitment, a Commitment needs a passing check, and
+///   a passing check needs an armed filter. This is the condition that breaks
+///   the ring, and it does so in the safe direction — arming enforces more,
+///   never less.
 ///
 /// Quitting an idle Retreat disarms (story 54). Expiry does *not* disarm on its
 /// own — it removes the Commitment as a reason, and the ordinary rule then
@@ -37,14 +45,28 @@ public enum FilterArmingPolicy: Sendable {
         /// Whether a Commitment is active.
         public var commitmentIsActive: Bool
 
-        public init(userInterfaceIsRunning: Bool = false, commitmentIsActive: Bool = false) {
+        /// Whether ticket 0007's end-to-end check is in flight.
+        ///
+        /// Bounded by construction: it is true only while a validation probe is
+        /// lent, which is at most ``ValidationProbe/maximumDuration``.
+        public var enforcementValidationIsRunning: Bool
+
+        public init(
+            userInterfaceIsRunning: Bool = false,
+            commitmentIsActive: Bool = false,
+            enforcementValidationIsRunning: Bool = false
+        ) {
             self.userInterfaceIsRunning = userInterfaceIsRunning
             self.commitmentIsActive = commitmentIsActive
+            self.enforcementValidationIsRunning = enforcementValidationIsRunning
         }
     }
 
     public static func state(for conditions: Conditions) -> FilterArmingState {
-        conditions.commitmentIsActive || conditions.userInterfaceIsRunning ? .armed : .disarmed
+        conditions.commitmentIsActive
+            || conditions.userInterfaceIsRunning
+            || conditions.enforcementValidationIsRunning
+            ? .armed : .disarmed
     }
 }
 

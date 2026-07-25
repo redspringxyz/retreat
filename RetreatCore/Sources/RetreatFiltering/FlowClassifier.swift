@@ -18,11 +18,11 @@ public final class FlowClassifier: @unchecked Sendable {
     private var counters: FilterCounters
 
     /// The Commitment's Scope, kept apart from the matcher so an expiring
-    /// validation entry can be dropped out of the matcher without the daemon
+    /// validation probe can be dropped out of the matcher without the daemon
     /// republishing anything.
     private var scopeDomains: Set<Domain>
 
-    /// Ticket 0007's ephemeral entry, while one is lent. `nil` in every
+    /// Ticket 0007's ephemeral validation probe, while one is lent. `nil` in every
     /// ordinary moment of a Commitment's life, which is why the hot path pays
     /// only an optional check for it.
     private var probe: ValidationProbe?
@@ -56,27 +56,31 @@ public final class FlowClassifier: @unchecked Sendable {
             probe = directive.validation
             counters.scopeGeneration = directive.generation
             rebuildLocked(at: now)
-            if !isEnforcing {
-                associations.removeAll()
-                counters.associatedAddressCount = 0
-            }
         }
     }
 
-    /// Rebuilds the matcher from the Scope plus any live validation entry.
+    /// Rebuilds the matcher from the Scope plus any live validation probe,
+    /// dropping a probe whose window has closed.
+    ///
+    /// Called on every adoption and, cheaply, whenever a probe is outstanding —
+    /// which is why the expiry needs no timer and no daemon. A daemon killed
+    /// mid-check therefore cannot leave the provider enforcing a diagnostic
+    /// domain.
     private func rebuildLocked(at now: Date) {
         if let probe, probe.hasExpired(at: now) { self.probe = nil }
         var domains = scopeDomains
         if let probe { domains.insert(probe.domain) }
         matcher = DomainMatcher(domains: domains)
         isEnforcing = !domains.isEmpty
-    }
 
-    /// Drops a validation entry whose window has closed, so a daemon that went
-    /// away mid-check cannot leave the provider enforcing a diagnostic domain.
-    private func expireProbeIfNeededLocked(at now: Date) {
-        guard let probe, probe.hasExpired(at: now) else { return }
-        rebuildLocked(at: now)
+        // A filter with nothing to enforce keeps no memory of the traffic it
+        // saw while it had something (ADR 0011). True however it got here — a
+        // Commitment that ended, or a validation probe that expired with no
+        // Scope behind it.
+        if !isEnforcing {
+            associations.removeAll()
+            counters.associatedAddressCount = 0
+        }
     }
 
     /// The Scope generation currently in force.
@@ -182,7 +186,9 @@ public final class FlowClassifier: @unchecked Sendable {
     // MARK: - Plumbing
 
     private func classifyLocked(_ evidence: FlowEvidence, now: Date) -> FlowClassification {
-        expireProbeIfNeededLocked(at: now)
+        // One optional check in the overwhelmingly common case, where no
+        // validation probe is outstanding.
+        if probe != nil { rebuildLocked(at: now) }
         return EvidenceBoundedPolicy.classify(
             evidence,
             matcher: matcher,

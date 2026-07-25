@@ -43,7 +43,7 @@ public struct ValidationDomains: Hashable, Sendable {
 /// not the same as "the controlled host answered". A captive portal or
 /// interception proxy returning 200 for the control host would otherwise read
 /// as a healthy network and turn an intercepted probe into a pass.
-public enum DiagnosticProbeOutcome: Hashable, Sendable {
+public enum DiagnosticConnectionOutcome: Hashable, Sendable {
     /// The controlled host answered, and identified itself as itself.
     case answered
     /// Something answered, but not the controlled host.
@@ -58,11 +58,11 @@ public enum DiagnosticProbeOutcome: Hashable, Sendable {
 /// network guarantees, and a check whose behaviour could only be established by
 /// really reaching `blocktest.redspring.dev` would be a check nobody could
 /// regression-test.
-public protocol DiagnosticProbing: Sendable {
+public protocol DiagnosticConnecting: Sendable {
     /// Attempts one real connection to `domain` through the ordinary network
     /// stack — the same path a browser takes, so the filter sees it the same
     /// way.
-    func probe(_ domain: Domain, timeout: TimeInterval) async -> DiagnosticProbeOutcome
+    func connect(to domain: Domain, timeout: TimeInterval) async -> DiagnosticConnectionOutcome
 }
 
 /// What the daemon can establish about the filter without touching the network.
@@ -87,45 +87,36 @@ public protocol FilterPathReporting: Sendable {
     func filterPathReadiness() async -> FilterPathReadiness
 }
 
-/// Where the validator borrows an ephemeral entry in front of the provider.
+/// Where the validator borrows an ephemeral validation probe in front of the provider.
 ///
 /// Deliberately *not* named for the Scope. A Scope is the set of Websites a
 /// Commitment makes unavailable (`CONTEXT.md`), it is resolved at activation
 /// and may only grow, and a diagnostic hostname is none of those things. The
-/// entry is a separate field on the directive that never joins the Scope, never
+/// probe is a separate field on the directive that never joins the Scope, never
 /// mints a Scope generation, and never appears in the inspectable list a
 /// surface renders.
 public protocol ValidationProbeLending: Sendable {
     /// Puts `probe` in front of the provider alongside — never inside — the
     /// Commitment's Scope.
     ///
-    /// - Returns: whether the provider was actually given the entry. `false`
+    /// - Returns: whether the provider was actually given the probe. `false`
     ///   means the check cannot run, not that it failed.
     func lendValidationProbe(_ probe: ValidationProbe) async -> Bool
 
-    /// Removes the entry. Idempotent, and safe to call when nothing is lent.
+    /// Removes the probe. Idempotent, and safe to call when nothing is lent.
     func withdrawValidationProbe() async
 }
 
-/// Where a verdict is recorded so activation and status can read it.
+/// Where a verdict is filed so `status()` can report it and the activation gate
+/// can read it.
+///
+/// ``CommitmentAuthority`` is the production implementation, which is what
+/// gives "has Retreat proven this recently?" exactly one answer.
 public protocol ValidationRecording: Sendable {
-    func recordEnforcementValidation(
-        _ validation: EnforcementValidation,
-        at instant: Date
-    ) async
+    func recordValidation(_ validation: EnforcementValidation, at instant: Date) async
 }
 
-/// The daemon's authority is where verdicts are filed: `status()` reports the
-/// readiness and the activation gate reads it, so there is exactly one answer
-/// to "has Retreat proven this recently?".
-extension CommitmentAuthority: ValidationRecording {
-    public func recordEnforcementValidation(
-        _ validation: EnforcementValidation,
-        at instant: Date
-    ) async {
-        recordValidation(validation, at: instant)
-    }
-}
+extension CommitmentAuthority: ValidationRecording {}
 
 /// What the daemon exposes to callers that want the check run.
 public protocol EnforcementValidating: Sendable {
@@ -137,7 +128,7 @@ public protocol EnforcementValidating: Sendable {
 /// one — onboarding's end-to-end test, the pre-activation readiness check, and
 /// ticket 0006's revalidation after a network-path change.
 ///
-/// **The shape of the proof.** Lend the provider an ephemeral entry for
+/// **The shape of the proof.** Lend the provider an ephemeral validation probe for
 /// `old.blocktest.redspring.dev`, connect to it through the ordinary network
 /// stack, and then connect to its sibling `new.blocktest.redspring.dev`, which
 /// was never lent. Both names are the same origin on the same shared addresses,
@@ -160,7 +151,7 @@ public protocol EnforcementValidating: Sendable {
 public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     private let lender: any ValidationProbeLending
     private let path: any FilterPathReporting
-    private let prober: any DiagnosticProbing
+    private let connector: any DiagnosticConnecting
     private let domains: ValidationDomains
     private let recorder: (any ValidationRecording)?
     private let timeout: TimeInterval
@@ -175,7 +166,7 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     public init(
         lender: any ValidationProbeLending,
         path: any FilterPathReporting,
-        prober: any DiagnosticProbing,
+        connector: any DiagnosticConnecting,
         domains: ValidationDomains = .blocktest,
         recorder: (any ValidationRecording)? = nil,
         timeout: TimeInterval = 5,
@@ -183,7 +174,7 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     ) {
         self.lender = lender
         self.path = path
-        self.prober = prober
+        self.connector = connector
         self.domains = domains
         self.recorder = recorder
         self.timeout = timeout
@@ -193,7 +184,7 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     /// Runs the check and records the verdict.
     public func validate() async -> EnforcementValidation {
         let validation = await run()
-        await recorder?.recordEnforcementValidation(validation, at: clock())
+        await recorder?.recordValidation(validation, at: clock())
         return validation
     }
 
@@ -235,27 +226,38 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     // MARK: - The check
 
     private func run() async -> EnforcementValidation {
-        // Pre-flight first, and offline. A filter that is not approved or not
-        // armed is a cause Retreat can state without asking the internet
-        // anything, and probing in that state would put traffic on the wire to
-        // learn something already known (ADR 0017).
-        let readiness = await path.filterPathReadiness()
-        guard readiness.extensionIsApproved else { return .failed(.extensionNotApproved) }
-        guard readiness.filterIsArmed else { return .failed(.filterNotArmed) }
+        // Pre-flight, and offline. A filter that is not installed at all is a
+        // cause Retreat can state without asking the internet anything, and
+        // connecting in that state would put traffic on the wire to learn
+        // something already known (ADR 0017).
+        guard await path.filterPathReadiness().extensionIsApproved else {
+            return .failed(.extensionNotApproved)
+        }
 
         let probe = ValidationProbe(domain: domains.probed, lentAt: clock())
         guard await lender.lendValidationProbe(probe) else {
-            // The entry never reached the provider. Probing now would ask
+            // The probe never reached the provider. Connecting now would ask
             // whether an unenforced hostname is unreachable, and any answer to
             // that is noise.
             return .failed(.inconclusive)
         }
 
-        let probed = await prober.probe(domains.probed, timeout: timeout)
-        let control = await prober.probe(domains.control, timeout: timeout)
+        // Arming is checked *after* lending, because lending is what asks for
+        // it (ADR 0014's "arms and validates"). Checking before would report
+        // the idle state of a filter nobody had asked for yet, and refuse every
+        // Commitment forever. Reaching here with a disarmed filter means
+        // Retreat asked and the filter did not come up — a real failure, and
+        // the honest name for it.
+        guard await path.filterPathReadiness().filterIsArmed else {
+            await lender.withdrawValidationProbe()
+            return .failed(.filterNotArmed)
+        }
+
+        let probed = await connector.connect(to: domains.probed, timeout: timeout)
+        let control = await connector.connect(to: domains.control, timeout: timeout)
 
         // Withdrawn before the verdict is computed, so no early return can
-        // leave it lent. The entry also expires on its own, which covers the
+        // leave it lent. The probe also expires on its own, which covers the
         // case this line cannot: a daemon killed between the two.
         await lender.withdrawValidationProbe()
 
@@ -272,8 +274,8 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     /// | intercepted | anything | failed — inconclusive |
     /// | did not complete | intercepted | failed — inconclusive |
     static func verdict(
-        probed: DiagnosticProbeOutcome,
-        control: DiagnosticProbeOutcome
+        probed: DiagnosticConnectionOutcome,
+        control: DiagnosticConnectionOutcome
     ) -> EnforcementValidation {
         switch probed {
         case .answered:

@@ -12,7 +12,7 @@ import Testing
 /// human-approved system extension no test process has — both belong to the
 /// manual checklist, not to `swift test`.
 @Suite("Reading a probe response (ticket 0007)")
-struct URLSessionDiagnosticProberTests {
+struct URLSessionDiagnosticConnectorTests {
     let probed = ValidationDomains.blocktest.probed
     let control = ValidationDomains.blocktest.control
 
@@ -20,7 +20,7 @@ struct URLSessionDiagnosticProberTests {
     func theControlledHostAnsweringAsItself() {
         let body = Data("ok new.blocktest.redspring.dev".utf8)
         #expect(
-            URLSessionDiagnosticProber.outcome(forStatusCode: 200, body: body, expecting: control)
+            URLSessionDiagnosticConnector.outcome(forStatusCode: 200, body: body, expecting: control)
                 == .answered)
     }
 
@@ -28,7 +28,7 @@ struct URLSessionDiagnosticProberTests {
     func trailingWhitespaceIsTolerated() {
         let body = Data("ok new.blocktest.redspring.dev\n".utf8)
         #expect(
-            URLSessionDiagnosticProber.outcome(forStatusCode: 200, body: body, expecting: control)
+            URLSessionDiagnosticConnector.outcome(forStatusCode: 200, body: body, expecting: control)
                 == .answered)
     }
 
@@ -39,7 +39,7 @@ struct URLSessionDiagnosticProberTests {
         // network and let an intercepted probe pass.
         let body = Data("<html>Sign in to continue</html>".utf8)
         #expect(
-            URLSessionDiagnosticProber.outcome(forStatusCode: 200, body: body, expecting: control)
+            URLSessionDiagnosticConnector.outcome(forStatusCode: 200, body: body, expecting: control)
                 == .answeredByAnotherHost)
     }
 
@@ -50,7 +50,7 @@ struct URLSessionDiagnosticProberTests {
         // the host, so that is caught rather than counted as a pass.
         let body = Data("ok new.blocktest.redspring.dev".utf8)
         #expect(
-            URLSessionDiagnosticProber.outcome(forStatusCode: 200, body: body, expecting: probed)
+            URLSessionDiagnosticConnector.outcome(forStatusCode: 200, body: body, expecting: probed)
                 == .answeredByAnotherHost)
     }
 
@@ -58,7 +58,7 @@ struct URLSessionDiagnosticProberTests {
     func aNon200IsNotAnAnswer() {
         for status in [204, 301, 403, 404, 502, 503] {
             #expect(
-                URLSessionDiagnosticProber.outcome(
+                URLSessionDiagnosticConnector.outcome(
                     forStatusCode: status,
                     body: Data("ok new.blocktest.redspring.dev".utf8),
                     expecting: control
@@ -69,7 +69,7 @@ struct URLSessionDiagnosticProberTests {
     @Test("An empty body is not an answer")
     func anEmptyBodyIsNotAnAnswer() {
         #expect(
-            URLSessionDiagnosticProber.outcome(
+            URLSessionDiagnosticConnector.outcome(
                 forStatusCode: 200, body: Data(), expecting: control) == .answeredByAnotherHost)
     }
 }

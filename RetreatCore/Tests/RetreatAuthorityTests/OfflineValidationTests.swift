@@ -12,7 +12,7 @@ import Testing
 /// Retreat says about its health.
 ///
 /// This is the property the whole design is arranged around. The validator can
-/// lend an ephemeral entry and report a verdict; it has no way to shorten a
+/// lend an ephemeral validation probe and report a verdict; it has no way to shorten a
 /// Commitment, shrink a Scope, disarm a filter, or stop publishing — none of
 /// those verbs exists on anything it holds.
 @Suite("Losing the diagnostic service never weakens a Commitment (ADR 0017)")
@@ -32,7 +32,7 @@ struct OfflineValidationTests {
     /// A daemon composed the way `main.swift` composes it, with the network
     /// replaced by a script.
     func daemon(
-        network: [Domain: DiagnosticProbeOutcome]
+        network: [Domain: DiagnosticConnectionOutcome]
     ) -> (
         CommitmentAuthority, FilterArmingCoordinator, EnforcementValidator,
         InMemoryEnforcementDirectiveStore, RecordingFilterConfiguration
@@ -54,7 +54,7 @@ struct OfflineValidationTests {
         let validator = EnforcementValidator(
             lender: filter,
             path: filter,
-            prober: ScriptedProber(network),
+            connector: ScriptedConnector(network),
             recorder: authority,
             clock: { self.activation }
         )
@@ -121,6 +121,45 @@ struct OfflineValidationTests {
 
         #expect(event == .returnedToHealthy)
         #expect(machine.status == .healthy)
+    }
+
+    @Test("An idle Mac with a disarmed filter can still prove enforcement")
+    func anIdleMacCanProveEnforcement() async throws {
+        // The regression that matters most in this ticket. Only an active
+        // Commitment arms the filter today (the user-interface half is ticket
+        // 0014's), so a check that read the arming state *before* asking for it
+        // would report `filterNotArmed` forever, the daemon would refuse every
+        // activation, and no Commitment could ever be started on any Mac.
+        //
+        // Nothing is stubbed here: the configuration reports whatever it was
+        // last told to apply, exactly as the real one reports what macOS holds.
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let filter = FilterArmingCoordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore(),
+            clock: { self.activation }
+        )
+        let validator = EnforcementValidator(
+            lender: filter,
+            path: filter,
+            connector: ScriptedConnector([
+                ValidationDomains.blocktest.probed: .connectionFailed,
+                ValidationDomains.blocktest.control: .answered,
+            ]),
+            recorder: authority,
+            clock: { self.activation }
+        )
+        await filter.start()
+        #expect(await filter.armingState == .disarmed)
+
+        #expect(await validator.validate() == .passed)
+        #expect(await authority.activationRefusal() == nil)
+
+        // And the filter went back down afterwards, because nothing else asked
+        // for it (story 54).
+        #expect(await filter.armingState == .disarmed)
     }
 
     @Test("A failing check cannot start a Commitment, and cannot stop one either")

@@ -15,7 +15,7 @@ public struct EnforcementDirective: Hashable, Sendable, Codable {
     /// reader deciding whether the daemon has an opinion at all.
     public let scope: Scope?
 
-    /// The ephemeral entry Retreat is enforcing to prove the path, or `nil` —
+    /// The ephemeral validation probe Retreat is enforcing to prove the path, or `nil` —
     /// which it is essentially always (ticket 0007).
     ///
     /// Kept beside the Scope rather than inside it, and that separation is the
@@ -42,7 +42,7 @@ public struct EnforcementDirective: Hashable, Sendable, Codable {
     }
 
     /// Every domain the provider must drop as of `now`: the Commitment's Scope,
-    /// plus a validation entry that has not expired.
+    /// plus a validation probe that has not expired.
     public func enforcedDomains(at now: Date) -> Set<Domain> {
         var domains = scope?.domains ?? []
         if let validation, !validation.hasExpired(at: now) {
@@ -59,22 +59,22 @@ public struct EnforcementDirective: Hashable, Sendable, Codable {
     }
 
     /// The Scope generation, or 0 when no Commitment is active. A validation
-    /// entry deliberately does not mint one: generations belong to the
+    /// probe deliberately does not mint one: generations belong to the
     /// Commitment and only ever increase within it (ADR 0004).
     public var generation: Int { scope?.generation ?? 0 }
 }
 
-/// An ephemeral entry the daemon lends the provider so it can prove the real
+/// An ephemeral validation probe the daemon lends the provider so it can prove the real
 /// filter path drops a controlled domain (ADR 0014, ticket 0007).
 ///
 /// **Self-expiring on purpose.** The daemon withdraws it as soon as the check
 /// finishes, but a daemon that is killed mid-check cannot withdraw anything,
 /// and a diagnostic domain the provider went on blocking forever would be an
-/// enforcement Retreat never agreed to. The expiry travels *in* the entry, so
+/// enforcement Retreat never agreed to. The expiry travels *in* the probe, so
 /// the provider stops honouring it on its own — no republication, no daemon,
 /// no timer.
 public struct ValidationProbe: Hashable, Sendable, Codable {
-    /// The longest an entry may be lent for. Deliberately short: the check is
+    /// The longest a probe may be lent for. Deliberately short: the check is
     /// two bounded connection attempts, and a window wider than that is a
     /// window in which something else could go wrong.
     public static let maximumDuration: TimeInterval = 20
@@ -82,7 +82,7 @@ public struct ValidationProbe: Hashable, Sendable, Codable {
     /// The controlled domain being proven. Never a Website the user added.
     public let domain: Domain
 
-    /// When the provider must stop honouring this entry, whatever else happens.
+    /// When the provider must stop honouring this probe, whatever else happens.
     public let expiresAt: Date
 
     public init(domain: Domain, expiresAt: Date) {

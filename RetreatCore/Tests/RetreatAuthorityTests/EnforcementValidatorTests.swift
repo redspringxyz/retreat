@@ -12,21 +12,21 @@ import Testing
 /// The whole point of the seam: CI has no network guarantees, and a check whose
 /// verdicts could only be established by really reaching
 /// `blocktest.redspring.dev` would be a check nobody could regression-test.
-final class ScriptedProber: DiagnosticProbing, @unchecked Sendable {
+final class ScriptedConnector: DiagnosticConnecting, @unchecked Sendable {
     private let lock = NSLock()
-    private var answers: [Domain: DiagnosticProbeOutcome]
+    private var answers: [Domain: DiagnosticConnectionOutcome]
     private let onProbe: (@Sendable () -> Void)?
     private(set) var probed: [Domain] = []
 
     init(
-        _ answers: [Domain: DiagnosticProbeOutcome] = [:],
+        _ answers: [Domain: DiagnosticConnectionOutcome] = [:],
         onProbe: (@Sendable () -> Void)? = nil
     ) {
         self.answers = answers
         self.onProbe = onProbe
     }
 
-    func probe(_ domain: Domain, timeout: TimeInterval) async -> DiagnosticProbeOutcome {
+    func connect(to domain: Domain, timeout: TimeInterval) async -> DiagnosticConnectionOutcome {
         onProbe?()
         return lock.withLock {
             probed.append(domain)
@@ -78,7 +78,7 @@ final class RecordingValidationSink: ValidationRecording, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var recorded: [(EnforcementValidation, Date)] = []
 
-    func recordEnforcementValidation(
+    func recordValidation(
         _ validation: EnforcementValidation,
         at instant: Date
     ) async {
@@ -94,7 +94,7 @@ struct EnforcementValidatorTests {
     let domains = ValidationDomains.blocktest
 
     func validator(
-        prober: ScriptedProber,
+        connector: ScriptedConnector,
         path: StubFilterPath = StubFilterPath(),
         lender: RecordingLender = RecordingLender(),
         sink: RecordingValidationSink? = nil
@@ -102,7 +102,7 @@ struct EnforcementValidatorTests {
         EnforcementValidator(
             lender: lender,
             path: path,
-            prober: prober,
+            connector: connector,
             domains: domains,
             recorder: sink,
             clock: { self.now }
@@ -113,10 +113,10 @@ struct EnforcementValidatorTests {
 
     @Test("An unapproved system extension is named, and nothing is probed")
     func unapprovedExtensionIsNamed() async {
-        let prober = ScriptedProber()
+        let connector = ScriptedConnector()
         let lender = RecordingLender()
         let subject = validator(
-            prober: prober,
+            connector: connector,
             path: StubFilterPath(extensionIsApproved: false),
             lender: lender
         )
@@ -124,37 +124,37 @@ struct EnforcementValidatorTests {
         #expect(await subject.validate() == .failed(.extensionNotApproved))
         // No network, and nothing lent: a filter that cannot run is a cause
         // Retreat can state without asking the internet about it (ADR 0017).
-        #expect(prober.probed.isEmpty)
+        #expect(connector.probed.isEmpty)
         #expect(lender.lent.isEmpty)
     }
 
     @Test("A disarmed filter is named, and nothing is probed")
     func disarmedFilterIsNamed() async {
-        let prober = ScriptedProber()
-        let subject = validator(prober: prober, path: StubFilterPath(filterIsArmed: false))
+        let connector = ScriptedConnector()
+        let subject = validator(connector: connector, path: StubFilterPath(filterIsArmed: false))
 
         #expect(await subject.validate() == .failed(.filterNotArmed))
-        #expect(prober.probed.isEmpty)
+        #expect(connector.probed.isEmpty)
     }
 
     // MARK: The verdict table
 
     @Test("The probed domain failing while its sibling answers is the pass")
     func theProbedDomainFailingWhileTheSiblingAnswersPasses() async {
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .answered,
         ])
-        #expect(await validator(prober: prober).validate() == .passed)
+        #expect(await validator(connector: connector).validate() == .passed)
     }
 
     @Test("The probed domain answering is the filter not dropping it")
     func theProbedDomainAnsweringIsAFailure() async {
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .answered,
             domains.control: .answered,
         ])
-        #expect(await validator(prober: prober).validate() == .failed(.connectionNotDropped))
+        #expect(await validator(connector: connector).validate() == .failed(.connectionNotDropped))
     }
 
     @Test("Both failing is a network Retreat cannot see through, not a proven filter")
@@ -162,11 +162,11 @@ struct EnforcementValidatorTests {
         // The distinction this whole design exists for. Without the control
         // connection, "nothing got through" would look identical to "the filter
         // works", and Retreat would claim proof from a pulled Ethernet cable.
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .connectionFailed,
         ])
-        #expect(await validator(prober: prober).validate() == .failed(.networkUnavailable))
+        #expect(await validator(connector: connector).validate() == .failed(.networkUnavailable))
     }
 
     @Test("Something answering in the controlled host's place proves nothing")
@@ -174,61 +174,61 @@ struct EnforcementValidatorTests {
         // A captive portal or interception proxy answering 200 for the control
         // host would otherwise read as "the network is fine", turning an
         // intercepted probe into a pass.
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .answeredByAnotherHost,
         ])
-        #expect(await validator(prober: prober).validate() == .failed(.inconclusive))
+        #expect(await validator(connector: connector).validate() == .failed(.inconclusive))
     }
 
     @Test("An intercepted probe is inconclusive, not a filter failure")
     func anInterceptedProbeIsInconclusive() async {
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .answeredByAnotherHost,
             domains.control: .answered,
         ])
-        #expect(await validator(prober: prober).validate() == .failed(.inconclusive))
+        #expect(await validator(connector: connector).validate() == .failed(.inconclusive))
     }
 
-    @Test("An entry that could not be lent is inconclusive, never a pass")
+    @Test("A probe that could not be lent is inconclusive, never a pass")
     func anUnlendableEntryIsInconclusive() async {
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .answered,
         ])
-        let subject = validator(prober: prober, lender: RecordingLender(refusesToLend: true))
+        let subject = validator(connector: connector, lender: RecordingLender(refusesToLend: true))
 
         #expect(await subject.validate() == .failed(.inconclusive))
-        // Nothing was probed, because a probe against an entry that never
+        // Nothing was probed, because a probe against a probe that never
         // reached the provider would "pass" for any host that happens to be
         // unreachable.
-        #expect(prober.probed.isEmpty)
+        #expect(connector.probed.isEmpty)
     }
 
-    // MARK: The ephemeral entry
+    // MARK: The ephemeral validation probe
 
-    @Test("The entry is withdrawn on every path, including the failing ones")
+    @Test("The probe is withdrawn on every path, including the failing ones")
     func theEntryIsAlwaysWithdrawn() async {
         for outcome in [
-            DiagnosticProbeOutcome.answered, .answeredByAnotherHost, .connectionFailed,
+            DiagnosticConnectionOutcome.answered, .answeredByAnotherHost, .connectionFailed,
         ] {
             let lender = RecordingLender()
-            let prober = ScriptedProber([domains.probed: outcome, domains.control: outcome])
-            _ = await validator(prober: prober, lender: lender).validate()
+            let connector = ScriptedConnector([domains.probed: outcome, domains.control: outcome])
+            _ = await validator(connector: connector, lender: lender).validate()
             #expect(lender.lent.count == 1)
             #expect(lender.withdrawals == 1)
             #expect(!lender.isLent)
         }
     }
 
-    @Test("The entry names the controlled domain and expires on its own")
+    @Test("The probe names the controlled domain and expires on its own")
     func theEntryIsBoundedAndControlled() async throws {
         let lender = RecordingLender()
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .answered,
         ])
-        _ = await validator(prober: prober, lender: lender).validate()
+        _ = await validator(connector: connector, lender: lender).validate()
 
         let probe = try #require(lender.lent.first)
         #expect(probe.domain == domains.probed)
@@ -236,7 +236,7 @@ struct EnforcementValidatorTests {
         #expect(probe.expiresAt > now)
     }
 
-    @Test("The entry is in force while the connections are actually attempted")
+    @Test("The probe is in force while the connections are actually attempted")
     func theEntryIsLiveDuringTheProbe() async {
         // The ordering property the whole check rests on. Lending after the
         // connection, or withdrawing before it, would make every run a probe
@@ -244,11 +244,11 @@ struct EnforcementValidatorTests {
         // about the filter at all.
         let lender = RecordingLender()
         nonisolated(unsafe) var lentDuringProbe: [Bool] = []
-        let prober = ScriptedProber(
+        let connector = ScriptedConnector(
             [domains.probed: .connectionFailed, domains.control: .answered],
             onProbe: { lentDuringProbe.append(lender.isLent) }
         )
-        _ = await validator(prober: prober, lender: lender).validate()
+        _ = await validator(connector: connector, lender: lender).validate()
 
         #expect(lentDuringProbe == [true, true])
     }
@@ -256,23 +256,23 @@ struct EnforcementValidatorTests {
     @Test("The control domain is never lent, so a pass needs a live network")
     func theControlDomainIsNeverEnforced() async {
         let lender = RecordingLender()
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .answered,
         ])
-        _ = await validator(prober: prober, lender: lender).validate()
+        _ = await validator(connector: connector, lender: lender).validate()
 
         #expect(!lender.lent.contains { $0.domain == domains.control })
     }
 
     @Test("Both controlled hostnames are probed, and nothing else is")
     func onlyTheControlledHostnamesAreProbed() async {
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .answered,
         ])
-        _ = await validator(prober: prober).validate()
-        #expect(Set(prober.probed) == [domains.probed, domains.control])
+        _ = await validator(connector: connector).validate()
+        #expect(Set(connector.probed) == [domains.probed, domains.control])
     }
 
     // MARK: Recording
@@ -280,11 +280,11 @@ struct EnforcementValidatorTests {
     @Test("Every verdict is recorded with the instant it was established")
     func everyVerdictIsRecorded() async throws {
         let sink = RecordingValidationSink()
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .answered,
         ])
-        _ = await validator(prober: prober, sink: sink).validate()
+        _ = await validator(connector: connector, sink: sink).validate()
 
         let recorded = try #require(sink.recorded.first)
         #expect(recorded.0 == .passed)
@@ -294,8 +294,8 @@ struct EnforcementValidatorTests {
     @Test("A failing verdict is recorded too — silence would look like freshness")
     func failingVerdictsAreRecorded() async throws {
         let sink = RecordingValidationSink()
-        let prober = ScriptedProber([domains.probed: .answered, domains.control: .answered])
-        _ = await validator(prober: prober, sink: sink).validate()
+        let connector = ScriptedConnector([domains.probed: .answered, domains.control: .answered])
+        _ = await validator(connector: connector, sink: sink).validate()
 
         #expect(sink.recorded.map(\.0) == [.failed(.connectionNotDropped)])
     }
@@ -304,11 +304,11 @@ struct EnforcementValidatorTests {
 
     @Test("A pass is the verified verdict the health machine needs")
     func aPassVerifiesEnforcement() async {
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .answered,
         ])
-        #expect(await validator(prober: prober).verifyEnforcement(of: nil) == .verified)
+        #expect(await validator(connector: connector).verifyEnforcement(of: nil) == .verified)
     }
 
     @Test("Losing the diagnostic service degrades health and nothing else")
@@ -318,28 +318,28 @@ struct EnforcementValidatorTests {
         // strongest statement this seam can make about that is the one it
         // returns: an unverified verdict, which ADR 0018 turns into Degraded —
         // a state that keeps enforcing and keeps retrying.
-        let prober = ScriptedProber([
+        let connector = ScriptedConnector([
             domains.probed: .connectionFailed,
             domains.control: .connectionFailed,
         ])
         let scope = Scope(generation: 2, domains: [Domain("reddit.com")!])
         #expect(
-            await validator(prober: prober).verifyEnforcement(of: scope)
+            await validator(connector: connector).verifyEnforcement(of: scope)
                 == .unverified(.pathUnverified))
     }
 
     @Test("A filter that is not there at all fails open rather than merely unverified")
     func anAbsentFilterFailsOpen() async {
-        let prober = ScriptedProber()
-        let subject = validator(prober: prober, path: StubFilterPath(extensionIsApproved: false))
+        let connector = ScriptedConnector()
+        let subject = validator(connector: connector, path: StubFilterPath(extensionIsApproved: false))
         #expect(await subject.verifyEnforcement(of: nil) == .unverified(.failedOpen))
     }
 
     @Test("A filter that did not drop the domain is not verified")
     func aFilterThatDidNotDropIsNotVerified() async {
-        let prober = ScriptedProber([domains.probed: .answered, domains.control: .answered])
+        let connector = ScriptedConnector([domains.probed: .answered, domains.control: .answered])
         #expect(
-            await validator(prober: prober).verifyEnforcement(of: nil)
+            await validator(connector: connector).verifyEnforcement(of: nil)
                 == .unverified(.pathUnverified))
     }
 

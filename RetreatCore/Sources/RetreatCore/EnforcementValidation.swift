@@ -50,7 +50,7 @@ public enum EnforcementValidationFailure: String, Hashable, Sendable, Codable, C
     /// network that is down. **This is not a pass.**
     case networkUnavailable
 
-    /// Something answered in the controlled host's place, the ephemeral entry
+    /// Something answered in the controlled host's place, the ephemeral validation probe
     /// could not be put in front of the provider, or the check could not be
     /// completed. Retreat cannot attribute the result and says so.
     case inconclusive
