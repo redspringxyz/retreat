@@ -25,6 +25,15 @@ public protocol CommitmentAuthorityClient: Sendable {
     /// Moves the End Time later, within the original 24-hour boundary.
     func extend(to newEndTime: ProjectedEndTime) async throws -> DaemonStatus
 
+    /// Runs the end-to-end enforcement validation and returns the status whose
+    /// `readiness` carries the verdict (ADR 0014, ticket 0007).
+    ///
+    /// What onboarding's test step, its retry, and the activation flow's
+    /// pre-activation check all call. A failed check comes back as a failure
+    /// *inside* the readiness, not as a thrown error — only an unreachable or
+    /// unverifiable daemon throws.
+    func validateEnforcement() async throws -> DaemonStatus
+
     /// Status updates pushed by the daemon, so surfaces never disagree.
     ///
     /// The first element is the status at subscription time. The stream

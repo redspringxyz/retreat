@@ -17,12 +17,25 @@ public final class FlowClassifier: @unchecked Sendable {
     private var associations: NameAddressAssociations
     private var counters: FilterCounters
 
+    /// The Commitment's Scope, kept apart from the matcher so an expiring
+    /// validation entry can be dropped out of the matcher without the daemon
+    /// republishing anything.
+    private var scopeDomains: Set<Domain>
+
+    /// Ticket 0007's ephemeral entry, while one is lent. `nil` in every
+    /// ordinary moment of a Commitment's life, which is why the hot path pays
+    /// only an optional check for it.
+    private var probe: ValidationProbe?
+
     public init(
         directive: EnforcementDirective? = nil,
-        associationLimits: NameAddressAssociations.Limits = .init()
+        associationLimits: NameAddressAssociations.Limits = .init(),
+        now: Date = Date()
     ) {
-        self.matcher = DomainMatcher(domains: directive?.scope?.domains ?? [])
-        self.isEnforcing = directive?.isEnforcing ?? false
+        self.scopeDomains = directive?.scope?.domains ?? []
+        self.probe = directive?.validation
+        self.matcher = DomainMatcher(domains: directive?.enforcedDomains(at: now) ?? [])
+        self.isEnforcing = directive?.isEnforcing(at: now) ?? false
         self.associations = NameAddressAssociations(limits: associationLimits)
         var counters = FilterCounters()
         counters.scopeGeneration = directive?.generation ?? 0
@@ -37,16 +50,33 @@ public final class FlowClassifier: @unchecked Sendable {
     /// directive already in force. When the directive stops enforcing, the
     /// association table is emptied: a filter with nothing in Scope keeps no
     /// memory of the traffic it saw while it had something.
-    public func adopt(_ directive: EnforcementDirective) {
+    public func adopt(_ directive: EnforcementDirective, now: Date = Date()) {
         lock.withLock {
-            matcher = DomainMatcher(domains: directive.scope?.domains ?? [])
-            isEnforcing = directive.isEnforcing
+            scopeDomains = directive.scope?.domains ?? []
+            probe = directive.validation
             counters.scopeGeneration = directive.generation
-            if !directive.isEnforcing {
+            rebuildLocked(at: now)
+            if !isEnforcing {
                 associations.removeAll()
                 counters.associatedAddressCount = 0
             }
         }
+    }
+
+    /// Rebuilds the matcher from the Scope plus any live validation entry.
+    private func rebuildLocked(at now: Date) {
+        if let probe, probe.hasExpired(at: now) { self.probe = nil }
+        var domains = scopeDomains
+        if let probe { domains.insert(probe.domain) }
+        matcher = DomainMatcher(domains: domains)
+        isEnforcing = !domains.isEmpty
+    }
+
+    /// Drops a validation entry whose window has closed, so a daemon that went
+    /// away mid-check cannot leave the provider enforcing a diagnostic domain.
+    private func expireProbeIfNeededLocked(at now: Date) {
+        guard let probe, probe.hasExpired(at: now) else { return }
+        rebuildLocked(at: now)
     }
 
     /// The Scope generation currently in force.
@@ -152,7 +182,8 @@ public final class FlowClassifier: @unchecked Sendable {
     // MARK: - Plumbing
 
     private func classifyLocked(_ evidence: FlowEvidence, now: Date) -> FlowClassification {
-        EvidenceBoundedPolicy.classify(
+        expireProbeIfNeededLocked(at: now)
+        return EvidenceBoundedPolicy.classify(
             evidence,
             matcher: matcher,
             associations: associations,

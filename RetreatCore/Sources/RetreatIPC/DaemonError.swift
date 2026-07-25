@@ -36,6 +36,15 @@ public enum DaemonError: Error, Hashable, Sendable, Codable {
     /// latest extension (ADR 0004, stories 39–40).
     case extensionExceedsActivationBoundary(latestPermittedEndTime: Date)
 
+    /// Retreat has not proven, recently, that it can enforce a Commitment
+    /// through the network path in front of this Mac, so it will not accept one
+    /// (ADR 0014, stories 26 and 28).
+    ///
+    /// A refusal, not a warning: ui-spec §8 has no proceed-anyway path, and
+    /// this case carries no field that could offer one. It carries the cause so
+    /// the refusal can name it.
+    case enforcementNotValidated(ActivationValidationRefusal)
+
     /// The request could not be decoded. Refused rather than guessed at.
     case malformedRequest(detail: String)
 
@@ -123,6 +132,8 @@ extension DaemonError {
             "The proposed End Time is not later than the current projected End Time."
         case .extensionExceedsActivationBoundary(let latest):
             "The proposed End Time is past the 24-hour boundary from activation (\(latest))."
+        case .enforcementNotValidated(let refusal):
+            refusal.diagnosticDescription
         case .malformedRequest(let detail):
             "The daemon could not decode the request: \(detail)"
         case .notAuthorized:

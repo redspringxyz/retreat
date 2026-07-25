@@ -72,6 +72,10 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         return try await call { proxy, reply in proxy.extend(request: payload, reply: reply) }
     }
 
+    public func validateEnforcement() async throws -> DaemonStatus {
+        try await call { proxy, reply in proxy.validateEnforcement(reply: reply) }
+    }
+
     public func statusChanges() -> AsyncStream<DaemonStatus> {
         let (stream, continuation) = AsyncStream<DaemonStatus>.makeStream(
             bufferingPolicy: .bufferingNewest(8)

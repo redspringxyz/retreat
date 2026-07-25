@@ -32,6 +32,7 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
 
     private let authority: CommitmentAuthority
     private let requirement: CodeSigningRequirement?
+    private let validator: (any EnforcementValidating)?
     private let lock = NSLock()
     private var subscriptions: [ObjectIdentifier: UUID] = [:]
 
@@ -42,12 +43,20 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
     ///     any caller by omission; `nil` accepts any client and is correct only
     ///     for the development loop and in-process tests. See
     ///     ``CodeSigningRequirement`` for the issue #8 hardening note.
+    ///   - validator: ticket 0007's end-to-end check. `nil` refuses the
+    ///     `validateEnforcement` request outright rather than answering it with
+    ///     a fabricated pass — and since activation is gated on a *passing*
+    ///     verdict, a daemon with no validator can start no Commitment at all,
+    ///     which is the only truthful behaviour for one that cannot prove
+    ///     anything (ADR 0014).
     public init(
         authority: CommitmentAuthority,
-        codeSigningRequirement: CodeSigningRequirement?
+        codeSigningRequirement: CodeSigningRequirement?,
+        validator: (any EnforcementValidating)? = nil
     ) {
         self.authority = authority
         self.requirement = codeSigningRequirement
+        self.validator = validator
         super.init()
     }
 
@@ -80,9 +89,25 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
         perform(reply: reply) { [authority] in await authority.status() }
     }
 
+    /// Starts a Commitment, unless Retreat has not recently proven it can
+    /// enforce one (ADR 0014, stories 26 and 28).
+    ///
+    /// **Why the gate sits here rather than inside ``CommitmentAuthority``.**
+    /// Activation only ever arrives over this surface — the UI commands, the
+    /// daemon decides (ADR 0013), and ``DaemonOperation`` is the whole
+    /// vocabulary any process has. The authority's other callers, the clock and
+    /// the health coordinator, cannot activate anything, so gating here covers
+    /// every real path while keeping the Commitment rules and the
+    /// enforcement-path precondition as separate concerns. The *rule* itself is
+    /// not here: it is ``EnforcementReadinessReport/activationRefusal(asOf:)``,
+    /// a value the app reads too, so both ends agree on what counts as proven.
     public func activate(request: Data, reply: @escaping DaemonReply) {
         perform(reply: reply) { [authority] in
-            try await authority.activate(Self.decode(ActivationRequest.self, from: request))
+            if let refusal = await authority.activationRefusal() {
+                throw DaemonError.enforcementNotValidated(refusal)
+            }
+            return try await authority.activate(
+                Self.decode(ActivationRequest.self, from: request))
         }
     }
 
@@ -109,6 +134,22 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
         perform(reply: reply) { [weak self, authority] in
             let observer = await authority.addStatusObserver { status in box.push(status) }
             await self?.replaceSubscription(for: key, with: observer, on: authority)
+            return await authority.status()
+        }
+    }
+
+    public func validateEnforcement(reply: @escaping DaemonReply) {
+        perform(reply: reply) { [authority, validator] in
+            guard let validator else {
+                // No check exists on this daemon, so there is nothing truthful
+                // to answer. Fabricating a pass here would be the one failure
+                // ADR 0014 is written to prevent.
+                throw DaemonError.internalFailure(
+                    detail: "No enforcement validation is available on this daemon.")
+            }
+            // The verdict is filed by the validator itself, so the status
+            // returned here already carries it.
+            _ = await validator.validate()
             return await authority.status()
         }
     }

@@ -34,6 +34,13 @@ public enum DaemonOperation: String, CaseIterable, Hashable, Sendable {
     /// truthful without polling. Inspection only.
     case subscribeToStatusChanges
 
+    /// Run the end-to-end enforcement validation and report the resulting
+    /// readiness (ADR 0014, ticket 0007; stories 25–28). Inspection only: it
+    /// proves a controlled domain is dropped and changes nothing about any
+    /// Commitment. It is what onboarding's test step and its retry call, and
+    /// it can only ever make the daemon *less* willing to accept an activation.
+    case validateEnforcement
+
     /// Selectors that, if they ever appeared on the daemon's wire surface,
     /// would mean Retreat had grown a way to weaken an active Commitment.
     /// ``DaemonOperation`` and the XPC protocols are tested against this list.

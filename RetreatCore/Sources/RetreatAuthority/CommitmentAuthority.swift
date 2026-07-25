@@ -202,6 +202,43 @@ public actor CommitmentAuthority {
         }
     }
 
+    /// Records the verdict of an end-to-end enforcement validation (ADR 0014,
+    /// ticket 0007). Not on the XPC surface: readiness comes from the daemon's
+    /// own check, not from a client that could claim to be ready.
+    ///
+    /// Deliberately not announced to observers. Readiness is not durable state
+    /// and not a Commitment change, and the recovery loop records a verdict on
+    /// every retry — waking every surface for each one would be noise about a
+    /// value they only need when a Commitment is about to start. Surfaces read
+    /// it from ``status()`` and from the `validateEnforcement` request they
+    /// make on their own cadence.
+    @discardableResult
+    public func recordValidation(
+        _ validation: EnforcementValidation,
+        at instant: Date
+    ) -> DaemonStatus {
+        applyWithoutThrowing { machine, now in
+            machine.recordValidation(validation, at: instant, now: now)
+        }
+    }
+
+    /// Records whether the filter configuration is enabled.
+    @discardableResult
+    public func recordFilterArming(_ isArmed: Bool) -> DaemonStatus {
+        applyWithoutThrowing { machine, now in
+            machine.recordFilterArming(isArmed, now: now)
+        }
+    }
+
+    /// Why a Commitment cannot be started right now, or `nil` when one can.
+    ///
+    /// Read by ``DaemonXPCService`` before it will accept an `activate`. The
+    /// rule itself lives in ``EnforcementReadinessReport`` — a value the app
+    /// reads too, so both ends agree on what "recently proven" means.
+    public func activationRefusal() -> ActivationValidationRefusal? {
+        machine.readiness.activationRefusal(asOf: clock())
+    }
+
     /// Consumes measured running time, expiring the Commitment when nothing is
     /// left. Driven by ``CommitmentClock``, which owns the sleep-aware monotonic
     /// source the seconds are measured with; see

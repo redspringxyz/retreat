@@ -69,4 +69,31 @@ public struct NEFilterManagerConfiguration: FilterConfiguring {
         manager.isEnabled = false
         try await manager.saveToPreferences()
     }
+
+    /// What macOS currently holds for Retreat's filter.
+    ///
+    /// **`extensionIsApproved` is inferred, and the inference is stated here
+    /// rather than hidden.** A root daemon has no API that answers "is this
+    /// system extension approved?" — `OSSystemExtensionManager` is the app's
+    /// side of that, and `systemextensionsctl` is not a programming interface.
+    /// What the daemon *can* establish is that macOS is holding a filter
+    /// configuration that names Retreat's provider, which it will not do unless
+    /// the extension was installed and the configuration saved. That is the
+    /// strongest available evidence, and it is deliberately conservative: a
+    /// configuration that is missing or names something else reports not
+    /// approved, so the failure mode is refusing a Commitment Retreat could
+    /// have enforced, never permitting one it cannot. Replacing the inference
+    /// with a real approval signal belongs with the signed-build work on
+    /// issue #21 and the health state machine in issue #9.
+    public func inspect() async throws -> FilterPathReadiness {
+        let manager = NEFilterManager.shared()
+        try await manager.loadFromPreferences()
+        let names =
+            manager.providerConfiguration?.filterDataProviderBundleIdentifier
+            == providerBundleIdentifier
+        return FilterPathReadiness(
+            extensionIsApproved: names,
+            filterIsArmed: names && manager.isEnabled
+        )
+    }
 }

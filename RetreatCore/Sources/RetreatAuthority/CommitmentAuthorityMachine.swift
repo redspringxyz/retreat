@@ -26,11 +26,24 @@ public struct CommitmentAuthorityMachine: Sendable {
     /// daemon re-establishes it by walking the recovery ladder.
     public private(set) var enforcement: EnforcementHealthStatus
 
+    /// Whether a Commitment could be *started* right now (ADR 0014, ticket
+    /// 0007).
+    ///
+    /// Deliberately not durable, for the same reason ``enforcement`` is not: it
+    /// is a claim about the network path in front of this Mac at this moment,
+    /// and one that survived a restart would be a claim about a path that may
+    /// no longer exist. A restarted daemon has validated nothing until it runs
+    /// the check again, and refuses activation until then — the safe direction,
+    /// because the cost is a refusal rather than an unproven Commitment.
+    public private(set) var readiness: EnforcementReadinessReport
+
     public init(
         state: AuthorityState = .idle,
-        enforcement: EnforcementHealthStatus = .healthy
+        enforcement: EnforcementHealthStatus = .healthy,
+        readiness: EnforcementReadinessReport = EnforcementReadinessReport()
     ) {
         self.enforcement = enforcement
+        self.readiness = readiness
         // A Commitment restored from a durable record carries the health it had
         // when it was written, which is a claim about a daemon that no longer
         // exists. The live verdict wins, so the two can never disagree — and a
@@ -51,7 +64,8 @@ public struct CommitmentAuthorityMachine: Sendable {
         DaemonStatus(
             observedAt: now,
             commitment: commitmentStatus(asOf: now),
-            enforcement: enforcement
+            enforcement: enforcement,
+            readiness: readiness
         )
     }
 
@@ -213,6 +227,43 @@ public struct CommitmentAuthorityMachine: Sendable {
             commitment.health = enforcement.health
             state = .active(commitment)
         }
+        return status(asOf: now)
+    }
+
+    // MARK: - Readiness (ticket 0007)
+
+    /// Records the verdict of an end-to-end enforcement validation.
+    ///
+    /// Like health, this is evidence reported *into* the authority rather than
+    /// a judgement it makes: ``EnforcementValidator`` runs the check and this
+    /// files the answer, so `status()` and the activation gate read one value
+    /// instead of each forming an opinion.
+    @discardableResult
+    public mutating func recordValidation(
+        _ validation: EnforcementValidation,
+        at instant: Date,
+        now: Date
+    ) -> DaemonStatus {
+        readiness = EnforcementReadinessReport(
+            filterIsArmed: readiness.filterIsArmed,
+            validation: validation,
+            validatedAt: instant
+        )
+        return status(asOf: now)
+    }
+
+    /// Records whether the filter configuration is enabled, without disturbing
+    /// the last verdict.
+    @discardableResult
+    public mutating func recordFilterArming(
+        _ isArmed: Bool,
+        now: Date
+    ) -> DaemonStatus {
+        readiness = EnforcementReadinessReport(
+            filterIsArmed: isArmed,
+            validation: readiness.validation,
+            validatedAt: readiness.validatedAt
+        )
         return status(asOf: now)
     }
 

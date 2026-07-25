@@ -54,6 +54,15 @@ public protocol RetreatDaemonXPCProtocol: NSObjectProtocol {
     /// Asks the daemon to push ``DaemonStatus`` updates to the connection's
     /// exported ``RetreatDaemonClientXPCProtocol`` object until it invalidates.
     func subscribeToStatusChanges(reply: @escaping DaemonReply)
+
+    /// Runs the end-to-end enforcement validation and replies with the
+    /// resulting ``DaemonStatus``, whose `readiness` carries the verdict.
+    ///
+    /// A *failed* check is a successful reply carrying a failure, not an
+    /// error: onboarding renders running / success / failure and offers retry
+    /// (ui-spec §6 step 3), and a thrown transport-shaped error would make "the
+    /// check failed" indistinguishable from "the daemon is gone".
+    func validateEnforcement(reply: @escaping DaemonReply)
 }
 
 /// The callback surface a client exports so the daemon can push status changes

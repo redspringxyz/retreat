@@ -40,6 +40,14 @@ struct DaemonXPCRoundTripTests {
             client.close()
             listener.invalidate()
         }
+
+        /// Records the passing end-to-end validation ADR 0014 requires before
+        /// any Commitment (ticket 0007, story 26), so tests about the command
+        /// surface stay about the command surface. The gate itself is covered
+        /// in `ActivationValidationGateTests`.
+        func proveEnforcement(at instant: Date) async {
+            await authority.recordValidation(.passed, at: instant)
+        }
     }
 
     func domain(_ name: String) throws -> Domain {
@@ -71,6 +79,7 @@ struct DaemonXPCRoundTripTests {
     func theWholeCommandSurfaceWorksOverXPC() async throws {
         let harness = Harness(clock: { self.activation })
         defer { harness.tearDown() }
+        await harness.proveEnforcement(at: activation)
 
         let activated = try await harness.client.activate(try request(duration: 2))
         guard case .active(let first) = activated.commitment else {
@@ -102,6 +111,7 @@ struct DaemonXPCRoundTripTests {
     func refusalsArriveTyped() async throws {
         let harness = Harness(clock: { self.activation })
         defer { harness.tearDown() }
+        await harness.proveEnforcement(at: activation)
 
         _ = try await harness.client.activate(try request())
 
@@ -123,6 +133,7 @@ struct DaemonXPCRoundTripTests {
     func boundaryRefusalArrivesTyped() async throws {
         let harness = Harness(clock: { self.activation })
         defer { harness.tearDown() }
+        await harness.proveEnforcement(at: activation)
 
         _ = try await harness.client.activate(try request())
         do {
@@ -143,6 +154,7 @@ struct DaemonXPCRoundTripTests {
     func statusChangesArePushed() async throws {
         let harness = Harness(clock: { self.activation })
         defer { harness.tearDown() }
+        await harness.proveEnforcement(at: activation)
 
         var updates = harness.client.statusChanges().makeAsyncIterator()
 
@@ -196,6 +208,7 @@ struct DaemonXPCRoundTripTests {
     func invalidatedSubscribersAreForgotten() async throws {
         let harness = Harness(clock: { self.activation })
         defer { harness.tearDown() }
+        await harness.proveEnforcement(at: activation)
 
         let endpoint = harness.listener.endpoint
         let subscriber = XPCCommitmentAuthorityClient(

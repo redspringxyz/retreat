@@ -15,8 +15,13 @@ final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable
     private var storage: [FilterArmingState] = []
     private var failuresRemaining = 0
 
-    init(failingFirst failures: Int = 0) {
+    /// What ``inspect()`` reports, or `nil` to report whatever `apply` was last
+    /// asked for — the ordinary case, where the system does what it was told.
+    var inspected: FilterPathReadiness?
+
+    init(failingFirst failures: Int = 0, inspected: FilterPathReadiness? = nil) {
         self.failuresRemaining = failures
+        self.inspected = inspected
     }
 
     var calls: [FilterArmingState] { lock.withLock { storage } }
@@ -28,6 +33,16 @@ final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable
                 failuresRemaining -= 1
                 throw Refusal()
             }
+        }
+    }
+
+    func inspect() async throws -> FilterPathReadiness {
+        if let inspected { return inspected }
+        return lock.withLock {
+            FilterPathReadiness(
+                extensionIsApproved: true,
+                filterIsArmed: storage.last == .armed
+            )
         }
     }
 }
@@ -126,7 +141,7 @@ struct FilterArmingCoordinatorTests {
         let published = try #require(try directives.load())
         #expect(published.generation == 1)
         #expect(published.scope?.domains.count == 2)
-        #expect(published.isEnforcing)
+        #expect(published.isEnforcing(at: published.publishedAt))
 
         await waitUntil { await coordinator.armingState == .armed }
         #expect(configuration.calls == [.disarmed, .armed])
@@ -150,7 +165,7 @@ struct FilterArmingCoordinatorTests {
         // Read synchronously right after `activate` returns: no waiting, no
         // polling. If publication were asynchronous this would still be idle.
         let published = try #require(try directives.load())
-        #expect(published.isEnforcing)
+        #expect(published.isEnforcing(at: published.publishedAt))
         #expect(status.isActive)
     }
 
@@ -218,7 +233,7 @@ struct FilterArmingCoordinatorTests {
         _ = await authority.consumeRunningTime(3600)
 
         await waitUntil { await coordinator.armingState == .disarmed }
-        #expect(try directives.load()?.isEnforcing == false)
+        #expect(try directives.load().map { $0.isEnforcing(at: $0.publishedAt) } == false)
         #expect(configuration.calls == [.disarmed, .armed, .disarmed])
     }
 
@@ -276,7 +291,7 @@ struct FilterArmingCoordinatorTests {
 
         await coordinator.start()
 
-        #expect(try directives.load()?.isEnforcing == true)
+        #expect(try directives.load().map { $0.isEnforcing(at: $0.publishedAt) } == true)
         #expect(await coordinator.armingState == .armed)
         #expect(configuration.calls == [.armed])
     }

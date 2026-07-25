@@ -35,7 +35,7 @@ struct EnforcementDirectiveTests {
     @Test("An idle directive enforces nothing and has generation 0")
     func idleDirectiveEnforcesNothing() {
         let idle = EnforcementDirective.idle(publishedAt: now)
-        #expect(!idle.isEnforcing)
+        #expect(!idle.isEnforcing(at: now))
         #expect(idle.generation == 0)
     }
 
@@ -43,7 +43,7 @@ struct EnforcementDirectiveTests {
     func emptyScopeEnforcesNothing() {
         let empty = EnforcementDirective(
             scope: Scope(generation: 7, domains: []), publishedAt: now)
-        #expect(!empty.isEnforcing)
+        #expect(!empty.isEnforcing(at: now))
         #expect(empty.generation == 7)
     }
 
