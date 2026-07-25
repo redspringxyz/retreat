@@ -50,8 +50,8 @@ final class SettingsModel {
     private let store: CollectionStore
     private let loginItem: any LoginItemRegistering
 
-    /// Ticket 0015's updater, behind a seam. Today it records the choice and
-    /// does nothing with it.
+    /// The updater, behind a seam (ticket 0015). It can be told to look and
+    /// cannot be told to install — see ``AutomaticUpdateChecking``.
     private let updateChecks: any AutomaticUpdateChecking
 
     /// Why the launch-at-login switch did not take, or `nil` when it did.
@@ -66,7 +66,7 @@ final class SettingsModel {
     init(
         store: CollectionStore,
         loginItem: any LoginItemRegistering = SMAppServiceLoginItem(),
-        updateChecks: any AutomaticUpdateChecking = DeferredUpdateChecks()
+        updateChecks: any AutomaticUpdateChecking = NoUpdater()
     ) {
         self.store = store
         self.loginItem = loginItem
