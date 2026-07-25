@@ -13,6 +13,9 @@ import NetworkExtension
 /// issues #10–#13.
 public struct NEFilterManagerConfiguration: FilterConfiguring {
     /// The bundle identifier of the `NEFilterDataProvider` system extension.
+    /// Must match the RetreatFilter target's `PRODUCT_BUNDLE_IDENTIFIER` and
+    /// the identifier the app names when it asks for activation
+    /// (`SystemExtensionActivator.providerBundleIdentifier`).
     public let providerBundleIdentifier: String
 
     /// What System Settings shows next to the filter.
