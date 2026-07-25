@@ -416,7 +416,7 @@ struct ExtendEndTimeView: View {
 
     private var options: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionHeading(ActiveCommitmentCopy.extendChooseAmount)
+            SectionHeading(ActiveCommitmentCopy.extendAmountHeading)
             HStack(spacing: 8) {
                 ForEach(model.extensionOptions) { option in
                     Button(option.title) { model.choose(option) }

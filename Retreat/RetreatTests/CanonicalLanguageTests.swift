@@ -105,7 +105,7 @@ struct CanonicalLanguageTests {
             ActiveCommitmentCopy.addGroupsConfirm, ActiveCommitmentCopy.addGroupsNothingNew,
             ActiveCommitmentCopy.extendTitle, ActiveCommitmentCopy.extendSubtitle,
             ActiveCommitmentCopy.extendNewEndTimeHeading, ActiveCommitmentCopy.extendConfirm,
-            ActiveCommitmentCopy.extendChooseAmount,
+            ActiveCommitmentCopy.extendAmountHeading, ActiveCommitmentCopy.extendChooseAmount,
             ActiveCommitmentCopy.boundaryReached(latestPermittedEndTime: "~Fri 3:00 PM"),
             ActiveCommitmentCopy.expiredTitle, ActiveCommitmentCopy.expiredBody,
             ActiveCommitmentCopy.expiredDone,

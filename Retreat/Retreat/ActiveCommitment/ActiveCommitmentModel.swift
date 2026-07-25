@@ -164,12 +164,19 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         }
     }
 
-    /// Moves the countdown between pushes. One second is the tick; nothing is
-    /// asked of the daemon.
-    func runCountdown(interval: Duration = .seconds(1)) async {
+    /// Moves the countdown between pushes. Nothing is asked of the daemon.
+    ///
+    /// A second while a Commitment is running, because that is what a countdown
+    /// needs. Slower when none is, because then the clock is only keeping the
+    /// readiness verdict's age honest — and a window with a long Website list
+    /// should not re-evaluate once a second to learn that nothing changed.
+    func runCountdown(
+        whileActive activeInterval: Duration = .seconds(1),
+        otherwise idleInterval: Duration = .seconds(15)
+    ) async {
         while !Task.isCancelled {
             advanceClock(to: clock())
-            try? await Task.sleep(for: interval)
+            try? await Task.sleep(for: isActive ? activeInterval : idleInterval)
         }
     }
 
