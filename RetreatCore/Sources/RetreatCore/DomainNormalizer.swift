@@ -28,9 +28,14 @@ public struct DomainNormalizer: Sendable {
         var hadURLTrappings = false
 
         // Anything after "://" is the URL's authority + rest; without a
-        // scheme the whole input is treated the same way.
+        // scheme the whole input is treated the same way. Only a leading
+        // RFC 3986 scheme counts — otherwise an input whose path or query
+        // embeds a URL ("google.com/redirect?url=https://reddit.com") would
+        // have its host extracted from the embedded URL.
         var remainder = trimmed[...]
-        if let schemeSeparator = remainder.range(of: "://") {
+        if let schemeSeparator = remainder.range(of: "://"),
+            Self.isValidScheme(remainder[..<schemeSeparator.lowerBound])
+        {
             hadURLTrappings = true
             remainder = remainder[schemeSeparator.upperBound...]
         }
@@ -68,15 +73,29 @@ public struct DomainNormalizer: Sendable {
         if host.hasSuffix(".") { host.removeLast() }
         guard !host.isEmpty else { throw DomainNormalizationError.noHost }
 
-        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-
-        // IPv4 literal: every label numeric.
-        if labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber }) }) {
-            throw DomainNormalizationError.ipAddressUnsupported(host)
-        }
-
         guard Domain(host) != nil else {
             throw DomainNormalizationError.invalidHostname(host)
+        }
+
+        // Canonicalize to the ASCII (punycode) form (UTS #46). Network flows
+        // carry A-labels (DNS, TLS SNI), so a Website must be stored in the
+        // namespace the filter's matcher sees on the wire: "bücher.de" and
+        // "xn--bcher-kva.de" are one Website.
+        var wasIDNAEncoded = false
+        if !host.allSatisfy(\.isASCII) {
+            guard let ascii = IDNA.asciiForm(of: host) else {
+                throw DomainNormalizationError.invalidHostname(host)
+            }
+            wasIDNAEncoded = true
+            host = ascii
+        }
+
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+
+        // IPv4 literal: every label numeric. Checked after IDNA so digits
+        // that UTS #46 maps to ASCII (e.g. fullwidth "１２７") are caught too.
+        if labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber }) }) {
+            throw DomainNormalizationError.ipAddressUnsupported(host)
         }
 
         guard let registrableName = publicSuffixList.registrableDomain(ofNormalizedHost: host)
@@ -99,7 +118,7 @@ public struct DomainNormalizer: Sendable {
         }
 
         if effectiveHost == registrable.name {
-            if hadURLTrappings || strippedWWW {
+            if hadURLTrappings || strippedWWW || wasIDNAEncoded {
                 return .normalizedToRegistrable(registrable: registrable, original: trimmed)
             }
             return .alreadyRegistrable(registrable)
@@ -109,6 +128,14 @@ public struct DomainNormalizer: Sendable {
             registrable: registrable
         )
     }
+
+    /// RFC 3986 scheme: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ).
+    private static func isValidScheme(_ candidate: Substring) -> Bool {
+        guard let first = candidate.first, first.isASCII, first.isLetter else { return false }
+        return candidate.dropFirst().allSatisfy {
+            $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == ".")
+        }
+    }
 }
 
 /// See ``DomainNormalizer`` for how the UI should render each case.
@@ -117,9 +144,9 @@ public enum DomainNormalizationResult: Hashable, Sendable {
     /// like case or a trailing dot). No interaction needed.
     case alreadyRegistrable(Domain)
 
-    /// The input was a URL or `www.` hostname that reduces to its registrable
-    /// domain. `original` is the (trimmed) input, kept so the UI can show the
-    /// visible transformation.
+    /// The input was a URL, `www.` hostname, or Unicode (IDN) hostname that
+    /// reduces to its registrable domain. `original` is the (trimmed) input,
+    /// kept so the UI can show the visible transformation.
     case normalizedToRegistrable(registrable: Domain, original: String)
 
     /// The host is a narrower subdomain of its registrable domain. The UI

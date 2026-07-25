@@ -60,6 +60,17 @@ struct DomainMatcherTests {
         #expect(!matcher.matches(host: ""))
     }
 
+    @Test("An IDN Website stored via normalization matches its punycode wire host")
+    func idnWireHostMatching() throws {
+        // Network flows carry A-labels (DNS, TLS SNI); the normalizer stores
+        // the same form, so the wire host must match end to end.
+        let domain = try DomainNormalizer().normalize("bücher.de").registrableDomain
+        let matcher = DomainMatcher(domains: [domain])
+        #expect(matcher.matches(host: "xn--bcher-kva.de"))
+        #expect(matcher.matches(host: "www.xn--bcher-kva.de"))
+        #expect(!matcher.matches(host: "xn--bcher-kva.example"))
+    }
+
     @Test("Matcher built from a Scope covers exactly the Scope's domains")
     func scopeMatcher() {
         let scope = Scope(domains: [Domain("reddit.com")!, Domain("old.twitter.com")!])

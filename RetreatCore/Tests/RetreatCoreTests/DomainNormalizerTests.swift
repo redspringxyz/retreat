@@ -67,6 +67,16 @@ struct DomainNormalizerTests {
                 == Domain("reddit.com")!)
     }
 
+    @Test("A URL embedded in a scheme-less path or query cannot hijack host extraction")
+    func embeddedURLDoesNotHijackHost() throws {
+        #expect(
+            try normalizer.normalize("google.com/redirect?url=https://reddit.com")
+                .registrableDomain == Domain("google.com")!)
+        #expect(
+            try normalizer.normalize("example.com?next=https://evil.com")
+                .registrableDomain == Domain("example.com")!)
+    }
+
     @Test("A registrable domain whose first label is www is not hollowed out")
     func wwwIsTheRegistrableLabel() throws {
         let result = try normalizer.normalize("www.com")
@@ -135,6 +145,41 @@ struct DomainNormalizerTests {
                 == .normalizedToRegistrable(
                     registrable: Domain("myblog.github.io")!,
                     original: "https://myblog.github.io/post/1"))
+    }
+
+    // MARK: Internationalized domains — IDNA canonicalization
+
+    @Test("Unicode IDN input is visibly canonicalized to its punycode wire form")
+    func idnCanonicalization() throws {
+        #expect(
+            try normalizer.normalize("bücher.de")
+                == .normalizedToRegistrable(
+                    registrable: Domain("xn--bcher-kva.de")!, original: "bücher.de"))
+        #expect(
+            try normalizer.normalize("https://www.bücher.de/katalog").registrableDomain
+                == Domain("xn--bcher-kva.de")!)
+    }
+
+    @Test("Unicode and punycode input for the same site are one Website")
+    func idnPunycodeEquivalence() throws {
+        #expect(
+            try normalizer.normalize("КИНО.рф").registrableDomain
+                == normalizer.normalize("xn--h1adke.xn--p1ai").registrableDomain)
+        #expect(
+            try normalizer.normalize("xn--bcher-kva.de")
+                == .alreadyRegistrable(Domain("xn--bcher-kva.de")!))
+    }
+
+    @Test("Unicode PSL rules still bound canonicalized hosts")
+    func idnPublicSuffixRule() throws {
+        // "公司.香港" is a multi-label Unicode PSL rule; the host is looked up
+        // in punycode form after canonicalization.
+        #expect(
+            try normalizer.normalize("example.公司.香港").registrableDomain
+                == Domain("example.xn--55qx5d.xn--j6w193g")!)
+        #expect(throws: DomainNormalizationError.publicSuffixOnly("xn--55qx5d.xn--j6w193g")) {
+            try normalizer.normalize("公司.香港")
+        }
     }
 
     // MARK: Rejected input
