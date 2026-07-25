@@ -91,6 +91,21 @@ struct RetreatApp: App {
     /// The three preferences, and the two seams they reach (ui-spec §13).
     @State private var settings: SettingsModel
 
+    /// The updater, and the gate that keeps it from replacing anything while a
+    /// Commitment is running (ADR 0016, ticket 0015).
+    ///
+    /// Owned by the process rather than by a window for the same reason
+    /// ``session`` is: an update can be staged, and a Commitment can end, with
+    /// every window closed and only the menu bar extra on screen.
+    ///
+    /// **Wired to ``NoUpdater``**, so this build looks for nothing. Sparkle
+    /// needs a Developer ID-signed app, an EdDSA-signed appcast and somewhere
+    /// to host it — all ticket 0016's (issue #32) — and an unsigned build could
+    /// not verify a downloaded update anyway. Everything around the driver is
+    /// real and tested: adopting Sparkle is a change to this line. See
+    /// `docs/design/updates.md`.
+    private let updates: UpdateController
+
     /// What the menu bar has asked for, waiting for the window to pick it up.
     ///
     /// Owned here rather than by either surface: the menu bar can be clicked
@@ -125,10 +140,24 @@ struct RetreatApp: App {
         _viewModel = State(
             initialValue: CollectionViewModel(store: store, enforcement: active)
         )
-        let settings = SettingsModel(store: store)
+        let updates = UpdateController(
+            driver: NoUpdater(),
+            authority: authority,
+            notices: UpdateNotices(),
+            checksAutomatically: store.preferences.checksForUpdatesAutomatically
+        )
+        self.updates = updates
+
+        let settings = SettingsModel(store: store, updateChecks: updates)
         _settings = State(initialValue: settings)
-        let session = DaemonSession(authority: authority) { [active] status in
+
+        // Both fed from the one subscription, so the updater's idea of whether
+        // a Commitment is running cannot drift from what the window is showing.
+        // The push only ever *triggers* the updater; what it may do about it is
+        // checked against the daemon again (ADR 0016).
+        let session = DaemonSession(authority: authority) { [active, updates] status in
             active.apply(status)
+            updates.apply(status)
         }
         self.session = session
 

@@ -100,7 +100,7 @@ struct SettingsView: View {
         model: SettingsModel(
             store: SampleCollection.emptyStore(),
             loginItem: PreviewLoginItem(),
-            updateChecks: DeferredUpdateChecks()
+            updateChecks: NoUpdater()
         )
     )
 }

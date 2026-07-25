@@ -1,0 +1,328 @@
+import Foundation
+import RetreatCore
+import RetreatIPC
+import Testing
+
+@testable import Retreat
+
+/// The updater, whole (ticket 0015, ADR 0016, stories 86–87).
+///
+/// The property every test here is really about is the same one: **there is
+/// exactly one line in Retreat that can replace a component, and the daemon is
+/// asked immediately before it.** Discovery, download and staging are
+/// deliberately untouched by any of this — an update that cannot be staged
+/// during a Commitment would only be an update installed in a hurry afterwards.
+@MainActor
+struct UpdateControllerTests {
+    private let update = StagedUpdate(
+        version: "1.2",
+        releaseNotesURL: URL(string: "https://github.com/redspringxyz/retreat/releases")
+    )
+
+    private struct Harness {
+        let authority: StubCommitmentAuthorityClient
+        let driver: FakeUpdater
+        let notices: RecordingUpdateNotices
+        let controller: UpdateController
+    }
+
+    private func harness(
+        status: DaemonStatus = DaemonStatus(observedAt: .now, commitment: .idle),
+        checksAutomatically: Bool = true
+    ) -> Harness {
+        let authority = StubCommitmentAuthorityClient(currentStatus: status)
+        let driver = FakeUpdater()
+        let notices = RecordingUpdateNotices()
+        let controller = UpdateController(
+            driver: driver,
+            authority: authority,
+            notices: notices,
+            checksAutomatically: checksAutomatically
+        )
+        return Harness(
+            authority: authority, driver: driver, notices: notices, controller: controller)
+    }
+
+    // MARK: - Staged during a Commitment, installed after it
+
+    /// The acceptance criterion, first half: a newer version offered while a
+    /// Commitment is running is downloaded and staged, and installs nothing.
+    @Test("An update found during a Commitment is staged and installs nothing")
+    func anUpdateFoundDuringACommitmentIsStagedAndInstallsNothing() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+
+        await harness.driver.stageUpdate(update)
+
+        #expect(harness.driver.didInstall == false)
+        #expect(harness.controller.stagedUpdate == update)
+        let ruling = try #require(harness.driver.rulings.last)
+        guard case .deferred(.commitmentActive) = ruling else {
+            Issue.record("a running Commitment must defer, got \(ruling)")
+            return
+        }
+        // Nothing about the *check* is switched off: the point of ADR 0016 is
+        // that finding and staging carry on, and only replacement waits.
+        #expect(harness.driver.checksAutomatically)
+    }
+
+    /// The acceptance criterion, second half. Expiry is a status the daemon
+    /// pushes, so nothing has to be running or open for the deferral to end.
+    @Test("After the Commitment ends, the staged update installs once confirmed")
+    func afterTheCommitmentEndsTheStagedUpdateInstalls() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+        await harness.driver.stageUpdate(update)
+        #expect(harness.driver.didInstall == false)
+
+        let ended = Date.now
+        let expired = DaemonStatus(observedAt: ended, commitment: .expired(endedAt: ended))
+        harness.authority.publish(expired)
+        harness.controller.apply(expired)
+
+        try await pollUntil { harness.driver.didInstall }
+        #expect(harness.notices.prompts.count == 1)
+        #expect(try #require(harness.notices.prompts.first).title.contains("1.2"))
+    }
+
+    /// "No auto-install mid-session surprise — the user confirms." Declining
+    /// leaves the update staged and installable rather than discarding it, and
+    /// does not ask again on the next status push.
+    @Test("Declining the post-expiry prompt installs nothing and does not nag")
+    func decliningThePostExpiryPromptInstallsNothing() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+        harness.notices.confirms = false
+        await harness.driver.stageUpdate(update)
+
+        let ended = Date.now
+        let expired = DaemonStatus(observedAt: ended, commitment: .expired(endedAt: ended))
+        harness.authority.publish(expired)
+        harness.controller.apply(expired)
+        try await pollUntil { harness.notices.prompts.count == 1 }
+
+        harness.controller.apply(DaemonStatus(observedAt: .now, commitment: .idle))
+        harness.controller.apply(DaemonStatus(observedAt: .now, commitment: .idle))
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(harness.driver.didInstall == false)
+        #expect(harness.notices.prompts.count == 1)
+        #expect(harness.controller.stagedUpdate == update)
+    }
+
+    /// A Commitment that is merely *continuing* is not a transition, and none
+    /// of its pushes may be mistaken for one.
+    @Test("Pushes during the Commitment never install")
+    func pushesDuringTheCommitmentNeverInstall() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+        await harness.driver.stageUpdate(update)
+
+        for _ in 0..<5 {
+            harness.controller.apply(SampleCollection.activeStatus())
+        }
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(harness.driver.didInstall == false)
+        #expect(harness.notices.prompts.isEmpty)
+    }
+
+    // MARK: - Failing safe
+
+    /// The acceptance criterion: daemon unreachable defers. A client that
+    /// cannot ask has not been told there is no Commitment.
+    @Test("An unreachable daemon defers")
+    func anUnreachableDaemonDefers() async throws {
+        let harness = harness()
+        harness.authority.statusFailure = .daemonUnavailable(detail: "not installed")
+
+        await harness.driver.stageUpdate(update)
+
+        #expect(harness.driver.didInstall == false)
+        #expect(harness.driver.rulings.last == .deferred(.enforcementStateUnknown))
+        #expect(harness.controller.deferralCause == .enforcementStateUnknown)
+    }
+
+    /// The status a surface was pushed is not what the gate rules on: the
+    /// daemon is asked again, over XPC, immediately before the install. A push
+    /// that arrived stale — or was replayed — cannot authorize a replacement
+    /// the daemon would refuse.
+    @Test("A stale idle push cannot install while the daemon reports a Commitment")
+    func aStaleIdlePushCannotInstall() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+        await harness.driver.stageUpdate(update)
+
+        // What the surface is handed says idle; what the daemon says, when
+        // asked, is that a Commitment is running.
+        harness.controller.apply(DaemonStatus(observedAt: .now, commitment: .idle))
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(harness.driver.didInstall == false)
+        #expect(harness.notices.prompts.isEmpty)
+    }
+
+    /// And the same check again *after* the confirmation, because a modal sits
+    /// open for as long as a person takes to read it.
+    @Test("A Commitment started while the prompt is open cancels the install")
+    func aCommitmentStartedWhileThePromptIsOpenCancelsTheInstall() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+        await harness.driver.stageUpdate(update)
+
+        let ended = Date.now
+        let expired = DaemonStatus(observedAt: ended, commitment: .expired(endedAt: ended))
+        harness.authority.publish(expired)
+        // Answering the prompt is the moment a new Commitment appears.
+        harness.notices.whileConfirming = { [authority = harness.authority] in
+            authority.publish(SampleCollection.activeStatus())
+        }
+        harness.controller.apply(expired)
+
+        try await pollUntil { harness.notices.prompts.count == 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.driver.didInstall == false)
+    }
+
+    // MARK: - Nothing in the way when nothing is running
+
+    /// With no Commitment, Retreat is not in the updater's way at all: the
+    /// ruling permits the install and Sparkle's own flow — which asks before it
+    /// relaunches — takes it from there. Retreat adds no dialog of its own.
+    @Test("With no Commitment the updater is simply allowed to proceed")
+    func withNoCommitmentTheUpdaterProceeds() async throws {
+        let harness = harness()
+
+        await harness.driver.stageUpdate(update)
+
+        #expect(harness.driver.rulings.last == .mayInstall)
+        #expect(harness.driver.didInstall)
+        #expect(harness.notices.notices.isEmpty)
+        #expect(harness.controller.deferralCause == nil)
+    }
+
+    // MARK: - What the person is told
+
+    /// `Wireframes - Dialogs.dc.html` §5: the version, the End Time, and the
+    /// reason — said once per version rather than on every re-check.
+    @Test("The deferral is explained once, naming the version and the End Time")
+    func theDeferralIsExplainedOnce() async throws {
+        let status = SampleCollection.activeStatus(remaining: 90 * 60)
+        let harness = harness(status: status)
+
+        await harness.driver.stageUpdate(update)
+        await harness.driver.stageUpdate(update)
+
+        #expect(harness.notices.notices.count == 1)
+        let notice = try #require(harness.notices.notices.first)
+        #expect(notice.title == UpdateCopy.deferredTitle)
+        #expect(notice.body.contains("1.2"))
+        guard case .active(let active) = status.commitment else {
+            Issue.record("the sample is an active Commitment")
+            return
+        }
+        let endTime = ProjectedEndTimeFormatter().text(for: active.projectedEndTime)
+        #expect(notice.body.contains(endTime))
+        #expect(notice.releaseNotesURL == update.releaseNotesURL)
+    }
+
+    /// A newer version is a new thing to say.
+    @Test("A newer staged version is explained again")
+    func aNewerStagedVersionIsExplainedAgain() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+
+        await harness.driver.stageUpdate(update)
+        await harness.driver.stageUpdate(StagedUpdate(version: "1.3"))
+
+        #expect(harness.notices.notices.count == 2)
+        #expect(harness.controller.stagedUpdate?.version == "1.3")
+    }
+
+    /// When Retreat cannot see the enforcement state it must not promise an End
+    /// Time it does not have — the deferral is real either way, and the reason
+    /// is different.
+    @Test("An unknown enforcement state is explained without promising an End Time")
+    func anUnknownStateIsExplainedWithoutAnEndTime() async throws {
+        let harness = harness()
+        harness.authority.statusFailure = .daemonUnavailable(detail: "not installed")
+
+        await harness.driver.stageUpdate(update)
+
+        let notice = try #require(harness.notices.notices.first)
+        #expect(notice.body.contains("1.2"))
+        #expect(notice.body.contains("~") == false)
+        #expect(notice.body.contains("Commitment"))
+    }
+
+    // MARK: - Settings
+
+    /// Ticket 0013's toggle, now reaching something. The stored preference is
+    /// applied when the updater is built, so a Retreat told not to look does
+    /// not look on the next launch either.
+    @Test("The automatic-check preference reaches the updater")
+    func theAutomaticCheckPreferenceReachesTheUpdater() {
+        let off = harness(checksAutomatically: false)
+        #expect(off.driver.checksAutomatically == false)
+
+        off.controller.setChecksAutomatically(true)
+        #expect(off.driver.checksAutomatically)
+    }
+}
+
+// MARK: - Doubles
+
+/// Sparkle, as far as Retreat is concerned: something that finds and stages
+/// updates and then asks whether it may replace what is running.
+///
+/// ``stageUpdate(_:)`` is the moment
+/// `SPUUpdaterDelegate.updater(_:shouldPostponeRelaunchForUpdate:untilInvoking:)`
+/// asks, and the closure it hands over is that method's invocation — the only
+/// thing in Retreat that can replace a component.
+@MainActor
+final class FakeUpdater: UpdateDriving {
+    weak var installationDecider: (any UpdateInstallationDeciding)?
+
+    private(set) var checksAutomatically = false
+
+    /// Whether the resume the updater handed over was ever invoked.
+    private(set) var didInstall = false
+
+    /// Every answer the gate gave, in order.
+    private(set) var rulings: [UpdateInstallationRuling] = []
+
+    func setChecksAutomatically(_ enabled: Bool) {
+        checksAutomatically = enabled
+    }
+
+    func stageUpdate(_ update: StagedUpdate) async {
+        guard let decider = installationDecider else { return }
+        let install: @MainActor () -> Void = { [weak self] in self?.didInstall = true }
+
+        let ruling = await decider.mayInstall(update, resuming: install)
+        rulings.append(ruling)
+
+        // What Sparkle does with the answer: a refusal to postpone means it
+        // relaunches now; a postponement means it hands the invocation over and
+        // waits to be told.
+        if ruling == .mayInstall { install() }
+    }
+}
+
+/// The dialogs, recorded instead of shown — the only way to keep a modal out of
+/// a test process (the same device ``RetreatAppDelegate/confirmQuit`` uses).
+@MainActor
+final class RecordingUpdateNotices: UpdateNoticePresenting {
+    private(set) var notices: [DeferredUpdateNotice] = []
+    private(set) var prompts: [UpdateInstallPrompt] = []
+
+    /// What the person answers the install prompt.
+    var confirms = true
+
+    /// Something that happens while the prompt is on screen, for the races a
+    /// modal makes possible.
+    var whileConfirming: (@MainActor () -> Void)?
+
+    func show(_ notice: DeferredUpdateNotice) {
+        notices.append(notice)
+    }
+
+    func confirmInstallation(_ prompt: UpdateInstallPrompt) -> Bool {
+        prompts.append(prompt)
+        whileConfirming?()
+        return confirms
+    }
+}

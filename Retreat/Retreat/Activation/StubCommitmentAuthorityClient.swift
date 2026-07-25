@@ -61,6 +61,11 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     /// daemon that is not installed.
     var announcementFailure: DaemonError?
 
+    /// When set, ``status()`` throws this — the hook for a daemon that cannot
+    /// be reached at the moment something needs to know what is running
+    /// (ticket 0015's fail-safe deferral).
+    var statusFailure: DaemonError?
+
     private let clock: @Sendable () -> Date
     private var observers: [UUID: AsyncStream<DaemonStatus>.Continuation] = [:]
 
@@ -74,7 +79,10 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         self.clock = clock
     }
 
-    func status() async throws -> DaemonStatus { currentStatus }
+    func status() async throws -> DaemonStatus {
+        if let statusFailure { throw statusFailure }
+        return currentStatus
+    }
 
     func activate(_ request: ActivationRequest) async throws -> DaemonStatus {
         activationRequests.append(request)
