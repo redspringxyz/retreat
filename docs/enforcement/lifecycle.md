@@ -139,4 +139,10 @@ sudo ./Scripts/dev-daemon.sh load
 | 12 | Deleting the app bundle during | Move `Retreat.app` to the Trash during a Commitment | Enforcement continues (story 60) |
 
 Cases 11 and 12 depend on the daemon being installed the supported way, so they
-are only meaningful once issue #21's signed build exists; run them then.
+are only meaningful once the signed build exists; run them then.
+
+`Scripts/release.sh` (ticket 0016) is what produces that build, and case 12 —
+deleting the app bundle during a Commitment — has a documented expectation
+waiting for it in `docs/distribution.md` § "Deleting the app bundle during a
+Commitment": enforcement continues, and the daemon cannot be relaunched, which
+is a finding for issue #1 rather than a pass or a fail here.

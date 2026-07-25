@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Developer ID signing. Applied by Scripts/release.sh when it re-signs
+	     the archived app inside-out; the plain files one directory up are for
+	     development signing (see docs/distribution.md).
+
+	     Identical to Entitlements/Retreat.entitlements: no Network Extension
+	     value appears here, so there is nothing to suffix. The app asks for the
+	     extension to be installed and never runs one. -->
+	<key>com.apple.developer.system-extension.install</key>
+	<true/>
+</dict>
+</plist>

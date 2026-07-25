@@ -80,6 +80,18 @@ it is real and tested, so adoption is a change to one composition line in
 
 ### What ticket 0016 has to supply
 
+**Status after 0016:** items 1 and 5 are still open — Sparkle is not vendored
+and `RetreatApp` still composes `NoUpdater`, because linking a framework whose
+signature nothing can verify would add a dependency no test could exercise.
+Items 2, 3 and 4 are scripted rather than done: `Scripts/release.sh` writes
+`SUPublicEDKey`, `SUEnableSystemProfiling = NO` and `SUFeedURL` into the built
+`Info.plist` from `RETREAT_SPARKLE_PUBLIC_KEY` / `RETREAT_SPARKLE_FEED_URL`,
+`Scripts/sparkle-keys.sh` generates the key pair on the release Mac (and writes
+nothing into the repository), and `Scripts/appcast-entry.sh` produces the feed
+entry for a built disk image. Hosting is chosen and recorded — GitHub Releases
+for the image, GitHub Pages for the appcast — and deliberately not provisioned.
+See `docs/distribution.md` § "Update feed hosting" and § "Key custody".
+
 1. The Sparkle 2 package, embedded and signed with the app.
 2. A hosted appcast, and the real feed URL replacing
    `UpdaterConfiguration.placeholderFeedURL` (drop `feedIsPlaceholder`).

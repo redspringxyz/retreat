@@ -79,6 +79,17 @@ struct SettingsView: View {
                 Link(SettingsCopy.sourceTitle, destination: AboutInfo.source)
                 note(SettingsCopy.openSource)
             }
+
+            // The supported uninstall lives here rather than in a fourth
+            // Settings section: ``SettingsSection`` is closed at three on
+            // purpose (ui-spec §13), and About is where a person looks for
+            // what this app is and how to be rid of it.
+            if model.canUninstall {
+                Section {
+                    Button(UninstallCopy.menuItem) { model.beginUninstall() }
+                    note(UninstallCopy.settingsNote)
+                }
+            }
         }
         .formStyle(.grouped)
     }

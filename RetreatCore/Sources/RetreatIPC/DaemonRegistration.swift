@@ -66,6 +66,11 @@ public enum DaemonRegistration {
 
     // Deliberately absent: unregistration. Removing enforcement components is
     // the supported uninstaller's job, and it must refuse while a Commitment is
-    // active (story 61) — so that call belongs in ticket 0016 behind that
-    // refusal, not in the module every presentation process links.
+    // active (story 61) — so that call belongs behind that refusal, not in the
+    // module every presentation process links.
+    //
+    // Ticket 0016 put it in the app target, in `SMAppServiceDaemonUnregistration`,
+    // reachable only through `UninstallCoordinator`, which asks
+    // ``UninstallGate`` on both sides of its confirmation. The privileged half
+    // of the same uninstall asks again as root — see `docs/distribution.md`.
 }

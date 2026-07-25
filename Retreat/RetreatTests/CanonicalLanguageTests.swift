@@ -77,6 +77,7 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: menuBarCopy())
         lines.append(contentsOf: SettingsCopy.everyLine)
         lines.append(contentsOf: UpdateCopy.everyLine)
+        lines.append(contentsOf: UninstallCopy.everyLine)
         lines.append(ProjectedEndTimeFormatter.poweredOffCaveat)
         return lines
     }

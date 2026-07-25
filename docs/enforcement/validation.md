@@ -185,7 +185,9 @@ build exists; record the transcript on issue #23.
 
 Prerequisites: steps 1–4 of the manual verification in
 `docs/enforcement/network-extension.md` (signed build, approved extension,
-loaded daemon).
+loaded daemon). The signed build comes from `Scripts/release.sh` — see
+`docs/distribution.md` § Release checklist, which is the step that unblocks
+this one.
 
 1. **Unapproved extension is named.** Before approving the extension, run
    `./Scripts/dev-daemon.sh validate`. Expect `extensionNotApproved` and exit

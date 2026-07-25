@@ -158,6 +158,9 @@ Each of these is required by an ADR and must be designed:
 | Delete Website in active Scope | States the domain stays blocked until End Time (ADR 0005) |
 | Update available during Commitment | Update is downloaded/staged but installs only after expiry (ADR 0016) |
 | Install staged update after expiry | The Commitment has ended; the person confirms before components are replaced and Retreat restarts. Never automatic (ADR 0016, ticket 0015) |
+| Uninstall refused during a Commitment | Retreat will not remove its enforcement components while a Commitment runs, and says when removal becomes available — the End Time, with the powered-off caveat (ADR 0001, story 61, ticket 0016) |
+| Uninstall Retreat — confirmation | Names what goes: the content filter, the background components, and the Websites and Groups. Default button is Cancel (ticket 0016) |
+| Uninstall Retreat — what happened | Lists each component that came off and each that did not, hands over the one command that needs an administrator, and guides moving Retreat to the Trash (ticket 0016) |
 
 ## 11. Degraded state
 
@@ -185,6 +188,7 @@ Deliberately small:
 - Menu bar: show menu bar extra; launch at login (default off, "affects visibility only" framing).
 - Updates: automatic check toggle; note that installs are deferred during an active Commitment (ADR 0016).
 - About: version, MIT License, link to source (ADR 0019). No accounts, no sync, no payment surfaces of any kind (ADR 0012, 0019).
+- About also carries the supported **Uninstall Retreat…** action (ADR 0001, ticket 0016). It is not a fourth Settings section: the list of three is closed on purpose, and About is where a person looks for what this app is and how to be rid of it. During a Commitment the action is offered and *refused* with a reason — never hidden, because a control that vanishes teaches nothing about the boundary Retreat is keeping.
 
 ## 14. Notifications
 
