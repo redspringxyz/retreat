@@ -14,7 +14,7 @@ import RetreatIPC
 /// Keeping the rules in a plain `struct` means every one of them is testable
 /// in-process, with no XPC, no launchd, and no clock of its own: callers pass
 /// `now`. ``CommitmentAuthority`` wraps this with durability and observers.
-public struct CommitmentAuthorityMachine: Hashable, Sendable, Codable {
+public struct CommitmentAuthorityMachine: Sendable {
     public private(set) var state: AuthorityState
 
     public init(state: AuthorityState = .idle) {
@@ -104,8 +104,13 @@ public struct CommitmentAuthorityMachine: Hashable, Sendable, Codable {
             case .selection(let selection, let snapshot):
                 try commitment.strengthen(byResolving: selection, from: snapshot)
             }
-        } catch {
+        } catch ScopeStrengtheningError.noAdditionalDomains {
             throw DaemonError.strengtheningAddsNoWebsites
+        } catch {
+            // Anything else is a Scope failure this version does not know
+            // about; say so rather than telling the user their Websites were
+            // already in Scope.
+            throw DaemonError.internalFailure(detail: "Scope could not be strengthened.")
         }
 
         state = .active(commitment)

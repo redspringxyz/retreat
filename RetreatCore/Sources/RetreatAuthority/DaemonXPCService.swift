@@ -38,12 +38,13 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
     /// - Parameters:
     ///   - authority: the state owner.
     ///   - codeSigningRequirement: the requirement every connecting client must
-    ///     satisfy. `nil` accepts any client, which is correct only for the
-    ///     development loop and in-process tests; see ``CodeSigningRequirement``
-    ///     for the issue #8 hardening note.
+    ///     satisfy. Deliberately has no default, so no daemon ends up accepting
+    ///     any caller by omission; `nil` accepts any client and is correct only
+    ///     for the development loop and in-process tests. See
+    ///     ``CodeSigningRequirement`` for the issue #8 hardening note.
     public init(
         authority: CommitmentAuthority,
-        codeSigningRequirement: CodeSigningRequirement? = nil
+        codeSigningRequirement: CodeSigningRequirement?
     ) {
         self.authority = authority
         self.requirement = codeSigningRequirement
@@ -59,7 +60,12 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
         newConnection.exportedInterface = .retreatDaemon()
         newConnection.exportedObject = self
         newConnection.remoteObjectInterface = .retreatDaemonClient()
-        newConnection.applyRetreatCodeSigningRequirement(requirement)
+        guard newConnection.applyRetreatCodeSigningRequirement(requirement) else {
+            // A requirement was configured and could not be established, so
+            // this connection is refused outright rather than served
+            // unverified.
+            return false
+        }
 
         let key = ObjectIdentifier(newConnection)
         newConnection.invalidationHandler = { [weak self] in self?.endSubscription(for: key) }
@@ -162,8 +168,9 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
         do {
             return try DaemonWireCoding.decode(type, from: data)
         } catch {
-            // A malformed request is refused, never guessed at.
-            throw DaemonError.internalFailure(detail: "Malformed \(Value.self) request.")
+            // A malformed request is refused, never guessed at — and reported
+            // as the caller's problem rather than as a daemon failure.
+            throw DaemonError.malformedRequest(detail: "\(Value.self)")
         }
     }
 }

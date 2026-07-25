@@ -23,11 +23,17 @@ struct DaemonXPCRoundTripTests {
 
         init(clock: @escaping @Sendable () -> Date) {
             authority = CommitmentAuthority(clock: clock)
-            service = DaemonXPCService(authority: authority)
+            // No Developer ID signature exists in a test process, so the
+            // requirement is deliberately off here — the seam itself is
+            // covered in RetreatIPCTests.
+            service = DaemonXPCService(authority: authority, codeSigningRequirement: nil)
             listener = NSXPCListener.anonymous()
             listener.delegate = service
             listener.resume()
-            client = XPCCommitmentAuthorityClient(endpoint: .anonymous(listener.endpoint))
+            client = XPCCommitmentAuthorityClient(
+                endpoint: .anonymous(listener.endpoint),
+                codeSigningRequirement: nil
+            )
         }
 
         func tearDown() {
@@ -146,12 +152,44 @@ struct DaemonXPCRoundTripTests {
 
         // A second client's activation must reach this subscriber, because both
         // surfaces have to show one consistent truth (ADR 0006, 0013).
-        let other = XPCCommitmentAuthorityClient(endpoint: .anonymous(harness.listener.endpoint))
+        let other = XPCCommitmentAuthorityClient(
+            endpoint: .anonymous(harness.listener.endpoint),
+            codeSigningRequirement: nil
+        )
         defer { other.close() }
         _ = try await other.activate(try request())
 
         let pushed = try #require(await updates.next())
         #expect(pushed.isActive)
+    }
+
+    @Test("A client with an unusable requirement refuses to talk to the daemon at all")
+    func unusableRequirementIsRefused() async throws {
+        let harness = Harness(clock: { self.activation })
+        defer { harness.tearDown() }
+
+        let refusing = XPCCommitmentAuthorityClient(
+            endpoint: .anonymous(harness.listener.endpoint),
+            codeSigningRequirement: CodeSigningRequirement(text: "not a requirement (((")
+        )
+        defer { refusing.close() }
+
+        await #expect(throws: DaemonError.notAuthorized) { try await refusing.status() }
+    }
+
+    @Test("A status stream ends when its connection goes, rather than going silent")
+    func statusStreamEndsWithItsConnection() async throws {
+        let harness = Harness(clock: { self.activation })
+        defer { harness.tearDown() }
+
+        var updates = harness.client.statusChanges().makeAsyncIterator()
+        _ = try #require(await updates.next())
+
+        // The daemon goes away. A surface that kept observing a silent stream
+        // would show state it is no longer being told about (ADR 0013).
+        harness.listener.invalidate()
+
+        #expect(await updates.next() == nil)
     }
 
     @Test("An invalidated connection stops receiving pushes")
@@ -160,7 +198,10 @@ struct DaemonXPCRoundTripTests {
         defer { harness.tearDown() }
 
         let endpoint = harness.listener.endpoint
-        let subscriber = XPCCommitmentAuthorityClient(endpoint: .anonymous(endpoint))
+        let subscriber = XPCCommitmentAuthorityClient(
+            endpoint: .anonymous(endpoint),
+            codeSigningRequirement: nil
+        )
         var updates = subscriber.statusChanges().makeAsyncIterator()
         _ = try #require(await updates.next())
         subscriber.close()

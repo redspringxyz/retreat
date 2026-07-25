@@ -36,10 +36,13 @@ public enum DaemonError: Error, Hashable, Sendable, Codable {
     /// latest extension (ADR 0004, stories 39–40).
     case extensionExceedsActivationBoundary(latestPermittedEndTime: Date)
 
-    /// The connection did not satisfy the code-signing requirement, so the
-    /// daemon refused to talk to it. Hardening this check — the exact
-    /// designated requirement and the authenticated-transport rules — belongs
-    /// to the privileged-topology decision in issue #8.
+    /// The request could not be decoded. Refused rather than guessed at.
+    case malformedRequest(detail: String)
+
+    /// The code-signing requirement could not be established for the
+    /// connection, so neither end will talk over it. Hardening this check — the
+    /// exact designated requirement and the authenticated-transport rules —
+    /// belongs to the privileged-topology decision in issue #8.
     case notAuthorized
 
     /// The daemon could not be reached: not installed, not approved, or the
@@ -75,7 +78,10 @@ extension DaemonError {
         if let payload = try? DaemonWireCoding.encode(self) {
             userInfo[Self.payloadUserInfoKey] = payload
         }
-        return NSError(domain: Self.errorDomain, code: caseCode, userInfo: userInfo)
+        // The typed value in `userInfo` is the payload that matters; the code is
+        // deliberately uniform so there is no second, drifting representation of
+        // the same case list.
+        return NSError(domain: Self.errorDomain, code: 1, userInfo: userInfo)
     }
 
     /// Recovers the typed value from an `NSError` produced by ``asNSError``.
@@ -100,21 +106,6 @@ extension DaemonError {
         return .internalFailure(detail: nsError.localizedDescription)
     }
 
-    /// A stable code per case, for callers that can only see the `NSError`.
-    private var caseCode: Int {
-        switch self {
-        case .commitmentAlreadyActive: 1
-        case .noActiveCommitment: 2
-        case .scopeResolvedEmpty: 3
-        case .strengtheningAddsNoWebsites: 4
-        case .extensionDoesNotStrengthen: 5
-        case .extensionExceedsActivationBoundary: 6
-        case .notAuthorized: 7
-        case .daemonUnavailable: 8
-        case .internalFailure: 9
-        }
-    }
-
     /// Developer-facing text for logs and `NSLocalizedDescription`. User-facing
     /// copy is the UI's job (ui-spec §3); these strings still use canonical
     /// terms so no rejected synonym can leak into a diagnostic.
@@ -132,8 +123,10 @@ extension DaemonError {
             "The proposed End Time is not later than the current projected End Time."
         case .extensionExceedsActivationBoundary(let latest):
             "The proposed End Time is past the 24-hour boundary from activation (\(latest))."
+        case .malformedRequest(let detail):
+            "The daemon could not decode the request: \(detail)"
         case .notAuthorized:
-            "The connection did not satisfy the daemon's code-signing requirement."
+            "The connection's code-signing requirement could not be established."
         case .daemonUnavailable(let detail):
             "The Retreat daemon is unavailable: \(detail)"
         case .internalFailure(let detail):

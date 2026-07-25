@@ -99,6 +99,12 @@ struct CommitmentAuthorityTests {
         _ = await authority.consumeRunningTime(60)  // idle: nothing to consume
         _ = await authority.acknowledgeExpiry()  // idle: nothing to acknowledge
         #expect(recorder.statuses.isEmpty)
+
+        // Re-recording the health a Commitment already has is not a transition
+        // either — surfaces must not be told anything changed.
+        _ = try await authority.activate(try request())
+        _ = try await authority.recordHealth(.healthy)
+        #expect(recorder.statuses.count == 1)
     }
 
     @Test("A restarted daemon comes back to the same Commitment")
@@ -129,10 +135,28 @@ struct CommitmentAuthorityTests {
         #expect(commitment.projectedEndTime.date == activation.addingTimeInterval(600 + 4 * 3600))
     }
 
-    @Test("An unreadable checkpoint leaves the authority idle rather than crashing")
-    func unreadableCheckpointStartsIdle() async {
+    @Test("An unreadable checkpoint is reported, not silently treated as idle")
+    func unreadableCheckpointIsSurfacedForRecovery() async {
         let authority = CommitmentAuthority(checkpointStore: FailingCheckpointStore())
+
+        // The daemon still comes up — refusing to start would be worse than
+        // starting uncertain — but it says the state it is reporting is not
+        // known to be true, so ticket 0006 can recover last-known-good and mark
+        // the Commitment Degraded (ADR 0018) instead of this ticket quietly
+        // encoding fail-open as correct.
+        #expect(await authority.hasUnrecoveredCheckpoint)
         #expect(await authority.status().commitment == .idle)
+    }
+
+    @Test("A readable checkpoint reports nothing to recover")
+    func readableCheckpointNeedsNoRecovery() async throws {
+        let store = InMemoryCommitmentCheckpointStore()
+        let authority = CommitmentAuthority(checkpointStore: store, clock: { self.activation })
+        _ = try await authority.activate(try request())
+
+        let restarted = CommitmentAuthority(checkpointStore: store, clock: { self.activation })
+        #expect(await restarted.hasUnrecoveredCheckpoint == false)
+        #expect(await restarted.status().isActive)
     }
 
     @Test("A failed checkpoint write never fails the request")
