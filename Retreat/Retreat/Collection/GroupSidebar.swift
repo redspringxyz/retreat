@@ -1,0 +1,119 @@
+import RetreatCore
+import SwiftUI
+
+/// The sidebar of Groups, with **All Websites** pinned above them.
+///
+/// Groups are labels over one collection, not separate lists (ADR 0003), and
+/// All Websites is a positive choice that always includes ungrouped Websites —
+/// never an ambiguous empty selection (story 12).
+struct GroupSidebar: View {
+    @Bindable var viewModel: CollectionViewModel
+
+    @State private var isNamingNewGroup = false
+    @State private var newGroupName = ""
+    @State private var renamingGroup: RetreatCore.Group.ID?
+    @State private var renamedGroupName = ""
+
+    var body: some View {
+        List(selection: $viewModel.sidebarSelection) {
+            Section {
+                row(
+                    title: "All Websites",
+                    systemImage: "square.stack.3d.up",
+                    count: viewModel.websiteCount(for: .allWebsites),
+                    isPinned: true
+                )
+                .tag(SidebarSelection.allWebsites)
+            }
+
+            Section("Groups") {
+                ForEach(viewModel.groups) { group in
+                    row(
+                        title: group.name,
+                        systemImage: "square.grid.2x2",
+                        count: viewModel.websiteCount(for: .group(group.id)),
+                        isPinned: false
+                    )
+                    .tag(SidebarSelection.group(group.id))
+                    // The secondary assignment path (design decision #5).
+                    .dropDestination(for: String.self) { names, _ in
+                        viewModel.assignDroppedDomainNames(names, toGroup: group.id)
+                    }
+                    .contextMenu {
+                        Button("Rename Group…") {
+                            renamedGroupName = group.name
+                            renamingGroup = group.id
+                        }
+                        Button("Delete Group…") {
+                            viewModel.requestGroupDeletion(group.id)
+                        }
+                    }
+                }
+                if viewModel.groups.isEmpty {
+                    Text("No Groups yet")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.tertiary)
+                        .selectionDisabled()
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button {
+                newGroupName = ""
+                isNamingNewGroup = true
+            } label: {
+                Label("New Group", systemImage: "plus")
+                    .font(.system(size: 12))
+            }
+            .buttonStyle(.accessoryBar)
+            .padding(8)
+        }
+        .alert("New Group", isPresented: $isNamingNewGroup) {
+            TextField("Name", text: $newGroupName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") {
+                if let group = viewModel.createGroup(named: newGroupName) {
+                    viewModel.sidebarSelection = .group(group.id)
+                }
+            }
+        } message: {
+            Text("A Group is a label over your one collection of Websites.")
+        }
+        .alert("Rename Group", isPresented: .init(
+            get: { renamingGroup != nil },
+            set: { if !$0 { renamingGroup = nil } }
+        )) {
+            TextField("Name", text: $renamedGroupName)
+            Button("Cancel", role: .cancel) { renamingGroup = nil }
+            Button("Rename") {
+                if let id = renamingGroup {
+                    viewModel.renameGroup(id, to: renamedGroupName)
+                }
+                renamingGroup = nil
+            }
+        }
+    }
+
+    private func row(
+        title: String,
+        systemImage: String,
+        count: Int,
+        isPinned: Bool
+    ) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: systemImage)
+                .foregroundStyle(isPinned ? Color.accentColor : .secondary)
+                .font(.system(size: 12))
+            Text(title)
+                .font(.system(size: 13, weight: isPinned ? .semibold : .regular))
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            Text("\(count)")
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityLabel("\(title), \(count) Websites")
+    }
+}

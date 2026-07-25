@@ -1,0 +1,238 @@
+import RetreatCore
+import RetreatStorage
+import SwiftUI
+
+/// The main window in Idle: a sidebar of Groups with **All Websites** pinned on
+/// top, over the one Website list (ui-spec §7, ADR 0003).
+///
+/// The same window serves while a Commitment is active — the collection stays
+/// editable and carries a hint that edits land on future Commitments only
+/// (ADR 0005). The active status card, the activation flow, and the setup gate
+/// are tickets 0010, 0009, and 0011.
+struct CollectionWindow: View {
+    @Bindable var viewModel: CollectionViewModel
+
+    /// Routes to the deliberate activation flow (ticket 0009) or, while a
+    /// Commitment is active, to strengthening it (ticket 0010). Never activates
+    /// anything itself: there is no inline or quick activation (ADR 0004).
+    var onStartCommitment: () -> Void = {}
+
+    var body: some View {
+        VStack(spacing: 0) {
+            EnforcementRibbonView(ribbon: viewModel.ribbon())
+            if let hint = viewModel.collectionEditHint {
+                ActiveCommitmentHintView(hint: hint)
+            }
+            storageWarnings
+            Divider()
+
+            NavigationSplitView {
+                GroupSidebar(viewModel: viewModel)
+                    .navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 300)
+            } detail: {
+                VStack(spacing: 0) {
+                    addWebsiteBar
+                    Divider()
+                    WebsiteListView(viewModel: viewModel)
+                    Divider()
+                    footer
+                }
+            }
+            .navigationSplitViewStyle(.balanced)
+        }
+        .frame(minWidth: 820, minHeight: 520)
+        .sheet(isPresented: presenting($viewModel.pendingAddition)) {
+            if let addition = Binding($viewModel.pendingAddition) {
+                AddWebsiteSheet(
+                    addition: addition,
+                    onCancel: viewModel.cancelPendingAddition,
+                    onAdd: viewModel.confirmPendingAddition
+                )
+            }
+        }
+        .sheet(isPresented: presenting($viewModel.pendingGroupDeletion)) {
+            if let deletion = Binding($viewModel.pendingGroupDeletion) {
+                DeleteGroupSheet(
+                    deletion: deletion,
+                    onCancel: viewModel.cancelGroupDeletion,
+                    onDelete: viewModel.confirmGroupDeletion
+                )
+            }
+        }
+        .sheet(item: $viewModel.pendingWebsiteDeletion) { deletion in
+            DeleteWebsiteSheet(
+                copy: deletion.copy,
+                onCancel: viewModel.cancelWebsiteDeletion,
+                onDelete: viewModel.confirmWebsiteDeletion
+            )
+        }
+    }
+
+    /// Presents a sheet for as long as an optional confirmation is staged;
+    /// dismissing clears it.
+    private func presenting<Value>(_ staged: Binding<Value?>) -> Binding<Bool> {
+        Binding(
+            get: { staged.wrappedValue != nil },
+            set: { isPresented in
+                if !isPresented { staged.wrappedValue = nil }
+            }
+        )
+    }
+
+    // MARK: - Add a Website
+
+    private var addWebsiteBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                TextField(
+                    "Add a Website…",
+                    text: $viewModel.draftWebsite,
+                    prompt: Text("Add a Website — a domain, URL, or www. address")
+                )
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(viewModel.submitDraftWebsite)
+
+                Button("Add…", action: viewModel.submitDraftWebsite)
+                    .disabled(viewModel.draftWebsite.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                TextField("Filter", text: $viewModel.filterText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 150)
+                    .accessibilityLabel("Filter Websites")
+            }
+
+            // Matching semantics at the point of entry (ui-spec §7).
+            Text("A Website covers the domain and all of its subdomains.")
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+
+            if let error = viewModel.addWebsiteError {
+                Label(error, systemImage: "exclamationmark.circle")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let notice = viewModel.duplicateNotice {
+                HStack(spacing: 6) {
+                    Label(notice, systemImage: "checkmark.circle")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Button("Dismiss", action: viewModel.dismissDuplicateNotice)
+                        .buttonStyle(.link)
+                        .font(.system(size: 11.5))
+                }
+            }
+        }
+        .padding(EdgeInsets(top: 12, leading: 16, bottom: 10, trailing: 16))
+    }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            Text(viewModel.collectionSummary)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+            Spacer()
+            if let reason = viewModel.startCommitmentUnavailableReason {
+                Text(reason)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+            Button(viewModel.startCommitmentTitle, action: onStartCommitment)
+                .buttonStyle(.borderedProminent)
+                .disabled(viewModel.startCommitmentUnavailableReason != nil)
+        }
+        .padding(EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16))
+        .background(.quaternary.opacity(0.25))
+    }
+
+    @ViewBuilder
+    private var storageWarnings: some View {
+        let warnings = viewModel.storageWarnings
+        if !warnings.isEmpty {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 11))
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(warnings, id: \.self) { warning in
+                        Text(warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                Button("Dismiss", action: viewModel.acknowledgeStorageWarnings)
+                    .buttonStyle(.link)
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(.orange)
+            .padding(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            .background(Color.orange.opacity(0.10))
+        }
+    }
+}
+
+// MARK: - Previews
+
+#Preview("Empty collection") {
+    CollectionWindow(viewModel: SampleCollection.viewModel(store: SampleCollection.emptyStore()))
+}
+
+#Preview("Grouped & ungrouped Websites") {
+    CollectionWindow(
+        viewModel: SampleCollection.viewModel(store: SampleCollection.populatedStore())
+    )
+}
+
+#Preview("Active Commitment — edit hint") {
+    CollectionWindow(
+        viewModel: SampleCollection.viewModel(
+            store: SampleCollection.populatedStore(),
+            status: .active(SampleCollection.commitment())
+        )
+    )
+}
+
+#Preview("Active Commitment — Degraded") {
+    CollectionWindow(
+        viewModel: SampleCollection.viewModel(
+            store: SampleCollection.populatedStore(),
+            status: .active(SampleCollection.commitment(health: .degraded))
+        )
+    )
+}
+
+#Preview("Setup incomplete") {
+    CollectionWindow(
+        viewModel: SampleCollection.viewModel(
+            store: SampleCollection.populatedStore(),
+            status: .setupIncomplete
+        )
+    )
+}
+
+#Preview("Delete Group dialog") {
+    @Previewable @State var viewModel = SampleCollection.viewModel(
+        store: SampleCollection.populatedStore()
+    )
+    CollectionWindow(viewModel: viewModel)
+        .task {
+            if let social = viewModel.groups.first(where: { $0.name == "Social" }) {
+                viewModel.requestGroupDeletion(social.id)
+            }
+        }
+}
+
+#Preview("Delete Website in an active Scope") {
+    @Previewable @State var viewModel = SampleCollection.viewModel(
+        store: SampleCollection.populatedStore(),
+        status: .active(SampleCollection.commitment())
+    )
+    CollectionWindow(viewModel: viewModel)
+        .task {
+            if let reddit = Domain("reddit.com") {
+                viewModel.requestWebsiteDeletion(reddit)
+            }
+        }
+}
