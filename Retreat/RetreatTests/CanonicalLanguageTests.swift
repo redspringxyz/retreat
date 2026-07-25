@@ -73,8 +73,14 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: refusalCopy())
         lines.append(contentsOf: activeCommitmentCopy())
         lines.append(contentsOf: hardStatesCopy())
+        lines.append(contentsOf: quitCopy())
         lines.append(ProjectedEndTimeFormatter.poweredOffCaveat)
         return lines
+    }
+
+    /// The quit-during-a-Commitment confirmation (ticket 0014, ADR 0013).
+    private func quitCopy() -> [String] {
+        [QuitCopy.title, QuitCopy.body, QuitCopy.keepOpen, QuitCopy.quit]
     }
 
     /// The Degraded treatment, the setup gate and both notifications

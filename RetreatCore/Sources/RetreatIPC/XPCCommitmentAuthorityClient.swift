@@ -76,6 +76,16 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         try await call { proxy, reply in proxy.validateEnforcement(reply: reply) }
     }
 
+    /// Announces this process as a Retreat user interface on the live
+    /// connection.
+    ///
+    /// Presence is scoped to that connection, so it survives exactly as long as
+    /// this client keeps one — and a connection that dies takes the presence
+    /// with it, which is what ``close()`` and process death both do.
+    public func announceUserInterface() async throws -> DaemonStatus {
+        try await call { proxy, reply in proxy.announceUserInterface(reply: reply) }
+    }
+
     public func statusChanges() -> AsyncStream<DaemonStatus> {
         let (stream, continuation) = AsyncStream<DaemonStatus>.makeStream(
             bufferingPolicy: .bufferingNewest(8)
@@ -88,13 +98,25 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         }
 
         Task { [weak self] in
-            guard let self else { return }
+            guard let self else {
+                continuation.finish()
+                return
+            }
             // Subscribing replies with the status at subscription time, so a
             // surface that only observes the stream still renders immediately.
-            if let current = try? await call({ proxy, reply in
-                proxy.subscribeToStatusChanges(reply: reply)
-            }) {
-                continuation.yield(current)
+            do {
+                continuation.yield(
+                    try await call { proxy, reply in
+                        proxy.subscribeToStatusChanges(reply: reply)
+                    }
+                )
+            } catch {
+                // A subscription that could never be established is the same
+                // situation as one that died: nothing will ever arrive on this
+                // stream. Finishing says so, so a consumer that reconnects gets
+                // the chance to (ticket 0014's ``DaemonSession``) rather than
+                // waiting forever on a daemon that was not there.
+                continuation.finish()
             }
         }
         return stream

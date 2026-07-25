@@ -1,0 +1,107 @@
+import AppKit
+import Foundation
+import RetreatCore
+import RetreatIPC
+import Testing
+
+@testable import Retreat
+
+/// Quitting Retreat (ADR 0013, stories 56–58; Dialogs wireframe 1).
+@MainActor
+struct QuitDuringCommitmentTests {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func active(health: CommitmentHealth = .healthy) -> DaemonStatus {
+        DaemonStatus(
+            observedAt: start,
+            commitment: .active(
+                ActiveCommitmentStatus(
+                    activatedAt: start,
+                    scopeGeneration: 1,
+                    scope: [Domain("reddit.com")!],
+                    remainingDuration: 3600,
+                    projectedEndTime: ProjectedEndTime(date: start.addingTimeInterval(3600)),
+                    latestPermittedEndTime: start.addingTimeInterval(24 * 3600),
+                    health: health
+                )
+            )
+        )
+    }
+
+    // MARK: - When the confirmation appears
+
+    @Test func quittingDuringACommitmentAsksForConfirmation() {
+        #expect(QuitRetreat.ruling(for: active()) == .confirmEnforcementContinues)
+    }
+
+    /// A Degraded Commitment is still a Commitment, and quitting still leaves
+    /// enforcement running — so the same truth has to be stated (ADR 0018).
+    @Test func aDegradedCommitmentStillAsks() {
+        #expect(QuitRetreat.ruling(for: active(health: .degraded)) == .confirmEnforcementContinues)
+    }
+
+    @Test func quittingAnIdleRetreatIsUnceremonious() {
+        #expect(
+            QuitRetreat.ruling(for: DaemonStatus(observedAt: start, commitment: .idle))
+                == .quitWithoutCeremony
+        )
+    }
+
+    @Test func quittingAfterTheEndTimeIsUnceremonious() {
+        #expect(
+            QuitRetreat.ruling(
+                for: DaemonStatus(observedAt: start, commitment: .expired(endedAt: start))
+            ) == .quitWithoutCeremony
+        )
+    }
+
+    /// The daemon has said nothing — it is not installed, or not answering. The
+    /// dialog's whole content is a promise about a Commitment, so showing it
+    /// here would be Retreat asserting something it has not been told
+    /// (ui-spec §2). Quitting is never a weakening anyway.
+    @Test func quittingWithNothingHeardFromTheDaemonIsUnceremonious() {
+        #expect(QuitRetreat.ruling(for: nil) == .quitWithoutCeremony)
+    }
+
+    // MARK: - What the delegate does with the ruling
+
+    @Test func anIdleQuitIsNotInterrupted() {
+        let delegate = RetreatAppDelegate()
+        delegate.currentStatus = { DaemonStatus(observedAt: self.start, commitment: .idle) }
+        delegate.confirmQuit = {
+            Issue.record("An idle quit must not ask anything")
+            return true
+        }
+
+        #expect(delegate.terminationReply() == .terminateNow)
+    }
+
+    @Test func confirmingDuringACommitmentQuits() {
+        let delegate = RetreatAppDelegate()
+        delegate.currentStatus = { self.active() }
+        delegate.confirmQuit = { true }
+
+        #expect(delegate.terminationReply() == .terminateNow)
+    }
+
+    /// "Keep Open" leaves everything exactly as it was — including, of course,
+    /// the Commitment, which quitting could not have touched either.
+    @Test func decliningTheConfirmationKeepsRetreatOpen() {
+        let delegate = RetreatAppDelegate()
+        delegate.currentStatus = { self.active() }
+        delegate.confirmQuit = { false }
+
+        #expect(delegate.terminationReply() == .terminateCancel)
+    }
+
+    // MARK: - Copy
+
+    /// The dialog carries exactly two facts, and both are load-bearing: that
+    /// enforcement continues to the End Time, and that reopening shows status.
+    @Test func theConfirmationStatesWhatSurvivesQuitting() {
+        #expect(QuitCopy.body.contains("End Time"))
+        #expect(QuitCopy.body.localizedCaseInsensitiveContains("reopen"))
+        #expect(QuitCopy.body.contains("Commitment"))
+        #expect(QuitCopy.keepOpen != QuitCopy.quit)
+    }
+}

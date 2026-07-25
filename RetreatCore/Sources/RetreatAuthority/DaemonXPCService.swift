@@ -33,6 +33,11 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
     private let authority: CommitmentAuthority
     private let requirement: CodeSigningRequirement?
     private let validator: (any EnforcementValidating)?
+
+    /// Who is told that a presentation process is running, and — by the
+    /// connection ending — that one has gone (ticket 0014).
+    private let presence: UserInterfacePresence?
+
     private let lock = NSLock()
     private var subscriptions: [ObjectIdentifier: UUID] = [:]
 
@@ -49,14 +54,20 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
     ///     verdict, a daemon with no validator can start no Commitment at all,
     ///     which is the only truthful behaviour for one that cannot prove
     ///     anything (ADR 0014).
+    ///   - userInterfacePresence: where announcements and lost connections are
+    ///     reported. `nil` means this daemon never arms the filter for a
+    ///     running user interface — the conservative direction, since an active
+    ///     Commitment arms it regardless.
     public init(
         authority: CommitmentAuthority,
         codeSigningRequirement: CodeSigningRequirement?,
-        validator: (any EnforcementValidating)? = nil
+        validator: (any EnforcementValidating)? = nil,
+        userInterfacePresence: UserInterfacePresence? = nil
     ) {
         self.authority = authority
         self.requirement = codeSigningRequirement
         self.validator = validator
+        self.presence = userInterfacePresence
         super.init()
     }
 
@@ -77,10 +88,23 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
         }
 
         let key = ObjectIdentifier(newConnection)
-        newConnection.invalidationHandler = { [weak self] in self?.endSubscription(for: key) }
-        newConnection.interruptionHandler = { [weak self] in self?.endSubscription(for: key) }
+        newConnection.invalidationHandler = { [weak self] in self?.connectionWentAway(key) }
+        newConnection.interruptionHandler = { [weak self] in self?.connectionWentAway(key) }
         newConnection.resume()
         return true
+    }
+
+    /// Everything that follows from a connection ending: its status
+    /// subscription stops, and — if it was a presentation process — Retreat is
+    /// one user interface less present.
+    ///
+    /// This is the only place the daemon learns that a user interface has gone,
+    /// and it learns it from the system rather than from the app. Quitting,
+    /// force-quitting and crashing all arrive here identically (ticket 0014).
+    private func connectionWentAway(_ key: ObjectIdentifier) {
+        endSubscription(for: key)
+        guard let presence else { return }
+        Task { await presence.withdrawn(key) }
     }
 
     // MARK: - RetreatDaemonXPCProtocol
@@ -150,6 +174,25 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
             // The verdict is filed by the validator itself, so the status
             // returned here already carries it.
             _ = await validator.validate()
+            return await authority.status()
+        }
+    }
+
+    /// Records this connection as a running Retreat user interface (ADR 0014).
+    ///
+    /// Nothing is stored against the *client* — the connection itself is the
+    /// record, and the daemon forgets it when the connection ends. A daemon
+    /// with no presence tracker answers with its status and arms nothing, which
+    /// is the safe direction: it can refuse a Commitment for want of a
+    /// validated path, never permit one it cannot enforce.
+    public func announceUserInterface(reply: @escaping DaemonReply) {
+        guard let connection = NSXPCConnection.current() else {
+            reply(nil, DaemonError.internalFailure(detail: "No current XPC connection.").asNSError)
+            return
+        }
+        let key = ObjectIdentifier(connection)
+        perform(reply: reply) { [authority, presence] in
+            await presence?.announced(key)
             return await authority.status()
         }
     }

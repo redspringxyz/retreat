@@ -1,0 +1,110 @@
+# UI ↔ daemon lifecycle
+
+Ticket 0014 (issue #30). How the daemon learns that a Retreat user interface is
+running, what quitting does, and what reopening reconstructs — the wiring behind
+ADR 0013 and ADR 0014.
+
+## The presence signal is an XPC connection, not a report
+
+A presentation process announces itself **once**, over its own XPC connection:
+
+```
+announceUserInterface()  →  DaemonStatus
+```
+
+That is the entire vocabulary. There is no counterpart saying a user interface
+has gone, because that fact is the connection ending — which the kernel observes
+rather than the app cooperating in.
+
+Three consequences, and they are the reason for the shape:
+
+| | |
+|---|---|
+| **Quit, force-quit and crash are one event** | A process that dies cannot forget to file its departure, and a compromised one cannot claim to have left in order to get the filter disarmed. |
+| **Announcing is opt-in** | A connection that never announces — `dev-daemon.sh status`, any future diagnostic — is not a presentation process and arms nothing. Connection lifetime *alone* would have made every reader of `status()` arm the filter. |
+| **Presence is counted, not owned** | ADR 0014 says "while the Retreat UI is running", and Retreat ships two presentation processes. Either counts: presence rises with the first announcement and falls only after the last connection has gone. |
+
+### The menu-bar interpretation
+
+ADR 0014's "while the Retreat UI is running" is read as **either presentation
+process**. The main window and the menu bar extra (ticket 0013) both call
+`announceUserInterface()` on their own connection, and the daemon holds a set of
+announced connections rather than a flag. Nothing in ticket 0013 needs a new
+rule; a second process is a second element in that set.
+
+### The grace period
+
+`UserInterfacePresence.departureGrace` (5 s) delays the **falling** edge only.
+The rising edge is immediate, because the two mistakes are not symmetrical:
+arming a moment early costs filter-path overhead on an idle Mac, and disarming a
+moment early takes the filter down between an app quitting and the same app
+relaunching. Five seconds covers a relaunch, a crash-and-reopen, and the menu bar
+handing over to the main window.
+
+### Why none of this can weaken a Commitment
+
+`FilterArmingPolicy` arms on **any** of three independent conditions: an active
+Commitment, a running user interface, an in-flight validation. Presence falling
+to zero removes exactly one of them. Quitting during a Commitment therefore
+changes nothing at all, and there is no XPC operation — not even a disabled one
+— that could ask for more (`DaemonOperation`, `ProtocolSurfaceTests`).
+
+## What the app does
+
+`DaemonSession` runs for the life of the app scene and repeats three steps:
+
+1. `announceUserInterface()` — arms the filter (story 53).
+2. `validateEnforcement()` — ADR 0014's sentence is "opening Retreat arms *and*
+   validates the filter".
+3. `statusChanges()` — subscribe, and adopt every push.
+
+The loop matters. The status stream *finishes* when the connection is lost, and
+a window that merely re-subscribed would come back visible but **no longer
+announced** — so the filter would disarm underneath it. Reconnecting is
+announcing again.
+
+The app persists no Commitment state of its own, so reopening reconstructs the
+status display entirely from `status()` (ADR 0006's one consistent truth).
+
+## Quitting
+
+`QuitRetreat.ruling(for:)` asks for the Dialogs-wireframe confirmation **only**
+when the daemon has said a Commitment is active. Idle, expired, and *nothing
+heard from the daemon* all quit without ceremony — the dialog's content is a
+promise about a running Commitment, and Retreat does not make promises about
+state it has not been told (ui-spec §2).
+
+## Manual verification matrix
+
+Automated coverage stops at the process boundary: `swift test` exercises the
+real `NSXPCConnection` path over an anonymous listener, but not the privileged
+Mach service, not `NEFilterManager`, and not actual reachability. Everything
+below needs a dev machine.
+
+**`SMAppService` registration needs the signed, un-sandboxed build (issue #21 /
+ticket 0016).** Until that lands, use the development loop, which loads the same
+executable and the same launchd job by hand:
+
+```
+./Scripts/dev-daemon.sh build
+sudo ./Scripts/dev-daemon.sh load
+./Scripts/dev-daemon.sh status     # readiness.filterIsArmed is the observable
+```
+
+| # | Case | Steps | Expected |
+|---|---|---|---|
+| 1 | Open → armed + validated | Launch Retreat, then `dev-daemon.sh status` | `readiness.filterIsArmed: true`, `readiness.validation: "passed"` with a fresh `validatedAt` |
+| 2 | Idle quit → disarmed | ⌘Q with no Commitment, wait 5 s, `dev-daemon.sh status` | No confirmation appears; `readiness.filterIsArmed: false` |
+| 3 | Idle quit → zero filter callbacks | After #2, exercise ordinary browsing | Zero provider callbacks (ticket 0005's counters); statistical equivalence to a clean pre-install machine is issues #10–#13's benchmark, not this checklist |
+| 4 | Quit during a Commitment | Start a Commitment, ⌘Q | Dialog: "Quit Retreat?" / "Keep Open" / "Quit Retreat". "Keep Open" cancels |
+| 5 | Quit during → enforcement continues | Confirm the quit, then `curl https://<a scoped domain>/` | Connection fails; `dev-daemon.sh status` still reports the Commitment and `filterIsArmed: true` |
+| 6 | Reopen during → status restored | Relaunch Retreat | Status card shows the same Scope, remaining duration and End Time, reconstructed from `status()` alone |
+| 7 | Force-quit during | `kill -9` the Retreat app during a Commitment | `curl` to a scoped domain still fails; `filterIsArmed: true` throughout |
+| 8 | Force-quit while idle | `kill -9` with no Commitment, wait 5 s | `filterIsArmed: false` |
+| 9 | Relaunch inside the grace period | Quit and relaunch within 5 s while idle | `filterIsArmed` never reads `false` |
+| 10 | Daemon restart under a live app | `sudo launchctl kickstart -k system/com.redspring.Retreat.daemon` | Within a few seconds the app's status returns, and `filterIsArmed: true` again — the session re-announced |
+| 11 | Logout / restart during | Log out and back in, or restart, during a Commitment | Commitment intact, `curl` to a scoped domain still fails (stories 59) |
+| 12 | Deleting the app bundle during | Move `Retreat.app` to the Trash during a Commitment | Enforcement continues (story 60) |
+
+Cases 11 and 12 depend on the daemon being installed the supported way, so they
+are only meaningful once issue #21's signed build exists; run them then.

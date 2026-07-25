@@ -63,6 +63,14 @@ public protocol RetreatDaemonXPCProtocol: NSObjectProtocol {
     /// (ui-spec §6 step 3), and a thrown transport-shaped error would make "the
     /// check failed" indistinguishable from "the daemon is gone".
     func validateEnforcement(reply: @escaping DaemonReply)
+
+    /// Declares that this connection belongs to a Retreat presentation process,
+    /// and replies with the status at that moment.
+    ///
+    /// Presence lasts exactly as long as the connection does; see
+    /// ``DaemonOperation/announceUserInterface`` for why there is no way to say
+    /// the opposite.
+    func announceUserInterface(reply: @escaping DaemonReply)
 }
 
 /// The callback surface a client exports so the daemon can push status changes
