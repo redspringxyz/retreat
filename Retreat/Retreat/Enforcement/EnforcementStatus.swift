@@ -56,6 +56,27 @@ enum EnforcementStatus: Hashable, Sendable {
         }
     }
 
+    /// The Degraded treatment this status calls for, or `nil` when Retreat can
+    /// verify what it is doing (ui-spec §11, ADR 0018).
+    ///
+    /// Derived here rather than in each surface, so the status card, the
+    /// collection ribbon and (ticket 0013) the menu bar cannot end up describing
+    /// the same failure three different ways.
+    var degradedPresentation: DegradedPresentation? {
+        switch self {
+        case .enforcementUnverified(let reason):
+            return .describing(reason, subject: .noCommitment)
+        case .active(let commitment) where commitment.health == .degraded:
+            return .describing(commitment.degradedReason, subject: .commitment)
+        case .setupIncomplete, .idle, .active, .expired:
+            return nil
+        }
+    }
+
+    /// True whenever Retreat cannot verify that it is enforcing what it says it
+    /// is — with or without a Commitment running.
+    var isDegraded: Bool { degradedPresentation != nil }
+
     /// Maps the daemon's whole answer onto the window's state (ADR 0013: the UI
     /// renders ``DaemonStatus``, it does not hold Commitment state).
     ///
@@ -67,7 +88,13 @@ enum EnforcementStatus: Hashable, Sendable {
     static func describing(_ daemon: DaemonStatus, asOf now: Date) -> EnforcementStatus {
         switch daemon.commitment {
         case .active(let active):
-            return .active(ObservedCommitment(status: active, observedAt: daemon.observedAt))
+            return .active(
+                ObservedCommitment(
+                    status: active,
+                    observedAt: daemon.observedAt,
+                    enforcement: daemon.enforcement
+                )
+            )
         case .expired(let endedAt):
             return .expired(endedAt: endedAt)
         case .idle:

@@ -21,32 +21,43 @@ struct ActiveCommitmentView: View {
             strengthen
         }
         .padding(EdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18))
-        .background(tint.opacity(0.08))
+        .background {
+            // Degraded replaces the healthy presentation rather than annotating
+            // it: amber and hatched, never red, never a subtle badge on an
+            // otherwise-calm card (ui-spec §11, App Map decision #2).
+            if model.isDegraded {
+                DegradedSurface()
+            } else {
+                Color.green.opacity(0.08)
+            }
+        }
         .overlay(alignment: .bottom) { Divider() }
     }
 
     // MARK: - Health
 
+    @ViewBuilder
     private var healthRow: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(tint)
-                .frame(width: 9, height: 9)
-                .overlay {
-                    // Degraded stays legible without color (ticket 0011 gives it
-                    // its full treatment).
-                    if model.isDegraded { Circle().strokeBorder(tint, lineWidth: 3) }
-                }
-            Text(model.healthBadge)
-                .font(.system(size: 13, weight: .bold))
-            Text(model.healthDetail)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        if let degraded = model.degradedPresentation {
+            // The same facts as healthy — remaining, projection, Scope, and all
+            // three strengthen verbs — presented honestly instead of hidden.
+            DegradedBanner(presentation: degraded, showsStatus: false)
+        } else {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 9, height: 9)
+                Text(model.healthBadge)
+                    .font(.system(size: 13, weight: .bold))
+                Text(model.healthDetail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(model.healthBadge). \(model.healthDetail)")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(model.healthBadge). \(model.healthDetail)")
     }
 
     // MARK: - The facts
@@ -79,6 +90,15 @@ struct ActiveCommitmentView: View {
                 Text(model.boundaryText ?? "")
                     .font(.system(size: 13))
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // Degraded adds one fact and takes none away: what the recovery loop
+            // is doing. It is a status, not a control (Hard States wireframe D1).
+            if let degraded = model.degradedPresentation {
+                fact(degraded.statusHeading) {
+                    Text(degraded.statusValue)
+                        .font(.system(size: 13))
+                }
             }
 
             Spacer(minLength: 0)
@@ -165,7 +185,13 @@ struct ActiveCommitmentView: View {
 
     private var strengthen: some View {
         VStack(alignment: .leading, spacing: 7) {
-            SectionHeading(ActiveCommitmentCopy.strengthenHeading)
+            // Said out loud while Degraded: the Commitment can still be made
+            // stricter. Degraded takes nothing away (ADR 0004, ui-spec §11).
+            SectionHeading(
+                model.isDegraded
+                    ? DegradedCopy.strengthenStillAvailable
+                    : ActiveCommitmentCopy.strengthenHeading
+            )
             Text(ActiveCommitmentCopy.strengthenSubtitle)
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
@@ -189,11 +215,6 @@ struct ActiveCommitmentView: View {
         }
     }
 
-    private var tint: Color {
-        // Amber, never red: enforcement may still be working; Retreat just can't
-        // verify it (App Map decision #2).
-        model.isDegraded ? .orange : .green
-    }
 }
 
 /// The small uppercase label above a block of facts. One definition, so the
@@ -320,9 +341,29 @@ struct FlowLayout: Layout {
         .frame(width: 780)
 }
 
-#Preview("Status card — Degraded slot (ticket 0011 owns the treatment)") {
-    ActiveCommitmentView(model: SampleCollection.activeModel(health: .degraded))
-        .frame(width: 780)
+#Preview("Status card — Degraded, path unverified") {
+    ActiveCommitmentView(
+        model: SampleCollection.activeModel(health: .degraded, reason: .pathUnverified)
+    )
+    .frame(width: 780)
+}
+
+#Preview("Status card — Degraded, recovering from corruption") {
+    ActiveCommitmentView(
+        model: SampleCollection.activeModel(
+            health: .degraded,
+            reason: .recoveringFromCorruption
+        )
+    )
+    .frame(width: 780)
+}
+
+/// The one that must not claim any blocking is in effect (ADR 0018).
+#Preview("Status card — Degraded, failed open") {
+    ActiveCommitmentView(
+        model: SampleCollection.activeModel(health: .degraded, reason: .failedOpen)
+    )
+    .frame(width: 780)
 }
 
 #endif

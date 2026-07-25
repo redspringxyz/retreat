@@ -146,6 +146,15 @@ let validator = EnforcementValidator(
 // claim about the state it just recovered. Its verifier is the validator above,
 // so a Degraded Commitment returns to healthy only on evidence that the real
 // path still drops what it is told to drop (story 73).
+//
+// `onHealthEvent:` is deliberately left at its default. The event it emits —
+// exactly one per healthy⇄Degraded crossing — is the right *shape* for ADR
+// 0018's single notification, but this process cannot deliver one: it is a root
+// launchd daemon with no login session and no application bundle, and
+// `UNUserNotificationCenter` requires both. So the notification is raised app
+// side, off the health verdict that already rides `DaemonStatus`, and ticket
+// 0011's `NotificationEdges` reproduces the once-per-crossing rule there. See
+// `UserNotificationPoster` for the full note, including what that costs.
 let health = EnforcementHealthCoordinator(authority: authority, verifier: validator)
 
 // Wired back the other way too, so a durable write that fails while a Commitment

@@ -37,7 +37,8 @@ struct MainWindow: View {
             CollectionWindow(
                 viewModel: viewModel,
                 onStartCommitment: startOrStrengthen,
-                showsEnforcementRibbon: !showsStatusHeader
+                showsEnforcementRibbon: !showsStatusHeader,
+                onFinishSetup: finishSetup
             )
         }
         // One subscription, one ticker, for as long as the window is open.
@@ -58,11 +59,34 @@ struct MainWindow: View {
             ExpiredCommitmentView(model: active)
         } else if active.isActive {
             ActiveCommitmentView(model: active)
+        } else if let degraded = active.degradedPresentation {
+            // Fail-open with nothing running: Retreat is not blocking, and that
+            // is too important to leave to a one-line ribbon (ADR 0018).
+            UnverifiedEnforcementView(presentation: degraded)
         }
     }
 
     private var showsStatusHeader: Bool {
-        active.isActive || active.isShowingExpiryAcknowledgment
+        active.isActive || active.isShowingExpiryAcknowledgment || active.isDegraded
+    }
+
+    /// The setup gate's one action, until ticket 0012's onboarding flow replaces
+    /// it.
+    ///
+    /// It runs the thing the gate is actually waiting on: ADR 0014's end-to-end
+    /// enforcement test, through the same checker the activation flow uses. A
+    /// pass lands in the daemon's readiness report, the next status push clears
+    /// the gate, and nothing here decides that for itself.
+    ///
+    /// What 0012 adds is the rest of the flow around it — the welcome, the
+    /// live-detected permission checklist, and the running / passed / did-not-pass
+    /// states with their named causes (Hard States wireframe A–B). This is the
+    /// seam, not the flow.
+    private func finishSetup() {
+        Task {
+            _ = await readinessChecker.checkReadiness()
+            await active.refresh()
+        }
     }
 
     /// The single start entry point.

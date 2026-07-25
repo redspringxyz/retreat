@@ -62,7 +62,14 @@ struct RetreatApp: App {
                 path: "Retreat", directoryHint: .isDirectory)
         let store = CollectionStore(directory: directory)
 
-        let active = ActiveCommitmentModel(authority: authority, collection: store)
+        // The one place the real notification centre is wired in. Everything
+        // else — previews, tests — gets the inert poster, so nothing but the
+        // shipping app can put a banner on someone's screen (ui-spec §14).
+        let active = ActiveCommitmentModel(
+            authority: authority,
+            collection: store,
+            notifier: UserNotificationPoster()
+        )
         _active = State(initialValue: active)
         _viewModel = State(
             initialValue: CollectionViewModel(store: store, enforcement: active)

@@ -71,7 +71,7 @@ struct EnforcementRibbonTests {
 
     @Test func degradedUsesTheVerificationWordingAndNeverSaysFailedOrOff() {
         let ribbon = EnforcementRibbon.describing(
-            .active(SampleCollection.commitment(health: .degraded))
+            .active(SampleCollection.commitment(health: .degraded, reason: .pathUnverified))
         )
 
         #expect(ribbon.tone == .degraded)
@@ -81,8 +81,39 @@ struct EnforcementRibbonTests {
                 == "Retreat can’t currently verify that all Websites in your Commitment are "
                 + "blocked. It will keep trying until the End Time."
         )
-        for forbidden in ["failed", "off", "disabled", "broken", "inactive"] {
+        for forbidden in ["failed", "disabled", "broken", "inactive"] {
             #expect(!ribbon.detail.lowercased().contains(forbidden))
+        }
+        #expect(
+            ribbon.detail.range(of: #"\boff\b"#, options: [.regularExpression, .caseInsensitive])
+                == nil
+        )
+    }
+
+    /// The ribbon says the same thing the status card does, because both derive
+    /// it from ``DegradedPresentation`` — one Degraded treatment, one wording
+    /// (ui-spec §2 principle 6, ticket 0011).
+    @Test func theRibbonAndTheStatusCardShareOneDegradedWording() {
+        for reason in DegradedReason.allCases {
+            let status = EnforcementStatus.active(
+                SampleCollection.commitment(health: .degraded, reason: reason)
+            )
+            let ribbon = EnforcementRibbon.describing(status)
+
+            #expect(ribbon.detail == status.degradedPresentation?.detail)
+            #expect(ribbon.tone == .degraded)
+        }
+    }
+
+    /// Fail-open with nothing running is Degraded too, and its ribbon says so
+    /// rather than reporting a healthy idle Mac (ADR 0018, stories 69–70).
+    @Test func aFailOpenMacIsNeverReportedAsReady() {
+        for reason in DegradedReason.allCases {
+            let ribbon = EnforcementRibbon.describing(.enforcementUnverified(reason))
+
+            #expect(ribbon.tone == .degraded)
+            #expect(ribbon.label == "Degraded")
+            #expect(ribbon.detail.contains("won’t take on a Commitment"))
         }
     }
 

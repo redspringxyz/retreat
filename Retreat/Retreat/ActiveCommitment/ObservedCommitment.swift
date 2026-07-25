@@ -23,9 +23,25 @@ struct ObservedCommitment: Hashable, Sendable {
     /// When it reported it — ``DaemonStatus/observedAt``.
     let observedAt: Date
 
-    init(status: ActiveCommitmentStatus, observedAt: Date) {
+    /// The daemon's enforcement verdict alongside this report, which is where
+    /// *why* lives: ``ActiveCommitmentStatus/health`` says only healthy or
+    /// Degraded, and the three Degraded causes read differently enough to a
+    /// person that flattening them here would lose the difference for every
+    /// surface downstream (ADR 0018, ticket 0011).
+    ///
+    /// Optional because a surface may build one of these by hand; the daemon
+    /// path always supplies the verdict, and a missing one produces honest
+    /// general copy rather than an invented cause.
+    let enforcement: EnforcementHealthStatus?
+
+    init(
+        status: ActiveCommitmentStatus,
+        observedAt: Date,
+        enforcement: EnforcementHealthStatus? = nil
+    ) {
         self.status = status
         self.observedAt = observedAt
+        self.enforcement = enforcement
     }
 
     /// The original activation instant. Extensions never move it (ADR 0004).
@@ -33,6 +49,12 @@ struct ObservedCommitment: Hashable, Sendable {
 
     /// Whether Retreat can currently verify that the full Scope is enforced.
     var health: CommitmentHealth { status.health }
+
+    /// Why enforcement is unverified, or `nil` when it is verified.
+    var degradedReason: DegradedReason? {
+        guard health == .degraded else { return nil }
+        return enforcement?.degradedReason
+    }
 
     /// The Scope, as the domain type, so callers can ask hierarchical questions
     /// of it rather than comparing domain names themselves.
