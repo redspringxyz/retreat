@@ -26,9 +26,10 @@ public struct NEFilterManagerConfiguration: FilterConfiguring {
         self.localizedDescription = localizedDescription
     }
 
-    public func setEnabled(_ enabled: Bool) async throws {
+    public func apply(_ state: FilterArmingState) async throws {
         let manager = NEFilterManager.shared()
         try await manager.loadFromPreferences()
+        let enabled = state == .armed
 
         if enabled {
             // Rebuilt from scratch every time rather than trusted from disk:
@@ -49,10 +50,20 @@ public struct NEFilterManagerConfiguration: FilterConfiguring {
             // Firewall grade: Retreat blocks traffic rather than observing it,
             // and firewall-grade filters see flows before inspector-grade ones.
             manager.grade = .firewall
+            manager.isEnabled = true
+            // Saved unconditionally when arming, even if the configuration was
+            // already enabled. Skipping the save when `isEnabled` already
+            // matched would leave whatever was last written on disk in force —
+            // including a configuration naming a different provider bundle —
+            // which is the one thing rebuilding it above was meant to prevent.
+            try await manager.saveToPreferences()
+            return
         }
 
-        guard manager.isEnabled != enabled else { return }
-        manager.isEnabled = enabled
+        // Disarming changes one flag, so there is nothing to write when it is
+        // already off.
+        guard manager.isEnabled else { return }
+        manager.isEnabled = false
         try await manager.saveToPreferences()
     }
 }

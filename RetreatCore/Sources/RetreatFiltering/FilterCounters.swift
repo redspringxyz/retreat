@@ -13,7 +13,9 @@ public struct FilterCounters: Hashable, Sendable {
     /// The Scope generation currently being enforced; 0 when nothing is.
     public var scopeGeneration: Int = 0
 
-    /// Flows classified since the provider started.
+    /// New flows classified since the provider started. Re-judging a flow that
+    /// is still under its peek window does not count again, so every counter
+    /// here is per flow rather than per callback.
     public var flowsClassified: Int = 0
 
     /// Flows dropped because they were positively attributed to the Scope.
@@ -22,8 +24,9 @@ public struct FilterCounters: Hashable, Sendable {
     /// Flows allowed and released from further inspection.
     public var flowsReleased: Int = 0
 
-    /// Flows held under a bounded peek window because they carried no name
-    /// evidence yet.
+    /// Flows **currently** held under a bounded peek window because they
+    /// carried no name evidence yet — a gauge, not a total: it goes down again
+    /// when a held flow is dropped or released.
     public var flowsHeldForInspection: Int = 0
 
     /// Flows allowed because the address served a scoped *and* an unscoped

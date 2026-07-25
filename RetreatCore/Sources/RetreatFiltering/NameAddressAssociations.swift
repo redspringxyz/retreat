@@ -60,8 +60,10 @@ public struct NameAddressAssociations: Sendable {
         self.limits = limits
     }
 
-    /// The number of addresses currently associated. A counter, not a listing:
-    /// nothing on this type hands out the addresses or names it holds.
+    /// How many addresses the table is holding, including any whose lifetime
+    /// has run out but which have not been reclaimed yet. A memory gauge, and
+    /// a count rather than a listing: nothing on this type hands out the
+    /// addresses or names it holds.
     public var addressCount: Int { entries.count }
 
     /// Records that `hostname` was seen on a flow to `address`.
@@ -81,8 +83,18 @@ public struct NameAddressAssociations: Sendable {
         }
 
         entries[address] = entry
-        evictExpired(now: now)
-        evictOverflow()
+
+        // Reclaiming runs only under capacity pressure, not on every flow.
+        // Sweeping the whole table on each record would put an O(entries) scan
+        // inside ``FlowClassifier``'s hot-path lock, against the ≤5% throughput
+        // budget in issue #15 — and it would buy nothing, because an expired
+        // association is already unreachable: ``names(for:now:)`` filters by
+        // lifetime on the way out, so nothing past its lifetime can attribute a
+        // flow whether it has been reclaimed or not.
+        if entries.count > limits.maximumAddresses {
+            evictExpired(now: now)
+            evictOverflow()
+        }
     }
 
     /// The unexpired names observed for `address`, or an empty array when the
@@ -93,9 +105,12 @@ public struct NameAddressAssociations: Sendable {
             .map(\.name)
     }
 
-    /// Drops everything past its lifetime. Called on every record; exposed so a
-    /// caller can also age the table out on an idle timer rather than holding
-    /// associations for as long as nothing happens.
+    /// Drops everything past its lifetime.
+    ///
+    /// Called under capacity pressure, and exposed so a caller can also age the
+    /// table out on an idle sweep rather than holding memory for as long as
+    /// nothing happens. It is a memory concern only: an expired association can
+    /// never attribute a flow, because ``names(for:now:)`` filters by lifetime.
     public mutating func evictExpired(now: Date) {
         for (address, entry) in entries {
             let live = entry.names.filter {

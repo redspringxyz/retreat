@@ -77,9 +77,14 @@ final class FilterDataProvider: NEFilterDataProvider {
         case .allowAndRelease:
             return .allow()
         case .allowUnderInspection(let peekBytes):
+            // Outbound only. The provider never reads flow contents — it
+            // re-derives the same evidence from the flow — so an inbound peek
+            // would buy no new evidence and cost a second per-byte path. The
+            // client's first write is the moment there is still something to
+            // act on.
             return .filterDataVerdict(
-                withFilterInbound: true,
-                peekInboundBytes: peekBytes,
+                withFilterInbound: false,
+                peekInboundBytes: 0,
                 filterOutbound: true,
                 peekOutboundBytes: peekBytes
             )
@@ -102,12 +107,22 @@ final class FilterDataProvider: NEFilterDataProvider {
         verdict(for: flow, bytesInspected: offset + readBytes.count)
     }
 
+    /// The flow's data is finished in one direction. Judged, not waved
+    /// through: a flow that became attributable while the filter was watching
+    /// it must be dropped here too, and returning `.allow()` unconditionally
+    /// would be a fail-open at exactly the last moment the provider can act.
     override func handleOutboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict {
-        .allow()
+        finalVerdict(for: flow)
     }
 
     override func handleInboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict {
-        .allow()
+        finalVerdict(for: flow)
+    }
+
+    private func finalVerdict(for flow: NEFilterFlow) -> NEFilterDataVerdict {
+        // The peek window is over either way, so ask for the classification
+        // that releases anything still unattributed.
+        verdict(for: flow, bytesInspected: EvidenceBoundedPolicy.inspectionPeekBytes)
     }
 
     /// Re-judges a flow that is still under inspection against the Scope in

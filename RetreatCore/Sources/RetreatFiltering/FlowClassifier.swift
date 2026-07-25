@@ -70,18 +70,41 @@ public final class FlowClassifier: @unchecked Sendable {
                 counters.associationsRecorded += 1
                 counters.associatedAddressCount = associations.addressCount
             }
-            return classifyLocked(evidence, now: now)
+            let classification = classifyLocked(evidence, now: now)
+            counters.flowsClassified += 1
+            switch classification.attribution {
+            case .ambiguous: counters.ambiguousFlowsAllowed += 1
+            case .unattributed: counters.unattributedFlowsAllowed += 1
+            case .scoped, .unscoped: break
+            }
+            switch classification.disposition {
+            case .drop: counters.flowsDropped += 1
+            case .allowAndRelease: counters.flowsReleased += 1
+            case .allowUnderInspection: counters.flowsHeldForInspection += 1
+            }
+            return classification
         }
     }
 
-    /// Re-classifies a flow that was allowed under a peek window, now that
-    /// more evidence may exist.
+    /// Re-judges a flow that was allowed under a peek window, now that more
+    /// evidence may exist.
     ///
-    /// This is the mechanism behind story 52's best-effort termination and
-    /// behind a strengthened Scope reaching flows that were already open:
-    /// a flow still under inspection is judged against the *current*
-    /// generation and the associations learned since, and is denied on this
-    /// read or write if it has become attributable.
+    /// A flow still under inspection is judged against the Scope in force
+    /// *now* and the associations learned since it started, so it is denied on
+    /// this read or write if it has become attributable — because the Scope was
+    /// strengthened, or because a later flow named the address this one only
+    /// had a number for.
+    ///
+    /// **What this does not do.** It cannot reach a flow already released from
+    /// inspection, and a flow that started while nothing was in Scope was
+    /// released immediately, so this is *not* a way to catch connections that
+    /// predate a Commitment. That is story 52's residual gap; see
+    /// `docs/enforcement/network-extension.md`.
+    ///
+    /// Counts only *transitions*, so the counters stay per-flow rather than
+    /// per-callback: a flow that is still held is not re-counted as held, and
+    /// `ambiguousFlowsAllowed` — the number issue #15's architecture-rejection
+    /// case is read from — is not inflated by a chatty connection.
     ///
     /// - Parameter bytesInspected: how much of the flow the provider has seen.
     ///   Once that passes the peek budget the flow is released, because a flow
@@ -94,18 +117,27 @@ public final class FlowClassifier: @unchecked Sendable {
     ) -> FlowClassification {
         lock.withLock {
             let classification = classifyLocked(evidence, now: now)
-            guard case .allowUnderInspection = classification.disposition else {
+
+            switch classification.disposition {
+            case .drop:
+                releaseFromInspectionLocked()
+                counters.flowsDropped += 1
                 return classification
-            }
-            guard bytesInspected >= EvidenceBoundedPolicy.inspectionPeekBytes else {
+            case .allowAndRelease:
+                releaseFromInspectionLocked()
+                counters.flowsReleased += 1
                 return classification
+            case .allowUnderInspection:
+                guard bytesInspected >= EvidenceBoundedPolicy.inspectionPeekBytes else {
+                    return classification
+                }
+                releaseFromInspectionLocked()
+                counters.flowsReleased += 1
+                return FlowClassification(
+                    attribution: classification.attribution,
+                    disposition: .allowAndRelease
+                )
             }
-            counters.flowsHeldForInspection -= 1
-            counters.flowsReleased += 1
-            return FlowClassification(
-                attribution: classification.attribution,
-                disposition: .allowAndRelease
-            )
         }
     }
 
@@ -120,24 +152,19 @@ public final class FlowClassifier: @unchecked Sendable {
     // MARK: - Plumbing
 
     private func classifyLocked(_ evidence: FlowEvidence, now: Date) -> FlowClassification {
-        let classification = EvidenceBoundedPolicy.classify(
+        EvidenceBoundedPolicy.classify(
             evidence,
             matcher: matcher,
             associations: associations,
             scopeIsEnforcing: isEnforcing,
             now: now
         )
-        counters.flowsClassified += 1
-        switch classification.attribution {
-        case .ambiguous: counters.ambiguousFlowsAllowed += 1
-        case .unattributed: counters.unattributedFlowsAllowed += 1
-        case .scoped, .unscoped: break
-        }
-        switch classification.disposition {
-        case .drop: counters.flowsDropped += 1
-        case .allowAndRelease: counters.flowsReleased += 1
-        case .allowUnderInspection: counters.flowsHeldForInspection += 1
-        }
-        return classification
+    }
+
+    /// Records that one flow left the peek window, clamped at zero so a
+    /// callback for a flow that was never held cannot drive the gauge
+    /// negative.
+    private func releaseFromInspectionLocked() {
+        counters.flowsHeldForInspection = max(0, counters.flowsHeldForInspection - 1)
     }
 }

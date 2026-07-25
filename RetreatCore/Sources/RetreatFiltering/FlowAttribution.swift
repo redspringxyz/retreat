@@ -37,16 +37,28 @@ public enum FlowDisposition: Hashable, Sendable {
     /// #15: "allowed bulk traffic must leave the per-byte provider path".
     case allowAndRelease
 
-    /// Allow the bytes seen so far but stay attached, asking for a small peek
-    /// window, so a *later* association can still attribute — and drop — this
-    /// flow.
+    /// Allow the bytes seen so far but stay attached, asking for a small
+    /// outbound peek window, so a *later* association can still attribute —
+    /// and drop — this flow.
     ///
-    /// Used only for flows carrying no name evidence at all while a Scope is
-    /// in force. Those are exactly the flows that an address-only classifier
-    /// cannot judge yet and that a DNS answer arriving milliseconds later can
-    /// resolve, so releasing them immediately would convert a timing race into
-    /// a permanent leak. A flow that stays unattributed is released as soon as
-    /// its peek window closes, so this is bounded, not a per-byte tax.
+    /// **A deliberate deviation from ticket 0005's wording**, which says
+    /// allowed flows get `.allow()` verdicts that release them from further
+    /// inspection. That is what happens to every flow that named its own
+    /// destination — nearly all real traffic — and to every flow at all when
+    /// nothing is in Scope, so the performance budget's actual requirement
+    /// ("allowed bulk traffic must not remain on a per-byte provider path") is
+    /// met. The exception is the narrow case the same ticket asks for in its
+    /// story-52 item: a flow carrying no name evidence at all, opened while a
+    /// Scope is in force. A client that resolved a name itself and then
+    /// connected to a bare address gives the filter nothing to judge at
+    /// `handleNewFlow` and everything to judge a moment later, once another
+    /// flow names that address. Releasing it immediately turns that timing
+    /// race into a permanent leak, and the "deny on next read/write" mechanism
+    /// the ticket asks for has nothing left to act on.
+    ///
+    /// Bounded three ways: only nameless flows, only while a Scope is in
+    /// force, and only until the peek window closes. Reverting it is one line
+    /// in ``EvidenceBoundedPolicy/disposition(for:scopeIsEnforcing:)``.
     case allowUnderInspection(peekBytes: Int)
 
     public var isDrop: Bool { self == .drop }

@@ -97,18 +97,45 @@ What is implemented:
 
 - The daemon writes the new Scope **before** `activate` returns, because
   `CommitmentAuthority` announces state changes synchronously inside the call
-  that made them.
-- The provider drops every new flow the Scope covers, and re-judges any flow
-  still under its bounded peek window against the current Scope generation,
-  denying it on the next read or write.
+  that made them. Every flow opened from that instant on is judged against it.
+- A flow still under the provider's bounded peek window is re-judged against
+  the current Scope generation and the associations learned since, and denied
+  on the next read or write.
 
-What is not:
+What is not, stated plainly:
 
-- A flow the provider already released from inspection cannot be reclaimed.
-  macOS gives a socket-flow content filter no API to terminate or re-inspect a
-  released flow, so an established connection to a Website added at activation
-  can survive until it is next re-established.
+- **The re-judge path does not reach connections that predate the Commitment.**
+  While nothing is in Scope every flow is released from inspection
+  immediately — that is the performance budget working as intended — so at the
+  moment a Scope arrives there is nothing still under inspection for it to
+  catch. What the re-judge path actually buys is a flow opened *during* a
+  Commitment that carried no name evidence at first and became attributable a
+  moment later, plus flows caught by a mid-Commitment strengthening.
+- **A released flow cannot be reclaimed.** macOS gives a socket-flow content
+  filter no API to terminate or re-inspect one, so an established connection to
+  a Website in Scope at activation survives until it is next re-established.
 
 This is a real gap against story 52 and the testing decision that "a Commitment
 is not considered active until existing positively attributed scoped flows are
-terminated". It is flagged for issues #10–#13 rather than narrowed away.
+terminated". It is flagged for issues #10–#13 rather than narrowed away. If the
+proofs reject it, the fallback worth investigating is whether the daemon —
+which is root — can close the offending sockets directly, rather than trying to
+make the provider do something it has no API for.
+
+## Deliberate deviations from ticket 0005's wording
+
+Two, both argued at the point in the code where they take effect:
+
+1. **Nameless flows are held for a bounded outbound peek** rather than released
+   at once (`FlowDisposition.allowUnderInspection`). The ticket says allowed
+   flows get `.allow()` verdicts that release them. Named flows — nearly all
+   real traffic — and every flow when nothing is in Scope do exactly that, so
+   the budget's actual requirement is met. The exception exists because a client
+   that resolved a name itself and connected to a bare address is precisely the
+   case the ticket's own "deny on next read/write" item needs something to act
+   on. Reverting is one line in `EvidenceBoundedPolicy.disposition`.
+2. **Associations come only from `NEFilterFlow` metadata, not DNS answers.** A
+   `NEFilterDataProvider` is not on the resolver path. Seeing answers would need
+   a second `NEDNSProxyProvider` — another human approval, and a component that
+   would observe every name this Mac looks up whether or not it is in Scope,
+   which is a poor trade against ADR 0011.
