@@ -233,7 +233,7 @@ struct CommitmentAuthorityMachineTests {
     @Test("Strengthening works while Degraded — Degraded is never a lever")
     func degradedCommitmentsCanStillBeStrengthened() throws {
         var machine = try activeMachine()
-        try machine.recordHealth(.degraded, now: activation)
+        machine.recordEnforcementHealth(.degraded(.recoveringFromCorruption), now: activation)
 
         try machine.strengthen(.websites([try domain("youtube.com")]), now: activation)
 
@@ -347,10 +347,10 @@ struct CommitmentAuthorityMachineTests {
         var machine = try activeMachine()
         #expect(try active(machine, at: activation).health == .healthy)
 
-        try machine.recordHealth(.degraded, now: activation)
+        machine.recordEnforcementHealth(.degraded(.recoveringFromCorruption), now: activation)
         #expect(try active(machine, at: activation).health == .degraded)
 
-        try machine.recordHealth(.healthy, now: activation)
+        machine.recordEnforcementHealth(.healthy, now: activation)
         #expect(try active(machine, at: activation).health == .healthy)
     }
 
@@ -358,7 +358,7 @@ struct CommitmentAuthorityMachineTests {
     func degradedChangesNothingButTruthfulness() throws {
         var machine = try activeMachine()
         let before = try active(machine, at: activation)
-        try machine.recordHealth(.degraded, now: activation)
+        machine.recordEnforcementHealth(.degraded(.recoveringFromCorruption), now: activation)
         let after = try active(machine, at: activation)
 
         #expect(after.scope == before.scope)

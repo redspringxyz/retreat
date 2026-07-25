@@ -5,7 +5,7 @@ import Testing
 
 @testable import RetreatAuthority
 
-@Suite("The authority actor: serialization, observers, and the checkpoint stub")
+@Suite("The authority actor: serialization, observers, and durable state")
 struct CommitmentAuthorityTests {
     let activation = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
@@ -60,7 +60,7 @@ struct CommitmentAuthorityTests {
 
         _ = try await authority.activate(try request(duration: 1))
         _ = try await authority.strengthen(.websites([try domain("x.com")]))
-        _ = try await authority.recordHealth(.degraded)
+        _ = await authority.recordEnforcementHealth(.degraded(.recoveringFromCorruption))
         _ = await authority.consumeRunningTime(3600)
 
         let seen = recorder.statuses
@@ -85,22 +85,22 @@ struct CommitmentAuthorityTests {
         // Re-recording the health a Commitment already has is not a transition
         // either — surfaces must not be told anything changed.
         _ = try await authority.activate(try request())
-        _ = try await authority.recordHealth(.healthy)
+        _ = await authority.recordEnforcementHealth(.healthy)
         #expect(recorder.statuses.count == 1)
     }
 
     @Test("A restarted daemon comes back to the same Commitment")
     func stateSurvivesADaemonRestart() async throws {
-        let store = InMemoryCommitmentCheckpointStore()
+        let store = DurableCommitmentStore.inMemory()
         let clock = TestWallClock(activation)
 
-        let first = CommitmentAuthority(checkpointStore: store, clock: clock.reader)
+        let first = CommitmentAuthority(durableState: store, clock: clock.reader)
         _ = try await first.activate(try request(duration: 4))
         _ = try await first.strengthen(.websites([try domain("x.com")]))
 
         // The daemon process goes away; the Commitment does not (ADR 0013).
         clock.advance(by: 600)
-        let restarted = CommitmentAuthority(checkpointStore: store, clock: clock.reader)
+        let restarted = CommitmentAuthority(durableState: store, clock: clock.reader)
         let status = await restarted.status()
 
         guard case .active(let commitment) = status.commitment else {
@@ -117,64 +117,47 @@ struct CommitmentAuthorityTests {
         #expect(commitment.projectedEndTime.date == activation.addingTimeInterval(600 + 4 * 3600))
     }
 
-    @Test("An unreadable checkpoint is reported, not silently treated as idle")
-    func unreadableCheckpointIsSurfacedForRecovery() async {
-        let authority = CommitmentAuthority(checkpointStore: FailingCheckpointStore())
+    @Test("Unreadable state is reported, not silently treated as idle")
+    func unreadableStateIsSurfacedForRecovery() async {
+        let authority = CommitmentAuthority(
+            durableState: DurableCommitmentStore(
+                current: FailingCheckpointStore(), lastKnownGood: FailingCheckpointStore()))
 
         // The daemon still comes up — refusing to start would be worse than
         // starting uncertain — but it says the state it is reporting is not
-        // known to be true, so ticket 0006 can recover last-known-good and mark
-        // the Commitment Degraded (ADR 0018) instead of this ticket quietly
-        // encoding fail-open as correct.
+        // known to be true, and it does not claim protection while saying so
+        // (ADR 0018, stories 69–70).
         #expect(await authority.hasUnrecoveredCheckpoint)
+        #expect(await authority.recovery.source == .failedOpen)
         #expect(await authority.status().commitment == .idle)
+        #expect(await authority.status().enforcement == .degraded(.failedOpen))
     }
 
-    @Test("A readable checkpoint reports nothing to recover")
-    func readableCheckpointNeedsNoRecovery() async throws {
-        let store = InMemoryCommitmentCheckpointStore()
-        let authority = CommitmentAuthority(checkpointStore: store, clock: { self.activation })
+    @Test("Readable state reports nothing to recover")
+    func readableStateNeedsNoRecovery() async throws {
+        let store = DurableCommitmentStore.inMemory()
+        let authority = CommitmentAuthority(durableState: store, clock: { self.activation })
         _ = try await authority.activate(try request())
 
-        let restarted = CommitmentAuthority(checkpointStore: store, clock: { self.activation })
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
         #expect(await restarted.hasUnrecoveredCheckpoint == false)
         #expect(await restarted.status().isActive)
     }
 
-    @Test("A failed checkpoint write never fails the request")
+    @Test("A failed durable write never fails the request")
     func failedPersistenceDoesNotRefuseTheCommitment() async throws {
         let authority = CommitmentAuthority(
-            checkpointStore: FailingCheckpointStore(),
+            durableState: DurableCommitmentStore(
+                current: FailingCheckpointStore(), lastKnownGood: FailingCheckpointStore()),
             clock: { self.activation }
         )
         _ = try await authority.activate(try request())
         #expect(await authority.status().isActive)
     }
-
-    @Test("The file checkpoint stub round-trips through disk")
-    func fileCheckpointRoundTrips() throws {
-        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("retreat-checkpoint-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let store = FileCommitmentCheckpointStore(directory: directory)
-        #expect(try store.load() == nil)
-
-        let commitment = Commitment(
-            activatedAt: activation,
-            duration: try #require(CommitmentDuration.hours(2)),
-            scope: Scope(domains: [try domain("reddit.com")]),
-            health: .degraded
-        )
-        let checkpoint = CommitmentCheckpoint(state: .active(commitment), writtenAt: activation)
-        try store.save(checkpoint)
-
-        #expect(try store.load() == checkpoint)
-    }
 }
 
-/// A checkpoint store where both durability operations fail — the daemon must
-/// still hold the Commitment in memory (recovery behaviour is ticket 0006's).
+/// A store where both durability operations fail — the daemon must still hold
+/// the Commitment in memory.
 private struct FailingCheckpointStore: CommitmentCheckpointStore {
     struct Failure: Error {}
 

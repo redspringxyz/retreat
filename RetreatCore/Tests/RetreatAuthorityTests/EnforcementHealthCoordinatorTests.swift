@@ -1,0 +1,553 @@
+import Foundation
+import RetreatCore
+import RetreatFiltering
+import RetreatIPC
+import Testing
+
+@testable import RetreatAuthority
+
+/// A stand-in for ticket 0007's probe: it answers from a script and records
+/// what it was asked about, so a test can prove that the status only moved
+/// *after* a verification actually ran.
+final class ScriptedEnforcementVerifier: EnforcementVerifying, @unchecked Sendable {
+    private let lock = NSLock()
+    private var answers: [EnforcementVerification]
+    private var fallback: EnforcementVerification
+    private var asked: [Scope?] = []
+
+    init(
+        answers: [EnforcementVerification] = [],
+        thereafter fallback: EnforcementVerification = .unverified(.pathUnverified)
+    ) {
+        self.answers = answers
+        self.fallback = fallback
+    }
+
+    var verificationCount: Int { lock.withLock { asked.count } }
+    var scopesVerified: [Scope?] { lock.withLock { asked } }
+
+    func verifyEnforcement(of scope: Scope?) async -> EnforcementVerification {
+        lock.withLock {
+            asked.append(scope)
+            return answers.isEmpty ? fallback : answers.removeFirst()
+        }
+    }
+}
+
+/// Every health-boundary crossing the coordinator announced — the exact input
+/// ticket 0011 turns into notifications.
+final class HealthEventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [EnforcementHealthEvent] = []
+
+    var events: [EnforcementHealthEvent] { lock.withLock { recorded } }
+
+    var degradedTransitions: Int {
+        events.filter { if case .enteredDegraded = $0 { return true } else { return false } }.count
+    }
+
+    func append(_ event: EnforcementHealthEvent) {
+        lock.withLock { recorded.append(event) }
+    }
+}
+
+/// A path source the test drives by hand.
+final class ManualNetworkPathObserver: NetworkPathObserving, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: AsyncStream<NetworkPathSnapshot>.Continuation?
+
+    func pathUpdates() -> AsyncStream<NetworkPathSnapshot> {
+        AsyncStream { continuation in
+            lock.withLock { self.continuation = continuation }
+        }
+    }
+
+    func send(_ path: NetworkPathSnapshot) {
+        lock.withLock { continuation }?.yield(path)
+    }
+}
+
+/// Counts how many times the retry loop waited, and never actually waits.
+final class NapLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [TimeInterval] = []
+
+    var delays: [TimeInterval] { lock.withLock { recorded } }
+
+    func nap(_ seconds: TimeInterval) async throws {
+        lock.withLock { recorded.append(seconds) }
+        await Task.yield()
+    }
+}
+
+@Suite("Recovery, Degraded, and fail-open (ADR 0018, stories 67–73)")
+struct EnforcementHealthCoordinatorTests {
+    let activation = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    func domain(_ name: String) throws -> Domain {
+        try #require(Domain(name))
+    }
+
+    func request(_ names: String..., duration: Double = 4) throws -> ActivationRequest {
+        ActivationRequest(
+            selection: .allWebsites,
+            collectionSnapshot: try names.map { Website(domain: try domain($0)) },
+            duration: try #require(CommitmentDuration.hours(duration))
+        )
+    }
+
+    /// A daemon that ran a Commitment, was strengthened, and then went away —
+    /// with the current record and the last-known-good copy holding different
+    /// Scope generations, so a test can tell which one came back.
+    func daemonWithHistory() async throws -> (
+        DurableCommitmentStore, FaultInjectingCheckpointStore, FaultInjectingCheckpointStore
+    ) {
+        let current = FaultInjectingCheckpointStore()
+        let lastKnownGood = FaultInjectingCheckpointStore()
+        let store = DurableCommitmentStore(current: current, lastKnownGood: lastKnownGood)
+
+        let first = CommitmentAuthority(durableState: store, clock: { self.activation })
+        _ = try await first.activate(try request("reddit.com"))
+        _ = try await first.strengthen(.websites([try domain("youtube.com")]))
+        return (store, current, lastKnownGood)
+    }
+
+    func coordinator(
+        authority: CommitmentAuthority,
+        verifier: ScriptedEnforcementVerifier = ScriptedEnforcementVerifier(),
+        paths: ManualNetworkPathObserver = ManualNetworkPathObserver(),
+        nap: NapLog = NapLog(),
+        events: HealthEventLog
+    ) -> EnforcementHealthCoordinator {
+        EnforcementHealthCoordinator(
+            authority: authority,
+            verifier: verifier,
+            paths: paths,
+            nap: { try await nap.nap($0) },
+            onHealthEvent: { events.append($0) }
+        )
+    }
+
+    // MARK: - Corrupt current
+
+    @Test("A corrupt current record enforces last-known-good, marks Degraded, and repairs")
+    func corruptCurrentEnforcesLastKnownGood() async throws {
+        let (store, current, _) = try await daemonWithHistory()
+        current.inject(.unreadable)
+
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+        let events = HealthEventLog()
+        let verifier = ScriptedEnforcementVerifier()
+        let health = coordinator(authority: restarted, verifier: verifier, events: events)
+        await health.restoreEnforcement()
+
+        // Enforcement continued: the Commitment is live, on the last-known-good
+        // Scope rather than on nothing (story 67).
+        let status = await restarted.status()
+        guard case .active(let commitment) = status.commitment else {
+            Issue.record("Expected the Commitment to survive on the last-known-good copy")
+            return
+        }
+        #expect(commitment.scope == [try domain("reddit.com")])
+        #expect(commitment.scopeGeneration == 1)
+
+        // And it says so: Degraded, with the reason, and exactly one transition.
+        #expect(status.enforcement == .degraded(.recoveringFromCorruption))
+        #expect(commitment.health == .degraded)
+        #expect(events.events == [.enteredDegraded(.recoveringFromCorruption)])
+
+        // Repair rewrites the current record from what is in force.
+        current.heal()
+        #expect(await health.attemptRecovery() == false)  // repaired, not yet verified
+        #expect(current.storedCheckpoint?.state.activeCommitment?.scope.domains
+            == [try domain("reddit.com")])
+    }
+
+    // MARK: - Corrupt both
+
+    @Test("Corrupting both records fails open, Degraded, without claiming protection")
+    func corruptingBothRecordsFailsOpen() async throws {
+        let (store, current, lastKnownGood) = try await daemonWithHistory()
+        current.inject(.unreadable)
+        lastKnownGood.inject(.unreadable)
+
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+        let events = HealthEventLog()
+        let health = coordinator(authority: restarted, events: events)
+        await health.restoreEnforcement()
+
+        let status = await restarted.status()
+        // Nothing is enforced — Retreat would rather stop blocking than guess a
+        // Scope and risk blocking everything (story 69).
+        #expect(status.commitment == .idle)
+        // And it does not report that as a healthy idle daemon (story 70).
+        #expect(status.enforcement == .degraded(.failedOpen))
+        #expect(events.events == [.enteredDegraded(.failedOpen)])
+    }
+
+    // MARK: - Returning to healthy
+
+    @Test("A repaired record returns to healthy only when verification succeeds")
+    func repairedStateWaitsForVerification() async throws {
+        let (store, current, _) = try await daemonWithHistory()
+        current.inject(.unreadable)
+
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+        let events = HealthEventLog()
+        let verifier = ScriptedEnforcementVerifier(answers: [
+            .unverified(.pathUnverified), .verified,
+        ])
+        let health = coordinator(authority: restarted, verifier: verifier, events: events)
+        await health.restoreEnforcement()
+        current.heal()
+
+        // The record is repairable from the first attempt on, but the status
+        // does not move: a readable file is not evidence that the Scope is
+        // enforced (story 73).
+        #expect(await health.attemptRecovery() == false)
+        #expect(await restarted.status().enforcement.isHealthy == false)
+        #expect(verifier.verificationCount == 1)
+
+        #expect(await health.attemptRecovery() == true)
+        #expect(await restarted.status().enforcement == .healthy)
+        #expect(await restarted.status().commitment.activeHealth == .healthy)
+        #expect(events.events == [
+            .enteredDegraded(.recoveringFromCorruption), .returnedToHealthy,
+        ])
+    }
+
+    @Test("Verification is asked about the Scope actually in force")
+    func verificationIsAskedAboutTheLiveScope() async throws {
+        let (store, current, _) = try await daemonWithHistory()
+        current.inject(.unreadable)
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+        let verifier = ScriptedEnforcementVerifier()
+        let health = coordinator(
+            authority: restarted, verifier: verifier, events: HealthEventLog())
+        await health.restoreEnforcement()
+        current.heal()
+
+        _ = await health.attemptRecovery()
+
+        #expect(verifier.scopesVerified.first??.domains == [try domain("reddit.com")])
+    }
+
+    // MARK: - Exactly one transition
+
+    @Test("Retry failures never produce a second Degraded transition (story 71)")
+    func retriesDoNotRepeatTheTransition() async throws {
+        let (store, current, _) = try await daemonWithHistory()
+        current.inject(.unreadable)
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+        let events = HealthEventLog()
+        let health = coordinator(
+            authority: restarted,
+            verifier: ScriptedEnforcementVerifier(thereafter: .unverified(.pathUnverified)),
+            events: events
+        )
+        await health.restoreEnforcement()
+        current.heal()
+
+        for _ in 0..<20 {
+            #expect(await health.attemptRecovery() == false)
+        }
+
+        #expect(events.degradedTransitions == 1)
+    }
+
+    @Test("A fault reported while already Degraded announces nothing")
+    func faultsWhileDegradedAreSilent() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let events = HealthEventLog()
+        let health = coordinator(authority: authority, events: events)
+        await health.restoreEnforcement()
+
+        await health.reportEnforcementFault(.failedOpen)
+        await health.reportEnforcementFault(.recoveringFromCorruption)
+        await health.reportEnforcementFault(.failedOpen)
+
+        #expect(events.degradedTransitions == 1)
+        // The stated reason still follows the latest cause, so the status stays
+        // true even though the notification is not repeated.
+        #expect(await health.health == .degraded(.failedOpen))
+    }
+
+    @Test("A second crossing, after a genuine recovery, announces again")
+    func aSecondCrossingAnnouncesAgain() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let events = HealthEventLog()
+        let health = coordinator(
+            authority: authority,
+            verifier: ScriptedEnforcementVerifier(answers: [.verified]),
+            events: events
+        )
+        await health.restoreEnforcement()
+
+        await health.reportEnforcementFault(.failedOpen)
+        #expect(await health.attemptRecovery() == true)
+        await health.reportEnforcementFault(.pathUnverified)
+
+        #expect(events.events == [
+            .enteredDegraded(.failedOpen), .returnedToHealthy,
+            .enteredDegraded(.pathUnverified),
+        ])
+    }
+
+    // MARK: - Retrying to the End Time
+
+    @Test("Recovery keeps retrying on the backoff schedule until it succeeds (story 72)")
+    func recoveryRetriesWithBackoff() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        _ = try await authority.activate(try request("reddit.com"))
+        let naps = NapLog()
+        let events = HealthEventLog()
+        let health = EnforcementHealthCoordinator(
+            authority: authority,
+            verifier: ScriptedEnforcementVerifier(
+                answers: [.unverified(.pathUnverified), .unverified(.pathUnverified), .verified]),
+            paths: ManualNetworkPathObserver(),
+            nap: { try await naps.nap($0) },
+            onHealthEvent: { events.append($0) }
+        )
+        await health.restoreEnforcement()
+
+        await health.reportEnforcementFault(.pathUnverified)
+
+        try await waitUntil { await health.health.isHealthy }
+        #expect(naps.delays == [5, 10, 20])
+        #expect(events.degradedTransitions == 1)
+    }
+
+    // MARK: - Path revalidation
+
+    @Test("A material path change revalidates and enters Degraded when it fails (story 76)")
+    func failedRevalidationDegrades() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        _ = try await authority.activate(try request("reddit.com"))
+        let events = HealthEventLog()
+        let verifier = ScriptedEnforcementVerifier(answers: [.unverified(.pathUnverified)])
+        let health = coordinator(authority: authority, verifier: verifier, events: events)
+        await health.restoreEnforcement()
+
+        await health.observe(
+            NetworkPathSnapshot(isSatisfied: true, usesVPN: false, interfaces: ["en0"]))
+        await health.observe(
+            NetworkPathSnapshot(isSatisfied: true, usesVPN: true, interfaces: ["en0", "utun4"]))
+
+        #expect(verifier.verificationCount == 1)
+        #expect(await authority.status().enforcement == .degraded(.pathUnverified))
+        #expect(events.events == [.enteredDegraded(.pathUnverified)])
+    }
+
+    /// "No proactive VPN warnings while verification passes" (ui-spec §11): a
+    /// VPN that Retreat can still enforce through is a non-event.
+    @Test("A path change that revalidates cleanly tells nobody anything (story 77)")
+    func successfulRevalidationIsSilent() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        _ = try await authority.activate(try request("reddit.com"))
+        let events = HealthEventLog()
+        let verifier = ScriptedEnforcementVerifier(answers: [.verified])
+        let health = coordinator(authority: authority, verifier: verifier, events: events)
+        await health.restoreEnforcement()
+
+        await health.observe(
+            NetworkPathSnapshot(isSatisfied: true, usesVPN: false, interfaces: ["en0"]))
+        await health.observe(
+            NetworkPathSnapshot(isSatisfied: true, usesVPN: true, interfaces: ["en0", "utun4"]))
+
+        #expect(verifier.verificationCount == 1)
+        #expect(await authority.status().enforcement == .healthy)
+        #expect(events.events.isEmpty)
+    }
+
+    @Test("An immaterial path repeat does not probe the network")
+    func immaterialPathChangeDoesNotProbe() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        _ = try await authority.activate(try request("reddit.com"))
+        let verifier = ScriptedEnforcementVerifier(answers: [.verified])
+        let health = coordinator(
+            authority: authority, verifier: verifier, events: HealthEventLog())
+        await health.restoreEnforcement()
+
+        let path = NetworkPathSnapshot(isSatisfied: true, usesVPN: false, interfaces: ["en0"])
+        for _ in 0..<5 { await health.observe(path) }
+
+        #expect(verifier.verificationCount == 0)
+    }
+
+    @Test("Path changes with no Commitment running are not probed")
+    func idlePathChangesAreNotProbed() async {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let verifier = ScriptedEnforcementVerifier(answers: [.verified])
+        let health = coordinator(
+            authority: authority, verifier: verifier, events: HealthEventLog())
+        await health.restoreEnforcement()
+
+        await health.observe(
+            NetworkPathSnapshot(isSatisfied: true, usesVPN: false, interfaces: ["en0"]))
+        await health.observe(
+            NetworkPathSnapshot(isSatisfied: false, usesVPN: false, interfaces: []))
+
+        #expect(verifier.verificationCount == 0)
+    }
+
+    @Test("Path updates from the observer reach revalidation")
+    func observedPathsAreDelivered() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        _ = try await authority.activate(try request("reddit.com"))
+        let paths = ManualNetworkPathObserver()
+        let health = EnforcementHealthCoordinator(
+            authority: authority,
+            verifier: ScriptedEnforcementVerifier(answers: [.unverified(.pathUnverified)]),
+            paths: paths,
+            nap: { _ in try await Task.sleep(for: .seconds(60)) },
+            onHealthEvent: { _ in }
+        )
+        await health.restoreEnforcement()
+        await health.start()
+
+        paths.send(NetworkPathSnapshot(isSatisfied: true, usesVPN: false, interfaces: ["en0"]))
+        paths.send(NetworkPathSnapshot(isSatisfied: true, usesVPN: true, interfaces: ["utun4"]))
+
+        try await waitUntil { await health.health == .degraded(.pathUnverified) }
+        await health.stop()
+    }
+
+    // MARK: - Restart ordering
+
+    /// The acceptance criterion, as an ordering property: at every instant
+    /// between the daemon opening its record and putting the Scope back in
+    /// force, the status it would answer with is not healthy.
+    @Test("A restart never reports healthy before enforcement is restored")
+    func restartRestoresEnforcementBeforeClaimingHealth() async throws {
+        let store = DurableCommitmentStore.inMemory()
+        let first = CommitmentAuthority(durableState: store, clock: { self.activation })
+        _ = try await first.activate(try request("reddit.com"))
+
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+
+        // The Commitment is back, and the daemon is *not* claiming to enforce
+        // it yet: nothing has been handed to the provider.
+        #expect(await restarted.status().isActive)
+        #expect(await restarted.status().enforcement.isHealthy == false)
+
+        let directives = InMemoryEnforcementDirectiveStore()
+        let filter = FilterArmingCoordinator(
+            authority: restarted,
+            configuration: RecordingFilterConfiguration(),
+            directives: directives,
+            clock: { self.activation }
+        )
+        await filter.publishCurrentScope()
+
+        // Only now, with the Scope in front of the provider, may it say healthy.
+        let health = coordinator(authority: restarted, events: HealthEventLog())
+        await health.restoreEnforcement()
+
+        #expect(try directives.load()?.isEnforcing == true)
+        #expect(await restarted.status().enforcement == .healthy)
+    }
+
+    @Test("A clean restart notifies nobody — a restart is not a failure")
+    func cleanRestartIsSilent() async throws {
+        let store = DurableCommitmentStore.inMemory()
+        let first = CommitmentAuthority(durableState: store, clock: { self.activation })
+        _ = try await first.activate(try request("reddit.com"))
+
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+        let events = HealthEventLog()
+        let health = coordinator(authority: restarted, events: events)
+        await health.restoreEnforcement()
+
+        #expect(events.events.isEmpty)
+        #expect(await health.health == .healthy)
+    }
+
+    // MARK: - Faults from the enforcement path
+
+    @Test("A Scope that could not be delivered degrades rather than looking delivered")
+    func undeliverableScopeDegrades() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let events = HealthEventLog()
+        let health = coordinator(authority: authority, events: events)
+        await health.restoreEnforcement()
+
+        let filter = FilterArmingCoordinator(
+            authority: authority,
+            configuration: RecordingFilterConfiguration(),
+            directives: UnwritableEnforcementDirectiveStore(),
+            clock: { self.activation },
+            faults: health
+        )
+        await filter.publishCurrentScope()
+
+        #expect(await filter.hasUnpublishedDirective)
+        #expect(await authority.status().enforcement == .degraded(.recoveringFromCorruption))
+        #expect(events.degradedTransitions == 1)
+    }
+
+    @Test("A filter that will not arm is reported as failing open")
+    func unarmableFilterFailsOpen() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let events = HealthEventLog()
+        let health = coordinator(authority: authority, events: events)
+        await health.restoreEnforcement()
+
+        let filter = FilterArmingCoordinator(
+            authority: authority,
+            configuration: RecordingFilterConfiguration(failingFirst: 1),
+            directives: InMemoryEnforcementDirectiveStore(),
+            clock: { self.activation },
+            faults: health
+        )
+        await filter.publishCurrentScope()
+        await filter.setUserInterfaceIsRunning(true)
+
+        #expect(await authority.status().enforcement == .degraded(.failedOpen))
+        #expect(events.degradedTransitions == 1)
+    }
+
+    // MARK: - Degraded is never a lever
+
+    @Test("Degraded changes nothing about the Commitment itself")
+    func degradedIsNotALever() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        _ = try await authority.activate(try request("reddit.com", duration: 4))
+        let before = await authority.status()
+
+        let health = coordinator(authority: authority, events: HealthEventLog())
+        await health.restoreEnforcement()
+        await health.reportEnforcementFault(.failedOpen)
+
+        let after = await authority.status()
+        guard case .active(let was) = before.commitment, case .active(let now) = after.commitment
+        else {
+            Issue.record("Expected the Commitment to still be running")
+            return
+        }
+        #expect(now.remainingDuration == was.remainingDuration)
+        #expect(now.scope == was.scope)
+        #expect(now.projectedEndTime == was.projectedEndTime)
+        #expect(now.latestPermittedEndTime == was.latestPermittedEndTime)
+    }
+
+    func waitUntil(
+        timeout: Duration = .seconds(5),
+        _ condition: @Sendable () async -> Bool
+    ) async throws {
+        let giveUpAt = ContinuousClock.now.advanced(by: timeout)
+        while ContinuousClock.now < giveUpAt {
+            if await condition() { return }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        Issue.record("Timed out")
+    }
+}
+
+extension CommitmentStatus {
+    /// The active Commitment's health, or `nil` when none is running.
+    var activeHealth: CommitmentHealth? {
+        guard case .active(let commitment) = self else { return nil }
+        return commitment.health
+    }
+}

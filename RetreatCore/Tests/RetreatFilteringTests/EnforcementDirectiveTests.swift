@@ -136,6 +136,154 @@ struct EnforcementDirectiveTests {
         #expect(received.values.last?.scope?.domains.count == 2)
     }
 
+    // MARK: - The provider's half of ADR 0018's ladder
+
+    @Test("An unreadable directive keeps the last one in force rather than failing open")
+    func unreadableDirectiveKeepsTheAdoptedScope() async throws {
+        let reader = FaultInjectingDirectiveReader(
+            directive: try directive(generation: 3, "reddit.com"))
+        let received = Received()
+        let health = ReceivedHealth()
+        let watcher = EnforcementDirectiveWatcher(
+            reader: reader,
+            directory: URL(fileURLWithPath: NSTemporaryDirectory()),
+            onHealth: { health.append($0) },
+            onChange: { received.append($0) }
+        )
+
+        watcher.deliverCurrent()
+        #expect(health.values == [.healthy])
+
+        reader.fail = true
+        watcher.deliverCurrent()
+
+        // Nothing new was handed to the classifier, so generation 3 stays in
+        // force — the provider does not stop blocking because a file went bad.
+        #expect(received.values.map(\.generation) == [3])
+        #expect(watcher.adoptedDirective?.generation == 3)
+        #expect(health.values == [.healthy, .degraded(.recoveringFromCorruption)])
+    }
+
+    @Test("A removed directive is treated as lost state, not as an instruction to stop")
+    func removedDirectiveKeepsTheAdoptedScope() async throws {
+        let reader = FaultInjectingDirectiveReader(
+            directive: try directive(generation: 3, "reddit.com"))
+        let health = ReceivedHealth()
+        let received = Received()
+        let watcher = EnforcementDirectiveWatcher(
+            reader: reader,
+            directory: URL(fileURLWithPath: NSTemporaryDirectory()),
+            onHealth: { health.append($0) },
+            onChange: { received.append($0) }
+        )
+        watcher.deliverCurrent()
+
+        reader.directive = nil
+        watcher.deliverCurrent()
+
+        #expect(received.values.map(\.generation) == [3])
+        #expect(health.values.last == .degraded(.recoveringFromCorruption))
+    }
+
+    @Test("A provider that never adopted a directive reports the fail-open last resort")
+    func unreadableDirectiveWithNothingAdoptedFailsOpen() {
+        let reader = FaultInjectingDirectiveReader(directive: nil)
+        reader.fail = true
+        let health = ReceivedHealth()
+        let watcher = EnforcementDirectiveWatcher(
+            reader: reader,
+            directory: URL(fileURLWithPath: NSTemporaryDirectory()),
+            onHealth: { health.append($0) },
+            onChange: { _ in }
+        )
+
+        watcher.deliverCurrent()
+
+        #expect(watcher.adoptedDirective == nil)
+        #expect(health.values == [.degraded(.failedOpen)])
+    }
+
+    @Test("A provider waiting for its first directive is not Degraded")
+    func absentFirstDirectiveIsNotAFailure() {
+        let health = ReceivedHealth()
+        let watcher = EnforcementDirectiveWatcher(
+            reader: FaultInjectingDirectiveReader(directive: nil),
+            directory: URL(fileURLWithPath: NSTemporaryDirectory()),
+            onHealth: { health.append($0) },
+            onChange: { _ in }
+        )
+
+        watcher.deliverCurrent()
+
+        #expect(health.values.isEmpty)
+    }
+
+    @Test("A directive that becomes readable again is adopted and reported healthy")
+    func recoveredDirectiveIsAdopted() async throws {
+        let reader = FaultInjectingDirectiveReader(
+            directive: try directive(generation: 1, "reddit.com"))
+        let health = ReceivedHealth()
+        let received = Received()
+        let watcher = EnforcementDirectiveWatcher(
+            reader: reader,
+            directory: URL(fileURLWithPath: NSTemporaryDirectory()),
+            onHealth: { health.append($0) },
+            onChange: { received.append($0) }
+        )
+        watcher.deliverCurrent()
+        reader.fail = true
+        watcher.deliverCurrent()
+
+        reader.fail = false
+        reader.directive = try directive(generation: 2, "reddit.com", "youtube.com")
+        watcher.deliverCurrent()
+
+        #expect(received.values.map(\.generation) == [1, 2])
+        #expect(health.values.last == .healthy)
+    }
+
+    /// A directive source that can be told to fail or to lose what it holds.
+    final class FaultInjectingDirectiveReader: EnforcementDirectiveReading, @unchecked Sendable {
+        struct Failure: Error {}
+
+        private let lock = NSLock()
+        private var storage: EnforcementDirective?
+        private var shouldFail = false
+
+        init(directive: EnforcementDirective?) {
+            self.storage = directive
+        }
+
+        var directive: EnforcementDirective? {
+            get { lock.withLock { storage } }
+            set { lock.withLock { storage = newValue } }
+        }
+
+        var fail: Bool {
+            get { lock.withLock { shouldFail } }
+            set { lock.withLock { shouldFail = newValue } }
+        }
+
+        func load() throws -> EnforcementDirective? {
+            try lock.withLock {
+                if shouldFail { throw Failure() }
+                return storage
+            }
+        }
+    }
+
+    /// Collects the provider's health verdicts.
+    final class ReceivedHealth: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [EnforcementHealthStatus] = []
+
+        func append(_ status: EnforcementHealthStatus) {
+            lock.withLock { storage.append(status) }
+        }
+
+        var values: [EnforcementHealthStatus] { lock.withLock { storage } }
+    }
+
     /// Collects directives from the watcher's queue.
     final class Received: @unchecked Sendable {
         private let lock = NSLock()

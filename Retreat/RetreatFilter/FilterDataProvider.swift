@@ -1,5 +1,6 @@
 import Foundation
 import NetworkExtension
+import RetreatCore
 import RetreatFiltering
 import os
 
@@ -38,7 +39,13 @@ final class FilterDataProvider: NEFilterDataProvider {
 
             let classifier = self.classifier
             let log = self.log
-            let watcher = EnforcementDirectiveWatcher { directive in
+            let watcher = EnforcementDirectiveWatcher { health in
+                // A directive that could not be read leaves the last adopted
+                // one in force (ADR 0018). Recorded as a reason code and
+                // nothing else — never a domain, an address, or a flow.
+                guard let reason = health.degradedReason else { return }
+                log.error("enforcement degraded: \(reason.rawValue, privacy: .public)")
+            } onChange: { directive in
                 classifier.adopt(directive)
                 // Counters and a generation number. Never a domain, an
                 // address, or a flow (ADR 0011, stories 81 and 85).

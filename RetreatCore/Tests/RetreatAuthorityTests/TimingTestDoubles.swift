@@ -194,7 +194,11 @@ struct TimingHarness {
             TestProjectionInvalidationSource()
     ) async {
         let wall = TestWallClock(activation)
-        let authority = CommitmentAuthority(checkpointStore: store, clock: wall.reader)
+        let authority = CommitmentAuthority(
+            durableState: DurableCommitmentStore(
+                current: store, lastKnownGood: InMemoryCommitmentCheckpointStore()),
+            clock: wall.reader
+        )
         self.monotonic = monotonic
         self.wall = wall
         self.store = store

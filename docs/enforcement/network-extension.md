@@ -102,8 +102,17 @@ human. Record transcripts on issue #21.
    `log stream --predicate 'subsystem == "com.redspring.Retreat.filter"'`
    reports nothing while browsing.
 10. **No history.** Confirm `/Library/Application Support/Retreat/` contains
-    only `commitment-checkpoint.json` and `enforcement-directive.json`, and that
-    the directive holds only the Scope's domains (ADR 0011, stories 81 and 84).
+    only `commitment-checkpoint.json`,
+    `commitment-checkpoint.last-known-good.json` and
+    `enforcement-directive.json`, and that neither the directive nor either
+    record holds anything beyond the Scope's domains and the Commitment's own
+    metadata (ADR 0011, stories 81 and 84).
+11. **Recovery from a damaged record.** With a Commitment active, corrupt
+    `commitment-checkpoint.json` (flip a byte) and restart the daemon. It must
+    come back enforcing the last-known-good Scope, report Degraded with reason
+    `recoveringFromCorruption`, and rewrite the current record. Then corrupt
+    both records and restart: it must fail open, report Degraded with reason
+    `failedOpen`, and say so exactly once (ADR 0018, stories 67–71).
 
 The full enforcement matrix — Safari, Chrome, Firefox, curl, Network.framework
 and a BSD-socket harness against a controlled DNS zone with CNAMEs, shared

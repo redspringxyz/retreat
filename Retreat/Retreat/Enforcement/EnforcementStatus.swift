@@ -49,6 +49,17 @@ enum EnforcementStatus: Hashable, Sendable {
 /// collection UI may reach past this protocol: the daemon is the sole authority
 /// on active Commitment state, and editing the collection can never touch an
 /// active Scope (ADR 0005).
+///
+/// **What ticket 0006 added to the other side of this seam.** `DaemonStatus`
+/// now carries `enforcement: EnforcementHealthStatus` — healthy, or Degraded
+/// with a reason (recovering from corruption, path unverified, failed open) —
+/// alongside the Commitment. The two come apart in exactly one case, and it is
+/// the case that matters: when no valid Scope could be recovered at all, the
+/// Commitment reads idle and enforcement reads Degraded, because Retreat has
+/// stopped blocking and must not report that as a healthy idle Mac. Whichever
+/// ticket wires this source up should map that pair, not just the Commitment;
+/// ticket 0011 owns the Degraded presentation and its single notification
+/// (ui-spec §11). Nothing about the activation flow's readiness gate changes.
 @MainActor
 protocol EnforcementStatusSource: AnyObject, Observable {
     var status: EnforcementStatus { get }

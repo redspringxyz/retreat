@@ -26,47 +26,84 @@ public enum RunningTimeRecording: Sendable {
 /// the loser gets ``DaemonError/commitmentAlreadyActive(active:)``.
 public actor CommitmentAuthority {
     private var machine: CommitmentAuthorityMachine
-    private let checkpointStore: any CommitmentCheckpointStore
+    private let durableState: DurableCommitmentStore
     private let clock: @Sendable () -> Date
     private var observers: [UUID: @Sendable (DaemonStatus) -> Void] = [:]
 
-    /// Set when the durable checkpoint existed but could not be read at start-up.
+    /// The last record written, so the next write can carry the next sequence
+    /// number without reading the file back.
+    private var lastCheckpoint: CommitmentCheckpoint?
+
+    /// Which rung of ADR 0018's ladder start-up landed on.
     ///
-    /// The authority still comes up — a daemon that refuses to start is worse
-    /// than one that starts uncertain — but it must not pretend the idle state
-    /// it is reporting is *known* to be true. Turning this flag into the
-    /// behaviour ADR 0018 requires (continue from a verified last-known-good
-    /// Scope, mark the Commitment Degraded, send exactly one notification,
-    /// retry recovery, and fail open only when nothing can be recovered) is
-    /// ticket 0006's work, with the persistence protocol itself open in
-    /// issue #8. It is surfaced rather than swallowed so 0006 has something to
-    /// attach to and this ticket does not quietly encode fail-open as correct.
-    public private(set) var hasUnrecoveredCheckpoint: Bool
+    /// ``EnforcementHealthCoordinator`` reads this to decide what the daemon
+    /// may claim: a sound recovery restores enforcement and goes healthy, a
+    /// fallback enters Degraded and repairs, and a failure to recover anything
+    /// fails open. Kept here rather than acted on here, because the authority
+    /// holds Commitment rules and the health machine holds health rules.
+    public private(set) var recovery: CommitmentStateRecovery
+
+    /// Set when durable state existed at start-up but could not be read.
+    public var hasUnrecoveredCheckpoint: Bool { !recovery.isSound }
 
     /// - Parameters:
-    ///   - checkpointStore: durable state. Defaults to memory only, so tests
-    ///     and the development loop touch no shared files.
+    ///   - durableState: the current and last-known-good records. Defaults to
+    ///     memory only, so tests and the development loop touch no shared
+    ///     files.
     ///   - clock: the wall clock used for activation instants and End Time
     ///     projections. Injected so tests are deterministic; duration
     ///     *accounting* is ticket 0004's, not this clock's.
     public init(
-        checkpointStore: any CommitmentCheckpointStore = InMemoryCommitmentCheckpointStore(),
+        durableState: DurableCommitmentStore = .inMemory(),
         clock: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.checkpointStore = checkpointStore
+        self.durableState = durableState
         self.clock = clock
+
         // A daemon that restarts must come back to the same Commitment: the UI
         // going away, or the daemon itself being restarted, cannot weaken
-        // enforcement (ADR 0013).
-        do {
-            self.machine = CommitmentAuthorityMachine(
-                state: try checkpointStore.load()?.state ?? .idle
-            )
-            self.hasUnrecoveredCheckpoint = false
-        } catch {
-            self.machine = CommitmentAuthorityMachine(state: .idle)
-            self.hasUnrecoveredCheckpoint = true
-        }
+        // enforcement (ADR 0013). When the current record cannot be trusted the
+        // ladder hands back the last-known-good copy instead, and the daemon
+        // comes up enforcing *that* rather than nothing (ADR 0018, story 67).
+        let recovery = durableState.recover()
+        self.recovery = recovery
+        self.lastCheckpoint = recovery.checkpoint
+        self.machine = CommitmentAuthorityMachine(
+            state: recovery.checkpoint?.state ?? .idle,
+            // Start-up health is not settled here — ``EnforcementHealthCoordinator``
+            // settles it — but the *default* is. A daemon that recovered a
+            // Commitment has not yet put its Scope back in force, so until the
+            // coordinator says otherwise it reports Degraded: no status
+            // composed between opening the record and restoring enforcement
+            // can claim protection. An idle daemon with sound state has nothing
+            // to restore and starts healthy.
+            enforcement: recovery.isSound && recovery.checkpoint?.state.activeCommitment == nil
+                ? .healthy
+                : .degraded(recovery.degradedReason ?? .recoveringFromCorruption)
+        )
+    }
+
+    /// Repairs the current durable record from the state the ladder recovered.
+    ///
+    /// Called by ``EnforcementHealthCoordinator`` while Degraded. It writes
+    /// what is in memory, which is the last-known-good copy the daemon is
+    /// already enforcing plus whatever has happened since — so a repair can
+    /// never reinstate a Scope smaller than the one in force.
+    ///
+    /// - Returns: whether the durable record is sound again.
+    @discardableResult
+    public func repairDurableState() -> Bool {
+        let checkpoint = nextCheckpoint(at: clock())
+        try? durableState.repair(with: checkpoint)
+
+        // Read the ladder again rather than trust the write: a `save` that did
+        // not throw is not evidence that what came back is readable, and this
+        // is the one place where believing it would let Retreat call itself
+        // repaired on a record it has never successfully read.
+        let recovered = durableState.recover()
+        recovery = recovered
+        if recovered.isSound { lastCheckpoint = checkpoint }
+        return recovered.isSound
     }
 
     // MARK: - Requests
@@ -107,9 +144,11 @@ public actor CommitmentAuthority {
     /// surface: health comes from the daemon's own enforcement components, not
     /// from a client that could claim to be healthy.
     @discardableResult
-    public func recordHealth(_ health: CommitmentHealth) throws(DaemonError) -> DaemonStatus {
-        try apply { (machine, now) throws(DaemonError) in
-            try machine.recordHealth(health, now: now)
+    public func recordEnforcementHealth(
+        _ enforcement: EnforcementHealthStatus
+    ) -> DaemonStatus {
+        applyWithoutThrowing { machine, now in
+            machine.recordEnforcementHealth(enforcement, now: now)
         }
     }
 
@@ -174,11 +213,22 @@ public actor CommitmentAuthority {
 
     // MARK: - Plumbing
 
+    /// Everything a change is judged against: the Commitment state that has to
+    /// be written down, and the health claim that has to be announced.
+    private struct Snapshot: Equatable {
+        let state: AuthorityState
+        let enforcement: EnforcementHealthStatus
+    }
+
+    private var snapshot: Snapshot {
+        Snapshot(state: machine.state, enforcement: machine.enforcement)
+    }
+
     private func apply(
         _ body: (inout CommitmentAuthorityMachine, Date) throws(DaemonError) -> DaemonStatus
     ) throws(DaemonError) -> DaemonStatus {
         let now = clock()
-        let before = machine.state
+        let before = snapshot
         let status = try body(&machine, now)
         return commit(status, changedFrom: before, at: now)
     }
@@ -188,9 +238,15 @@ public actor CommitmentAuthority {
         _ body: (inout CommitmentAuthorityMachine, Date) -> DaemonStatus
     ) -> DaemonStatus {
         let now = clock()
-        let before = machine.state
+        let before = snapshot
         let status = body(&machine, now)
         return commit(status, changedFrom: before, at: now, recording: recording)
+    }
+
+    /// The next durable record for the state in memory.
+    private func nextCheckpoint(at now: Date) -> CommitmentCheckpoint {
+        lastCheckpoint?.next(state: machine.state, writtenAt: now)
+            ?? CommitmentCheckpoint(state: machine.state, writtenAt: now, sequence: 1)
     }
 
     /// Makes a state change durable and tells everyone watching — and does
@@ -207,20 +263,31 @@ public actor CommitmentAuthority {
     ///   shorter.
     private func commit(
         _ status: DaemonStatus,
-        changedFrom before: AuthorityState,
+        changedFrom before: Snapshot,
         at now: Date,
         recording: RunningTimeRecording = .durable
     ) -> DaemonStatus {
-        guard machine.state != before else { return status }
+        guard snapshot != before else { return status }
         let changedKind =
-            (before.activeCommitment == nil) != (machine.state.activeCommitment == nil)
+            (before.state.activeCommitment == nil) != (machine.state.activeCommitment == nil)
         guard recording == .durable || changedKind else { return status }
 
-        // A failed checkpoint write must never fail the request: the Commitment
-        // is already in force in memory, and refusing the request would be the
-        // one outcome that weakens it. Durable-write failure handling — retry,
-        // last-known-good, Degraded — is ticket 0006's.
-        try? checkpointStore.save(CommitmentCheckpoint(state: machine.state, writtenAt: now))
+        // A failed record write must never fail the request: the Commitment is
+        // already in force in memory, and refusing the request would be the one
+        // outcome that weakens it. It is not swallowed either — the ladder is
+        // walked again so the coordinator's next look sees that durable state is
+        // no longer sound, and enters Degraded with recovery running.
+        if machine.state != before.state {
+            let checkpoint = nextCheckpoint(at: now)
+            do {
+                try durableState.record(checkpoint)
+                lastCheckpoint = checkpoint
+                if !recovery.isSound { recovery = durableState.recover() }
+            } catch {
+                recovery = CommitmentStateRecovery(
+                    checkpoint: lastCheckpoint, source: .lastKnownGood)
+            }
+        }
         announce(status)
         return status
     }

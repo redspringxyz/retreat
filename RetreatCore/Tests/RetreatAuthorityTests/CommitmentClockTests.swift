@@ -271,7 +271,8 @@ struct CommitmentClockTests {
         let restartedMonotonic = FakeMonotonicTimeSource(secondsSinceOrigin: 4)
         let restartedWall = TestWallClock(activation.addingTimeInterval(20 * 3600))
         let restarted = CommitmentAuthority(
-            checkpointStore: harness.store,
+            durableState: DurableCommitmentStore(
+                current: harness.store, lastKnownGood: InMemoryCommitmentCheckpointStore()),
             clock: restartedWall.reader
         )
         let restartedClock = CommitmentClock(
@@ -403,7 +404,11 @@ struct CommitmentClockTests {
         // nonsense instead of the exact measured total asserted below.
         let liar = LyingWallClock(anchoredAt: activation)
         let store = RecordingCheckpointStore()
-        let authority = CommitmentAuthority(checkpointStore: store, clock: liar.reader)
+        let authority = CommitmentAuthority(
+            durableState: DurableCommitmentStore(
+                current: store, lastKnownGood: InMemoryCommitmentCheckpointStore()),
+            clock: liar.reader
+        )
         let clock = CommitmentClock(
             authority: authority,
             monotonicTimeSource: monotonic,
@@ -425,12 +430,16 @@ struct CommitmentClockTests {
         // Degraded.
         _ = try await authority.strengthen(.websites([TimingFixture.domain("x.com")]))
         _ = await authority.reprojectEndTime()
-        _ = try await authority.recordHealth(.degraded)
+        _ = await authority.recordEnforcementHealth(.degraded(.recoveringFromCorruption))
         #expect(await authority.remainingDurationIfActive == 8 * 3600.0 - 120)
 
         // And a restart under the same lying clock resumes from what was written
         // down, which is never less than the measured truth.
-        let restarted = CommitmentAuthority(checkpointStore: store, clock: liar.reader)
+        let restarted = CommitmentAuthority(
+            durableState: DurableCommitmentStore(
+                current: store, lastKnownGood: InMemoryCommitmentCheckpointStore()),
+            clock: liar.reader
+        )
         let resumed = try #require(await restarted.remainingDurationIfActive)
         #expect(resumed >= 8 * 3600.0 - 120)
         #expect(resumed <= 8 * 3600.0)

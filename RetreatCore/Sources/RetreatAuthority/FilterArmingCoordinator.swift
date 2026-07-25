@@ -21,6 +21,9 @@ public actor FilterArmingCoordinator {
     private let configuration: any FilterConfiguring
     private let directives: any EnforcementDirectivePublishing
     private let clock: @Sendable () -> Date
+    private let faults: (any EnforcementFaultReporting)?
+
+    private let delivered = DeliveredScope()
 
     private var userInterfaceIsRunning = false
     private var appliedState: FilterArmingState?
@@ -28,22 +31,32 @@ public actor FilterArmingCoordinator {
     private var isApplying = false
     private var applyIsPending = false
 
-    /// Set when publishing a directive failed. Surfaced rather than swallowed
-    /// so ticket 0006 has something to attach the Degraded transition to; this
-    /// ticket deliberately does not decide what a failed publish *means* for
-    /// enforcement health.
+    /// Set when publishing a directive failed.
+    ///
+    /// What it *means* is now decided: a Scope that could not be delivered is a
+    /// Scope the provider is not enforcing, so it is reported to `faults` as
+    /// ``DegradedReason/recoveringFromCorruption`` — the provider keeps running
+    /// on the last directive it adopted, which is exactly ADR 0018's
+    /// last-known-good rung, and Retreat says so instead of claiming the new
+    /// Scope is in force. The flag stays because arming decisions and tests
+    /// still read it.
     public private(set) var hasUnpublishedDirective = false
 
+    /// - Parameter faults: where enforcement failures are reported.
+    ///   ``EnforcementHealthCoordinator`` in the daemon; `nil` in tests that
+    ///   are only about arming, where a health machine would be noise.
     public init(
         authority: CommitmentAuthority,
         configuration: any FilterConfiguring,
         directives: any EnforcementDirectivePublishing = FileEnforcementDirectiveStore(),
-        clock: @escaping @Sendable () -> Date = { Date() }
+        clock: @escaping @Sendable () -> Date = { Date() },
+        faults: (any EnforcementFaultReporting)? = nil
     ) {
         self.authority = authority
         self.configuration = configuration
         self.directives = directives
         self.clock = clock
+        self.faults = faults
     }
 
     /// Publishes the current Scope, subscribes to further changes, and brings
@@ -53,6 +66,24 @@ public actor FilterArmingCoordinator {
     /// has already recovered its state from the checkpoint, so the first
     /// directive published is the live Scope, not an idle one.
     public func start() async {
+        await publishCurrentScope()
+        await applyArming()
+    }
+
+    /// Subscribes to the authority and puts the current Scope in front of the
+    /// provider, without touching the filter configuration.
+    ///
+    /// Separate from ``start()`` because the two halves have very different
+    /// costs. This half is local and immediate — a file write and a
+    /// subscription — so the daemon waits for it before it will answer XPC, and
+    /// a restart therefore never reports a Commitment whose Scope has not been
+    /// handed over. Arming is a `NEFilterManager` round trip that completes on
+    /// the main queue, so nothing may block on it.
+    ///
+    /// Idempotent: calling it twice does not subscribe twice.
+    public func publishCurrentScope() async {
+        guard observerToken == nil else { return }
+
         // Subscribe *before* publishing the current state. The other order
         // leaves a window in which a Commitment activated during start-up
         // changes nothing the coordinator is listening to, and the filter is
@@ -60,17 +91,22 @@ public actor FilterArmingCoordinator {
         // duplicate publish is harmless; a missed one is a bypass.
         let directives = directives
         let clock = clock
+        let delivered = self.delivered
         observerToken = await authority.addStatusObserver { [weak self] status in
             // Synchronous, inside the authority's own state change: the Scope
             // reaches the filter's side of the seam before the client that
             // asked for it is told anything.
-            let published = Self.publish(status, to: directives, at: clock())
-            Task { await self?.directivePublished(published) }
+            let outcome = Self.publish(status, to: directives, at: clock(), tracking: delivered)
+            guard outcome != .unchanged else { return }
+            Task { await self?.directivePublished(outcome == .published) }
         }
 
-        hasUnpublishedDirective = !Self.publish(
-            await authority.status(), to: directives, at: clock())
-        await applyArming()
+        let outcome = Self.publish(
+            await authority.status(), to: directives, at: clock(), tracking: delivered)
+        hasUnpublishedDirective = outcome == .failed
+        if outcome == .failed {
+            await faults?.reportEnforcementFault(.recoveringFromCorruption)
+        }
     }
 
     public func stop() async {
@@ -117,17 +153,54 @@ public actor FilterArmingCoordinator {
     /// rather than hidden — it belongs to the physical-Mac enforcement proofs
     /// in issues #10–#13, which are the only place it can actually be measured.
     ///
-    /// - Returns: whether the write succeeded.
+    /// What one publication attempt did.
+    enum PublishOutcome: Hashable, Sendable {
+        /// The Scope was already in front of the provider; nothing was written.
+        case unchanged
+        case published
+        case failed
+    }
+
+    /// The Scope last successfully handed to the provider.
+    ///
+    /// A class, and locked, because the publish happens inside the authority's
+    /// own synchronous observer callback where this actor's state is out of
+    /// reach.
+    final class DeliveredScope: @unchecked Sendable {
+        private let lock = NSLock()
+        private var delivered: Scope??
+
+        func matches(_ scope: Scope?) -> Bool {
+            lock.withLock { delivered.map { $0 == scope } ?? false }
+        }
+
+        func record(_ scope: Scope?) {
+            lock.withLock { delivered = .some(scope) }
+        }
+    }
+
+    /// - Returns: what the attempt did.
     private static func publish(
         _ status: DaemonStatus,
         to directives: any EnforcementDirectivePublishing,
-        at now: Date
-    ) -> Bool {
+        at now: Date,
+        tracking delivered: DeliveredScope
+    ) -> PublishOutcome {
+        let directive = directive(for: status, at: now)
+
+        // Most status changes are not Scope changes: a second of remaining
+        // duration, a health verdict. Rewriting the file for those would be
+        // pointless churn — and worse than pointless, because a health verdict
+        // that rewrites the directive can fail, which produces another health
+        // verdict, which rewrites the directive again.
+        guard !delivered.matches(directive.scope) else { return .unchanged }
+
         do {
-            try directives.publish(directive(for: status, at: now))
-            return true
+            try directives.publish(directive)
+            delivered.record(directive.scope)
+            return .published
         } catch {
-            return false
+            return .failed
         }
     }
 
@@ -136,6 +209,9 @@ public actor FilterArmingCoordinator {
     /// re-evaluates arming.
     private func directivePublished(_ succeeded: Bool) async {
         hasUnpublishedDirective = !succeeded
+        if !succeeded {
+            await faults?.reportEnforcementFault(.recoveringFromCorruption)
+        }
         await applyArming()
     }
 
@@ -167,11 +243,16 @@ public actor FilterArmingCoordinator {
                 appliedState = desired
             } catch {
                 // Forget the applied state so the next change retries rather
-                // than deciding it has nothing to do. A filter that could not
-                // be armed is an enforcement-health problem, and deciding what
-                // it *means* — Degraded, refuse activation, keep retrying to
-                // the End Time — is ticket 0006's.
+                // than deciding it has nothing to do.
                 appliedState = nil
+                // A filter that would not arm while a Commitment is running is
+                // not blocking anything: that is fail-open, and Retreat says so
+                // rather than reporting a healthy Commitment behind a filter
+                // that is switched off. Failing to *disarm* is not a health
+                // problem — it enforces more than asked, never less.
+                if desired == .armed {
+                    await faults?.reportEnforcementFault(.failedOpen)
+                }
             }
         }
     }
