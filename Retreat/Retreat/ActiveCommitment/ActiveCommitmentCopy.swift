@@ -98,6 +98,7 @@ enum ActiveCommitmentCopy {
         "Later only, and only within 24 hours of when this Commitment started."
     static let extendNewEndTimeHeading = "New projected End Time"
     static let extendConfirm = "Extend End Time"
+    static let extendAmountHeading = "How much to add"
     static let extendChooseAmount = "Choose how much to add."
 
     /// Why extension is unavailable, shown in place of the control rather than
