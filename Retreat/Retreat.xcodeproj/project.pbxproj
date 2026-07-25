@@ -25,6 +25,7 @@
 
 /* Begin PBXBuildFile section */
 		2ADCC0DE0000000000000003 /* RetreatCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCC0DE0000000000000002 /* RetreatCore */; };
+		2ADCC0DE0000000000000005 /* RetreatStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCC0DE0000000000000004 /* RetreatStorage */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -57,6 +58,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2ADCC0DE0000000000000003 /* RetreatCore in Frameworks */,
+				2ADCC0DE0000000000000005 /* RetreatStorage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -118,6 +120,7 @@
 			name = Retreat;
 			packageProductDependencies = (
 				2ADCC0DE0000000000000002 /* RetreatCore */,
+				2ADCC0DE0000000000000004 /* RetreatStorage */,
 			);
 			productName = Retreat;
 			productReference = 2ADC0F173013A30D004BE07C /* Retreat.app */;
@@ -594,6 +597,10 @@
 		2ADCC0DE0000000000000002 /* RetreatCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RetreatCore;
+		};
+		2ADCC0DE0000000000000004 /* RetreatStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RetreatStorage;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
