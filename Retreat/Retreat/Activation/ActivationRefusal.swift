@@ -28,6 +28,28 @@ enum ActivationRefusalCause: Hashable, Sendable {
     case unspecified
 }
 
+extension ActivationRefusalCause {
+    /// Maps ticket 0007's validation refusal onto the cause the user is shown.
+    ///
+    /// The two failures that mean a privileged component is missing or switched
+    /// off get their own copy, because "approve Retreat in System Settings" is
+    /// something the person can act on and "the check didn't pass" is not.
+    /// Everything else — including a check that has aged out — is honestly
+    /// ``enforcementUnproven``: Retreat has not established that this path is
+    /// enforced, whatever the reason, and the flow's answer is the same
+    /// (ui-spec §6 step 3, §8).
+    init(validationRefusal: ActivationValidationRefusal) {
+        switch validationRefusal.failure {
+        case .extensionNotApproved:
+            self = .privilegedComponentsNotApproved
+        case .filterNotArmed:
+            self = .filterNotResponding
+        case .connectionNotDropped, .networkUnavailable, .inconclusive, .none:
+            self = .enforcementUnproven
+        }
+    }
+}
+
 /// The terminal state of a refused activation (Hard States wireframe C1,
 /// ADR 0014, story 26).
 ///
@@ -54,6 +76,8 @@ struct ActivationRefusal: Hashable, Sendable {
             self.init(cause: .daemonUnavailable)
         case .notAuthorized:
             self.init(cause: .connectionNotAuthorized)
+        case .enforcementNotValidated(let refusal):
+            self.init(cause: ActivationRefusalCause(validationRefusal: refusal))
         case .noActiveCommitment, .strengtheningAddsNoWebsites, .extensionDoesNotStrengthen,
             .extensionExceedsActivationBoundary, .malformedRequest, .internalFailure:
             self.init(cause: .unspecified)

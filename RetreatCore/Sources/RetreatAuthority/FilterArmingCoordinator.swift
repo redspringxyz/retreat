@@ -21,7 +21,15 @@ public actor FilterArmingCoordinator {
     private let configuration: any FilterConfiguring
     private let directives: any EnforcementDirectivePublishing
     private let clock: @Sendable () -> Date
-    private let faults: (any EnforcementFaultReporting)?
+
+    /// Where enforcement failures are reported.
+    ///
+    /// Settable after construction because the daemon's parts form a ring: the
+    /// health coordinator's verifier is ticket 0007's validator, which borrows
+    /// its ephemeral entry from *this* coordinator. Something has to be wired
+    /// second, and a fault reporter is the safest thing to be missing for the
+    /// length of one `main.swift` — nothing is enforced yet when it is nil.
+    private var faults: (any EnforcementFaultReporting)?
 
     private let delivered = DeliveredScope()
 
@@ -56,6 +64,11 @@ public actor FilterArmingCoordinator {
         self.configuration = configuration
         self.directives = directives
         self.clock = clock
+        self.faults = faults
+    }
+
+    /// Wires the fault reporter after construction; see ``faults``.
+    public func setFaultReporter(_ faults: any EnforcementFaultReporting) {
         self.faults = faults
     }
 
@@ -263,6 +276,11 @@ public actor FilterArmingCoordinator {
             do {
                 try await configuration.apply(desired)
                 appliedState = desired
+                // Told to the authority so `status()` reports the arming half
+                // of readiness (ticket 0007). A failed apply reports nothing:
+                // the previous claim is stale either way, and the pre-flight
+                // reads the configuration itself rather than this cache.
+                await authority.recordFilterArming(desired == .armed)
             } catch {
                 // Forget the applied state so the next change retries rather
                 // than deciding it has nothing to do.
