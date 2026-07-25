@@ -4,13 +4,13 @@ import Testing
 
 @testable import RetreatFiltering
 
-/// Ticket 0007's ephemeral validation entry, from the provider's side.
+/// Ticket 0007's ephemeral validation probe, from the provider's side.
 ///
-/// The entry exists so the daemon can prove the *real* filter path drops a
+/// The probe exists so the daemon can prove the *real* filter path drops a
 /// controlled domain. Two properties matter more than anything else here, and
 /// both are about what it must **not** do: it may never appear in the
 /// Commitment's Scope, and it may never outlive its own window.
-@Suite("The ephemeral validation entry (ticket 0007)")
+@Suite("The ephemeral validation probe (ticket 0007)")
 struct ValidationProbeTests {
     let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
@@ -18,7 +18,7 @@ struct ValidationProbeTests {
         try #require(Domain(name))
     }
 
-    @Test("The probed domain is dropped while the entry is live")
+    @Test("The probed domain is dropped while the probe is live")
     func probedDomainIsDropped() throws {
         let directive = EnforcementDirective(
             scope: nil,
@@ -54,7 +54,7 @@ struct ValidationProbeTests {
         #expect(control.disposition == .allowAndRelease)
     }
 
-    @Test("The entry never reaches the Commitment's Scope")
+    @Test("The probe never reaches the Commitment's Scope")
     func theEntryIsNotPartOfTheScope() throws {
         let scope = Scope(generation: 4, domains: [try domain("reddit.com")])
         let directive = EnforcementDirective(
@@ -91,7 +91,7 @@ struct ValidationProbeTests {
         )
         let classifier = FlowClassifier(directive: directive, now: now)
 
-        // The daemon that lent the entry has gone away without withdrawing it —
+        // The daemon that lent the probe has gone away without withdrawing it —
         // crashed, killed, restarted. The provider must not keep dropping the
         // domain forever on the strength of a directive nobody is maintaining.
         let after = now.addingTimeInterval(21)
@@ -101,7 +101,7 @@ struct ValidationProbeTests {
         #expect(late.disposition == .allowAndRelease)
     }
 
-    @Test("An entry cannot be lent for longer than the validation window")
+    @Test("A probe cannot be lent for longer than the validation window")
     func theWindowIsBounded() throws {
         let probe = ValidationProbe(
             domain: try domain("old.blocktest.redspring.dev"),

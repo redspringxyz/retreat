@@ -212,12 +212,11 @@ public actor CommitmentAuthority {
     /// value they only need when a Commitment is about to start. Surfaces read
     /// it from ``status()`` and from the `validateEnforcement` request they
     /// make on their own cadence.
-    @discardableResult
     public func recordValidation(
         _ validation: EnforcementValidation,
         at instant: Date
-    ) -> DaemonStatus {
-        applyWithoutThrowing { machine, now in
+    ) {
+        _ = applyWithoutThrowing { machine, now in
             machine.recordValidation(validation, at: instant, now: now)
         }
     }

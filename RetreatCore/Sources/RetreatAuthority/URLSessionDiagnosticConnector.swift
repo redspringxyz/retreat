@@ -11,7 +11,7 @@ import RetreatCore
 /// — the rule that decides whether the controlled host really answered — and
 /// the verdict table in ``EnforcementValidator``. The rest is established by the
 /// manual checklist in `docs/enforcement/validation.md`.
-public struct URLSessionDiagnosticProber: DiagnosticProbing {
+public struct URLSessionDiagnosticConnector: DiagnosticConnecting {
     /// The scheme is fixed. A plaintext probe would be trivially answerable by
     /// anything on the path, and the point of the check is to learn something
     /// about *this* host.
@@ -19,7 +19,7 @@ public struct URLSessionDiagnosticProber: DiagnosticProbing {
 
     public init() {}
 
-    public func probe(_ domain: Domain, timeout: TimeInterval) async -> DiagnosticProbeOutcome {
+    public func connect(to domain: Domain, timeout: TimeInterval) async -> DiagnosticConnectionOutcome {
         guard let url = URL(string: "\(Self.scheme)://\(domain.name)/") else {
             return .connectionFailed
         }
@@ -80,7 +80,7 @@ public struct URLSessionDiagnosticProber: DiagnosticProbing {
         forStatusCode statusCode: Int,
         body: Data,
         expecting domain: Domain
-    ) -> DiagnosticProbeOutcome {
+    ) -> DiagnosticConnectionOutcome {
         guard statusCode == 200 else { return .answeredByAnotherHost }
         let text = String(decoding: body, as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)

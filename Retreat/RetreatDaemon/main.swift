@@ -136,7 +136,7 @@ let filterCoordinator = FilterArmingCoordinator(
 let validator = EnforcementValidator(
     lender: filterCoordinator,
     path: filterCoordinator,
-    prober: URLSessionDiagnosticProber(),
+    connector: URLSessionDiagnosticConnector(),
     recorder: authority
 )
 

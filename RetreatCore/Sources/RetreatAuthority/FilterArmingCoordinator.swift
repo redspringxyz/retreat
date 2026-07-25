@@ -26,7 +26,7 @@ public actor FilterArmingCoordinator {
     ///
     /// Settable after construction because the daemon's parts form a ring: the
     /// health coordinator's verifier is ticket 0007's validator, which borrows
-    /// its ephemeral entry from *this* coordinator. Something has to be wired
+    /// its ephemeral validation probe from *this* coordinator. Something has to be wired
     /// second, and a fault reporter is the safest thing to be missing for the
     /// length of one `main.swift` — nothing is enforced yet when it is nil.
     private var faults: (any EnforcementFaultReporting)?
@@ -179,9 +179,9 @@ public actor FilterArmingCoordinator {
     ///
     /// A class, and locked, because the publish happens inside the authority's
     /// own synchronous observer callback where this actor's state is out of
-    /// reach. The lent validation entry lives here for the same reason: a
+    /// reach. The lent validation probe lives here for the same reason: a
     /// Commitment strengthened mid-check publishes from that callback, and it
-    /// must carry the entry forward rather than silently erase it.
+    /// must carry the probe forward rather than silently erase it.
     final class DeliveredScope: @unchecked Sendable {
         private let lock = NSLock()
         /// `nil` is a real value here — the idle directive — so "nothing has
@@ -191,7 +191,7 @@ public actor FilterArmingCoordinator {
         private var probe: ValidationProbe?
         private var hasDelivered = false
 
-        /// Ticket 0007's ephemeral entry, while a check is running.
+        /// Ticket 0007's ephemeral validation probe, while a check is running.
         private var lentProbe: ValidationProbe?
 
         var validationProbe: ValidationProbe? { lock.withLock { lentProbe } }
@@ -269,7 +269,8 @@ public actor FilterArmingCoordinator {
             applyIsPending = false
             let conditions = FilterArmingPolicy.Conditions(
                 userInterfaceIsRunning: userInterfaceIsRunning,
-                commitmentIsActive: await authority.hasActiveCommitment
+                commitmentIsActive: await authority.hasActiveCommitment,
+                enforcementValidationIsRunning: delivered.validationProbe != nil
             )
             let desired = FilterArmingPolicy.state(for: conditions)
             guard desired != appliedState else { continue }
@@ -277,11 +278,15 @@ public actor FilterArmingCoordinator {
                 try await configuration.apply(desired)
                 appliedState = desired
                 // Told to the authority so `status()` reports the arming half
-                // of readiness (ticket 0007). A failed apply reports nothing:
-                // the previous claim is stale either way, and the pre-flight
-                // reads the configuration itself rather than this cache.
+                // of readiness (ticket 0007).
                 await authority.recordFilterArming(desired == .armed)
             } catch {
+                // An apply that threw leaves the real state unknown. Reported
+                // as not armed rather than left at whatever it last said,
+                // because a stale `true` here is a claim of protection Retreat
+                // has not established (ui-spec §2) — and the conservative
+                // direction costs at most a refused Commitment.
+                await authority.recordFilterArming(false)
                 // Forget the applied state so the next change retries rather
                 // than deciding it has nothing to do.
                 appliedState = nil
@@ -303,6 +308,7 @@ public actor FilterArmingCoordinator {
         at now: Date
     ) -> EnforcementDirective {
         guard case .active(let commitment) = status.commitment else {
+            guard let probe else { return .idle(publishedAt: now) }
             return EnforcementDirective(scope: nil, validation: probe, publishedAt: now)
         }
         return EnforcementDirective(
@@ -316,15 +322,23 @@ public actor FilterArmingCoordinator {
 // MARK: - Ticket 0007's seams
 
 extension FilterArmingCoordinator: ValidationProbeLending, FilterPathReporting {
-    /// Puts an ephemeral validation entry in front of the provider, alongside
-    /// whatever Scope is in force.
+    /// Puts an ephemeral validation probe in front of the provider, alongside
+    /// whatever Scope is in force, and arms the filter so the provider can act
+    /// on it.
     ///
     /// It goes through this actor because this actor is the only writer of the
-    /// enforcement directive. A validator with a publisher of its own would be
-    /// a second writer racing the first, with the Commitment's Scope as the
-    /// thing at stake.
+    /// enforcement directive *and* the only caller of ``FilterConfiguring``. A
+    /// validator with a publisher of its own would be a second writer racing
+    /// the first, with the Commitment's Scope as the thing at stake.
     ///
-    /// - Returns: whether the provider actually got the entry. `false` means
+    /// **Arming is part of lending, not a side effect of it.** ADR 0014 says
+    /// opening Retreat arms *and validates* the filter; the two are one
+    /// sentence because a check against a disarmed filter can only report that
+    /// the filter is disarmed. Arming here is what stops the product
+    /// deadlocking on "a Commitment needs a passing check, a passing check
+    /// needs an armed filter, and only a Commitment arms it".
+    ///
+    /// - Returns: whether the provider actually got the probe. `false` means
     ///   the check cannot run — which the validator reports as inconclusive,
     ///   never as a pass. It is deliberately *not* an enforcement fault: the
     ///   failed write left the previous directive intact, so the Scope in front
@@ -337,14 +351,17 @@ extension FilterArmingCoordinator: ValidationProbeLending, FilterPathReporting {
             delivered.lend(nil)
             return false
         }
+        // Awaited, not fired off: the connection attempt that follows is only
+        // evidence if the filter is already watching when it happens.
+        await applyArming()
         return true
     }
 
-    /// Removes the entry.
+    /// Removes the probe, and lets the ordinary arming rule decide again.
     ///
     /// Idempotent, and a no-op when nothing is lent, so it can be called on
     /// every path out of a check without churning the directive file. If the
-    /// removal itself cannot be written the entry stays in the file — and stops
+    /// removal itself cannot be written the probe stays in the file — and stops
     /// being enforced anyway, because ``ValidationProbe`` carries its own
     /// expiry and the provider honours that without being told.
     public func withdrawValidationProbe() async {
@@ -352,6 +369,7 @@ extension FilterArmingCoordinator: ValidationProbeLending, FilterPathReporting {
         delivered.lend(nil)
         _ = Self.publish(
             await authority.status(), to: directives, at: clock(), tracking: delivered)
+        await applyArming()
     }
 
     /// What the system says about the filter, not what the daemon last asked

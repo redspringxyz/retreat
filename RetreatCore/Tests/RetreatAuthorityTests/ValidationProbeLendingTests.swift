@@ -6,14 +6,14 @@ import Testing
 
 @testable import RetreatAuthority
 
-/// Lending the ephemeral validation entry through the one writer of the
+/// Lending the ephemeral validation probe through the one writer of the
 /// enforcement directive.
 ///
 /// It goes through ``FilterArmingCoordinator`` rather than around it for the
 /// reason that type exists: "what is enforced" has exactly one source. A
 /// validator with its own publisher would be a second writer, and the two would
 /// race — with the Commitment's own Scope as the thing at stake.
-@Suite("Lending the ephemeral validation entry (ticket 0007)")
+@Suite("Lending the ephemeral validation probe (ticket 0007)")
 struct ValidationProbeLendingTests {
     let activation = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
@@ -41,7 +41,7 @@ struct ValidationProbeLendingTests {
         ValidationProbe(domain: try #require(Domain(name)), lentAt: activation)
     }
 
-    @Test("Lending puts the entry in front of the provider")
+    @Test("Lending puts the probe in front of the provider")
     func lendingPublishesTheEntry() async throws {
         let authority = CommitmentAuthority(clock: { self.activation })
         let directives = InMemoryEnforcementDirectiveStore()
@@ -73,7 +73,7 @@ struct ValidationProbeLendingTests {
         #expect(after.generation == before.generation)
     }
 
-    @Test("The Commitment's Scope is never touched by a lent entry")
+    @Test("The Commitment's Scope is never touched by a lent probe")
     func theCommitmentScopeIsUntouched() async throws {
         let authority = CommitmentAuthority(clock: { self.activation })
         let directives = InMemoryEnforcementDirectiveStore()
@@ -97,11 +97,11 @@ struct ValidationProbeLendingTests {
         #expect(active.scopeGeneration == 1)
     }
 
-    @Test("Strengthening while an entry is lent keeps both")
+    @Test("Strengthening while a probe is lent keeps both")
     func strengtheningKeepsTheLentEntry() async throws {
         // The awkward interleaving: the health machine's revalidation is in
         // flight when the user adds a Website. The new Scope must reach the
-        // provider — that is story 52 — and it must not erase the entry the
+        // provider — that is story 52 — and it must not erase the probe the
         // check is standing on, or the check "passes" against nothing.
         let authority = CommitmentAuthority(clock: { self.activation })
         let directives = InMemoryEnforcementDirectiveStore()
@@ -134,7 +134,7 @@ struct ValidationProbeLendingTests {
         #expect(directives.publishedDirectives.count == published)
     }
 
-    @Test("An entry that could not be published is not reported as lent")
+    @Test("A probe that could not be published is not reported as lent")
     func anUnpublishableEntryIsRefused() async {
         // The provider never got it, so the check must not run against it. The
         // validator turns this into `inconclusive` rather than a pass.
@@ -152,8 +152,55 @@ struct ValidationProbeLendingTests {
         #expect(!lent)
     }
 
-    @Test("Only one entry is lent at a time")
-    func onlyOneEntryIsLent() async throws {
+    @Test("Lending arms the filter, so an idle Mac can prove enforcement at all")
+    func lendingArmsTheFilter() async throws {
+        // The ring this breaks: only an active Commitment arms the filter, a
+        // Commitment needs a passing check, and a check against a disarmed
+        // filter can only ever report that the filter is disarmed. ADR 0014
+        // puts arming and validating in one sentence for exactly this reason.
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let coordinator = coordinator(
+            authority: authority, directives: InMemoryEnforcementDirectiveStore())
+        await coordinator.start()
+        #expect(await coordinator.armingState == .disarmed)
+
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+
+        #expect(await coordinator.armingState == .armed)
+        #expect(await coordinator.filterPathReadiness().filterIsArmed)
+    }
+
+    @Test("Withdrawing lets the ordinary arming rule decide again")
+    func withdrawingDisarmsAnIdleFilter() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let coordinator = coordinator(
+            authority: authority, directives: InMemoryEnforcementDirectiveStore())
+        await coordinator.start()
+
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        await coordinator.withdrawValidationProbe()
+
+        // Nothing else asked for the filter, so it goes back down (story 54).
+        #expect(await coordinator.armingState == .disarmed)
+    }
+
+    @Test("A check during a Commitment never disarms it on the way out")
+    func withdrawingKeepsACommitmentArmed() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let coordinator = coordinator(
+            authority: authority, directives: InMemoryEnforcementDirectiveStore())
+        await coordinator.start()
+        _ = try await authority.activate(try request("reddit.com"))
+        while await coordinator.armingState != .armed { await Task.yield() }
+
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        await coordinator.withdrawValidationProbe()
+
+        #expect(await coordinator.armingState == .armed)
+    }
+
+    @Test("Only one probe is lent at a time")
+    func onlyOneProbeIsLent() async throws {
         let authority = CommitmentAuthority(clock: { self.activation })
         let directives = InMemoryEnforcementDirectiveStore()
         let coordinator = coordinator(authority: authority, directives: directives)
