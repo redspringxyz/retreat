@@ -1,0 +1,427 @@
+import Foundation
+import RetreatCore
+import RetreatStorage
+import Testing
+
+@testable import Retreat
+
+/// The collection window's decisions: what the list shows, how a Website gets
+/// added, how Group membership is edited, and which confirmation appears.
+@MainActor
+struct CollectionViewModelTests {
+    private func domain(_ name: String) -> Domain { Domain(name)! }
+
+    private func makeViewModel(
+        status: EnforcementStatus = .idle,
+        store: CollectionStore? = nil
+    ) -> CollectionViewModel {
+        CollectionViewModel(
+            store: store ?? SampleCollection.emptyStore(),
+            enforcement: StubEnforcementStatusSource(status: status)
+        )
+    }
+
+    // MARK: - Sidebar & list
+
+    @Test func allWebsitesIsTheStartingChoiceAndIncludesUngroupedWebsites() {
+        let viewModel = makeViewModel(store: SampleCollection.populatedStore())
+
+        #expect(viewModel.sidebarSelection == .allWebsites)
+        #expect(viewModel.selectedSidebarTitle == "All Websites")
+        #expect(viewModel.visibleWebsites.count == 8)
+        #expect(viewModel.visibleWebsites.contains { $0.domain == domain("twitter.com") })
+    }
+
+    @Test func choosingAGroupNarrowsTheListToItsMembers() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let social = try #require(store.groups.first { $0.name == "Social" })
+
+        viewModel.sidebarSelection = .group(social.id)
+
+        #expect(viewModel.selectedSidebarTitle == "Social")
+        #expect(
+            viewModel.visibleWebsites.map(\.domain.name).sorted()
+                == ["instagram.com", "reddit.com", "youtube.com"]
+        )
+    }
+
+    @Test func theFilterNarrowsWhateverIsShowing() {
+        let viewModel = makeViewModel(store: SampleCollection.populatedStore())
+
+        viewModel.filterText = "REDDIT"
+
+        #expect(
+            viewModel.visibleWebsites.map(\.domain.name) == ["old.reddit.com", "reddit.com"]
+        )
+    }
+
+    @Test func theFooterTallyIsSingularWhenItShouldBe() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+        #expect(viewModel.collectionSummary == "0 Websites · 0 Groups")
+
+        store.addWebsite(domain: domain("reddit.com"))
+        store.createGroup(named: "Social")
+        #expect(viewModel.collectionSummary == "1 Website · 1 Group")
+    }
+
+    @Test func groupTokensFollowTheOrderTheUserCreatedGroups() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let youtube = try #require(store.website(for: domain("youtube.com")))
+
+        #expect(viewModel.groupTokens(for: youtube).map(\.name) == ["Social", "Video"])
+    }
+
+    // MARK: - Adding a Website
+
+    @Test func submittingAPastedURLStagesItWithoutSavingAnything() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "https://www.reddit.com/r/all"
+        viewModel.submitDraftWebsite()
+
+        #expect(viewModel.pendingAddition?.resolvedDomain == domain("reddit.com"))
+        #expect(store.websites.isEmpty, "nothing may be saved before the user confirms")
+    }
+
+    @Test func confirmingSavesTheResolvedDomainAndSelectsTheNewRow() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "https://www.reddit.com/r/all"
+        viewModel.submitDraftWebsite()
+        viewModel.confirmPendingAddition()
+
+        #expect(store.websites.map(\.domain.name) == ["reddit.com"])
+        #expect(viewModel.pendingAddition == nil)
+        #expect(viewModel.draftWebsite.isEmpty)
+        #expect(viewModel.selectedDomains == [domain("reddit.com")])
+        #expect(viewModel.highlightedDomain == domain("reddit.com"))
+    }
+
+    @Test func cancellingStagesNothing() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "reddit.com"
+        viewModel.submitDraftWebsite()
+        viewModel.cancelPendingAddition()
+
+        #expect(store.websites.isEmpty)
+        #expect(viewModel.pendingAddition == nil)
+    }
+
+    @Test func keepingTheNarrowSubdomainSavesExactlyThat() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "old.reddit.com"
+        viewModel.submitDraftWebsite()
+        viewModel.pendingAddition?.choice = .narrowerSubdomain
+        viewModel.confirmPendingAddition()
+
+        #expect(store.websites.map(\.domain.name) == ["old.reddit.com"])
+    }
+
+    /// Story 2: a Website is a unique domain, so re-adding one selects and
+    /// highlights the row the user already has instead of erroring.
+    @Test func reAddingAnExistingWebsiteSelectsTheExistingRow() {
+        let store = SampleCollection.emptyStore()
+        store.addWebsite(domain: domain("reddit.com"))
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "https://www.reddit.com/"
+        viewModel.submitDraftWebsite()
+
+        #expect(viewModel.pendingAddition == nil, "no confirmation is needed to add nothing")
+        #expect(viewModel.addWebsiteError == nil)
+        #expect(viewModel.duplicateNotice == "reddit.com is already in your collection.")
+        #expect(viewModel.selectedDomains == [domain("reddit.com")])
+        #expect(viewModel.highlightedDomain == domain("reddit.com"))
+        #expect(store.websites.count == 1)
+    }
+
+    /// A subdomain still gets its sheet even when the registrable candidate is
+    /// already present — the narrower one may be genuinely new.
+    @Test func aSubdomainStillOffersItsChoiceWhenTheParentIsAlreadyPresent() {
+        let store = SampleCollection.emptyStore()
+        store.addWebsite(domain: domain("reddit.com"))
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "old.reddit.com"
+        viewModel.submitDraftWebsite()
+
+        let pending = viewModel.pendingAddition
+        #expect(pending?.offersSubdomainChoice == true)
+        #expect(pending?.resolvedDomainIsAlreadyInCollection == true)
+    }
+
+    @Test func revealingARowClearsAFilterThatWouldHideIt() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+        viewModel.filterText = "youtube"
+
+        viewModel.draftWebsite = "reddit.com"
+        viewModel.submitDraftWebsite()
+        viewModel.confirmPendingAddition()
+
+        #expect(viewModel.filterText.isEmpty)
+        #expect(viewModel.visibleWebsites.map(\.domain.name) == ["reddit.com"])
+    }
+
+    /// A new Website is ungrouped, so a Group-scoped list would not show it.
+    /// Fall back to All Websites rather than classifying it behind the user's
+    /// back.
+    @Test func revealingARowLeavesAGroupThatWouldHideIt() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let news = try #require(store.groups.first { $0.name == "News" })
+        viewModel.sidebarSelection = .group(news.id)
+
+        viewModel.draftWebsite = "bbc.com"
+        viewModel.submitDraftWebsite()
+        viewModel.confirmPendingAddition()
+
+        #expect(viewModel.sidebarSelection == .allWebsites)
+        #expect(store.website(for: domain("bbc.com"))?.groups.isEmpty == true)
+    }
+
+    @Test func unusableInputExplainsItselfAndStagesNothing() {
+        let viewModel = makeViewModel()
+
+        viewModel.draftWebsite = "com"
+        viewModel.submitDraftWebsite()
+
+        #expect(viewModel.pendingAddition == nil)
+        #expect(viewModel.addWebsiteError?.contains("domain ending") == true)
+    }
+
+    @Test func emptyInputDoesNothingAtAll() {
+        let viewModel = makeViewModel()
+
+        viewModel.draftWebsite = "   "
+        viewModel.submitDraftWebsite()
+
+        #expect(viewModel.pendingAddition == nil)
+        #expect(viewModel.addWebsiteError == nil)
+    }
+
+    // MARK: - Group membership
+
+    @Test func togglingAGroupAddsThenRemovesTheClassification() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let news = try #require(store.groups.first { $0.name == "News" })
+        let reddit = domain("reddit.com")
+
+        viewModel.toggleGroup(news.id, forWebsite: reddit)
+        #expect(viewModel.isWebsite(reddit, inGroup: news.id))
+
+        viewModel.toggleGroup(news.id, forWebsite: reddit)
+        #expect(!viewModel.isWebsite(reddit, inGroup: news.id))
+    }
+
+    /// Unchecking every Group leaves the Website ungrouped — still in
+    /// All Websites (ADR 0003, story 13).
+    @Test func aWebsiteMayEndUpInNoGroupAndStaysInAllWebsites() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let social = try #require(store.groups.first { $0.name == "Social" })
+
+        viewModel.toggleGroup(social.id, forWebsite: domain("instagram.com"))
+
+        #expect(store.website(for: domain("instagram.com"))?.groups.isEmpty == true)
+        #expect(viewModel.visibleWebsites.contains { $0.domain == domain("instagram.com") })
+    }
+
+    @Test func draggingRowsOntoASidebarGroupAssignsThem() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let news = try #require(store.groups.first { $0.name == "News" })
+
+        let assigned = viewModel.assignDroppedDomainNames(
+            ["reddit.com", "instagram.com"],
+            toGroup: news.id
+        )
+
+        #expect(assigned)
+        #expect(viewModel.isWebsite(domain("reddit.com"), inGroup: news.id))
+        #expect(viewModel.isWebsite(domain("instagram.com"), inGroup: news.id))
+    }
+
+    @Test func droppingSomethingThatIsNotInTheCollectionChangesNothing() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let news = try #require(store.groups.first { $0.name == "News" })
+        let before = store.websites
+
+        #expect(!viewModel.assignDroppedDomainNames(["not-in-here.example"], toGroup: news.id))
+        #expect(store.websites == before)
+    }
+
+    @Test func creatingAGroupTrimsTheNameAndRefusesAnEmptyOne() {
+        let viewModel = makeViewModel()
+
+        #expect(viewModel.createGroup(named: "  Reading  ")?.name == "Reading")
+        #expect(viewModel.createGroup(named: "   ") == nil)
+        #expect(viewModel.groups.map(\.name) == ["Reading"])
+    }
+
+    // MARK: - Deleting a Website
+
+    @Test func removingAWebsiteInIdleUsesTheSimpleConfirmation() {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.requestWebsiteDeletion(domain("reddit.com"))
+
+        #expect(viewModel.pendingWebsiteDeletion?.copy.isInActiveScope == false)
+
+        viewModel.confirmWebsiteDeletion()
+
+        #expect(store.website(for: domain("reddit.com")) == nil)
+        #expect(viewModel.pendingWebsiteDeletion == nil)
+    }
+
+    /// ADR 0005: the domain stays blocked until the End Time, and the dialog
+    /// says so.
+    @Test func removingAWebsiteInAnActiveScopeWarnsItStaysBlocked() {
+        let store = SampleCollection.populatedStore()
+        let commitment = SampleCollection.commitment()
+        let viewModel = makeViewModel(status: .active(commitment), store: store)
+
+        viewModel.requestWebsiteDeletion(domain("reddit.com"))
+
+        let copy = viewModel.pendingWebsiteDeletion?.copy
+        #expect(copy?.isInActiveScope == true)
+        #expect(copy?.warning?.contains("stays blocked until the End Time") == true)
+    }
+
+    /// Coverage, not membership: a Scope holding `reddit.com` keeps
+    /// `old.reddit.com` blocked too.
+    @Test func aSubdomainCoveredByTheActiveScopeGetsTheSameWarning() {
+        let viewModel = makeViewModel(
+            status: .active(SampleCollection.commitment()),
+            store: SampleCollection.populatedStore()
+        )
+
+        viewModel.requestWebsiteDeletion(domain("old.reddit.com"))
+
+        #expect(viewModel.pendingWebsiteDeletion?.copy.isInActiveScope == true)
+    }
+
+    @Test func aWebsiteOutsideTheActiveScopeGetsTheSimpleConfirmation() {
+        let viewModel = makeViewModel(
+            status: .active(SampleCollection.commitment()),
+            store: SampleCollection.populatedStore()
+        )
+
+        viewModel.requestWebsiteDeletion(domain("twitch.tv"))
+
+        #expect(viewModel.pendingWebsiteDeletion?.copy.isInActiveScope == false)
+    }
+
+    // MARK: - Deleting a Group
+
+    @Test func deletingAGroupKeepsItsWebsitesByDefault() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let social = try #require(store.groups.first { $0.name == "Social" })
+        viewModel.sidebarSelection = .group(social.id)
+
+        viewModel.requestGroupDeletion(social.id)
+        #expect(viewModel.pendingGroupDeletion?.alsoDeletesExclusiveWebsites == false)
+
+        viewModel.confirmGroupDeletion()
+
+        #expect(store.groups.map(\.name) == ["News", "Video"])
+        #expect(store.website(for: domain("reddit.com")) != nil)
+        #expect(store.website(for: domain("instagram.com")) != nil)
+        #expect(store.website(for: domain("youtube.com"))?.groups.count == 1)
+        #expect(viewModel.sidebarSelection == .allWebsites, "the deleted Group cannot stay chosen")
+    }
+
+    @Test func theOptInDeletesOnlyTheExclusiveWebsites() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let social = try #require(store.groups.first { $0.name == "Social" })
+
+        viewModel.requestGroupDeletion(social.id)
+        viewModel.pendingGroupDeletion?.alsoDeletesExclusiveWebsites = true
+        viewModel.confirmGroupDeletion()
+
+        #expect(store.website(for: domain("reddit.com")) == nil)
+        #expect(store.website(for: domain("instagram.com")) == nil)
+        #expect(store.website(for: domain("youtube.com")) != nil, "shared Websites survive")
+    }
+
+    @Test func cancellingAGroupDeletionChangesNothing() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let social = try #require(store.groups.first { $0.name == "Social" })
+
+        viewModel.requestGroupDeletion(social.id)
+        viewModel.cancelGroupDeletion()
+
+        #expect(viewModel.pendingGroupDeletion == nil)
+        #expect(store.groups.count == 3)
+    }
+
+    // MARK: - Status-dependent affordances
+
+    @Test func theStartActionIsUnavailableUntilSetupIsFinished() {
+        let viewModel = makeViewModel(
+            status: .setupIncomplete,
+            store: SampleCollection.populatedStore()
+        )
+
+        #expect(viewModel.startCommitmentTitle == "Start a Commitment…")
+        #expect(
+            viewModel.startCommitmentUnavailableReason
+                == "Finish setting up Retreat to start a Commitment."
+        )
+    }
+
+    @Test func theStartActionSaysWhyAnEmptyCollectionCannotStartOne() {
+        let viewModel = makeViewModel(store: SampleCollection.emptyStore())
+
+        #expect(
+            viewModel.startCommitmentUnavailableReason
+                == "Add a Website first — a Commitment needs at least one."
+        )
+    }
+
+    @Test func theStartActionIsAvailableInIdleWithWebsites() {
+        let viewModel = makeViewModel(store: SampleCollection.populatedStore())
+
+        #expect(viewModel.startCommitmentUnavailableReason == nil)
+        #expect(viewModel.startCommitmentTitle == "Start a Commitment…")
+    }
+
+    /// ADR 0006: while a Commitment runs there is never a path that appears to
+    /// start a second one.
+    @Test func whileActiveTheStartActionBecomesStrengthen() {
+        let viewModel = makeViewModel(
+            status: .active(SampleCollection.commitment()),
+            store: SampleCollection.populatedStore()
+        )
+
+        #expect(viewModel.startCommitmentTitle == "Strengthen Commitment…")
+        #expect(viewModel.startCommitmentUnavailableReason == nil)
+        #expect(viewModel.collectionEditHint != nil)
+    }
+
+    @Test func theCollectionStaysEditableWhileACommitmentIsActive() {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(status: .active(SampleCollection.commitment()), store: store)
+
+        viewModel.draftWebsite = "bbc.com"
+        viewModel.submitDraftWebsite()
+        viewModel.confirmPendingAddition()
+
+        #expect(store.website(for: domain("bbc.com")) != nil)
+    }
+}

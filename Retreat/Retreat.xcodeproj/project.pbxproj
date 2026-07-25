@@ -33,6 +33,8 @@
 /* Begin PBXBuildFile section */
 		2ADCC0DE0000000000000003 /* RetreatCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCC0DE0000000000000002 /* RetreatCore */; };
 		2ADCC0DE0000000000000005 /* RetreatStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCC0DE0000000000000004 /* RetreatStorage */; };
+		2ADCC0DE0000000000000013 /* RetreatCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCC0DE0000000000000012 /* RetreatCore */; };
+		2ADCC0DE0000000000000015 /* RetreatStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCC0DE0000000000000014 /* RetreatStorage */; };
 		2ADCD0030000000000000003 /* RetreatAuthority in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCD0030000000000000001 /* RetreatAuthority */; };
 		2ADCD0030000000000000004 /* RetreatIPC in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCD0030000000000000002 /* RetreatIPC */; };
 		2ADCD0030000000000000006 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADCD0030000000000000005 /* main.swift */; };
@@ -81,6 +83,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2ADCC0DE0000000000000013 /* RetreatCore in Frameworks */,
+				2ADCC0DE0000000000000015 /* RetreatStorage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -182,6 +186,8 @@
 			);
 			name = RetreatTests;
 			packageProductDependencies = (
+				2ADCC0DE0000000000000012 /* RetreatCore */,
+				2ADCC0DE0000000000000014 /* RetreatStorage */,
 			);
 			productName = RetreatTests;
 			productReference = 2ADC0F243013A30F004BE07C /* RetreatTests.xctest */;
@@ -752,6 +758,14 @@
 			productName = RetreatCore;
 		};
 		2ADCC0DE0000000000000004 /* RetreatStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RetreatStorage;
+		};
+		2ADCC0DE0000000000000012 /* RetreatCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RetreatCore;
+		};
+		2ADCC0DE0000000000000014 /* RetreatStorage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RetreatStorage;
 		};
