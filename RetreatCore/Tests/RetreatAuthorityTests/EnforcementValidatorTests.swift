@@ -128,13 +128,23 @@ struct EnforcementValidatorTests {
         #expect(lender.lent.isEmpty)
     }
 
-    @Test("A disarmed filter is named, and nothing is probed")
-    func disarmedFilterIsNamed() async {
+    @Test("A filter that would not come up is named, and nothing is probed")
+    func aFilterThatWouldNotArmIsNamed() async {
+        // `filterNotArmed` means Retreat *asked* for the filter and it did not
+        // come up — lending arms it, so a merely-idle filter is not this case.
+        // The probe is taken back rather than left lent on the way out.
         let connector = ScriptedConnector()
-        let subject = validator(connector: connector, path: StubFilterPath(filterIsArmed: false))
+        let lender = RecordingLender()
+        let subject = validator(
+            connector: connector,
+            path: StubFilterPath(filterIsArmed: false),
+            lender: lender
+        )
 
         #expect(await subject.validate() == .failed(.filterNotArmed))
         #expect(connector.probed.isEmpty)
+        #expect(lender.lent.count == 1)
+        #expect(!lender.isLent)
     }
 
     // MARK: The verdict table
