@@ -21,11 +21,13 @@ struct RetreatApp: App {
         _viewModel = State(
             initialValue: CollectionViewModel(
                 store: CollectionStore(directory: directory),
-                // No privileged components exist yet (tickets 0003/0005) and
-                // onboarding has not been built (0012), so the only truthful
-                // state to report is setup-incomplete: Retreat must never claim
-                // enforcement it has not verified (ui-spec §2, ADR 0014).
-                // Ticket 0014 replaces this with the XPC-backed source.
+                // Ticket 0003 landed the daemon and its `DaemonStatus`, but
+                // nothing installs or connects to it yet (that is ticket 0014,
+                // and the filter is 0005). Until then the only truthful state
+                // is setup-incomplete: Retreat must never claim enforcement it
+                // has not verified (ui-spec §2, ADR 0014). Wiring this up means
+                // mapping `RetreatIPC.CommitmentStatus` onto
+                // ``EnforcementStatus`` behind ``EnforcementStatusSource``.
                 enforcement: StubEnforcementStatusSource(status: .setupIncomplete)
             )
         )

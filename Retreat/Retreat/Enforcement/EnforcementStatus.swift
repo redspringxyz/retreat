@@ -42,10 +42,13 @@ enum EnforcementStatus: Hashable, Sendable {
 /// The seam between this window and the privileged daemon that actually holds
 /// the Commitment (ADR 0013).
 ///
-/// Ticket 0003 replaces the stub below with an XPC-backed source; ticket 0014
-/// wires its lifecycle. Nothing in the collection UI may reach past this
-/// protocol: the daemon is the sole authority on active Commitment state, and
-/// editing the collection can never touch an active Scope (ADR 0005).
+/// Ticket 0014 replaces the stub below with a source backed by ticket 0003's
+/// XPC client, mapping `RetreatIPC.CommitmentStatus` onto ``EnforcementStatus``
+/// — the extra `setupIncomplete` case is the app's, not the daemon's, because
+/// onboarding readiness is not something the daemon reports. Nothing in the
+/// collection UI may reach past this protocol: the daemon is the sole authority
+/// on active Commitment state, and editing the collection can never touch an
+/// active Scope (ADR 0005).
 @MainActor
 protocol EnforcementStatusSource: AnyObject, Observable {
     var status: EnforcementStatus { get }
