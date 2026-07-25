@@ -16,7 +16,6 @@ struct ActivationPreviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ActivationProgressRail(currentBeat: 3)
             ActivationBeatHeader(title: ActivationCopy.previewTitle)
 
             if let proposal = model.proposal {
@@ -25,7 +24,7 @@ struct ActivationPreviewView: View {
             }
 
             oneWayRules
-            readinessLine
+            EnforcementReadinessLine(summary: model.readinessSummary)
 
             ActivationBeatFooter(
                 continueTitle: "\(ActivationCopy.reviewAndConfirm) →",
@@ -48,19 +47,27 @@ struct ActivationPreviewView: View {
 
             factCard(heading: ActivationCopy.endTimeHeading, hasInfo: true) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(
-                        formatter.text(
-                            for: proposal.projectedEndTime(asOf: .now),
-                            asOf: .now
-                        )
-                    )
-                    .font(.system(size: 19, weight: .bold))
+                    // The Commitment has not started, so the projection slides
+                    // forward with the clock while the user reads. Re-rendered
+                    // on a schedule rather than frozen at first draw, and read
+                    // through the flow's clock so it matches what the confirm
+                    // beat and the daemon request will see.
+                    TimelineView(.periodic(from: .now, by: 15)) { _ in
+                        Text(endTimeText)
+                            .font(.system(size: 19, weight: .bold))
+                            .monospacedDigit()
+                    }
                     Text(ProjectedEndTimeFormatter.projectedQualifier)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
             }
         }
+    }
+
+    private var endTimeText: String {
+        guard let endTime = model.projectedEndTime() else { return "" }
+        return formatter.text(for: endTime, asOf: model.projectedFrom)
     }
 
     private func factCard(
@@ -156,21 +163,4 @@ struct ActivationPreviewView: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.09)))
     }
 
-    // MARK: - Readiness
-
-    @ViewBuilder
-    private var readinessLine: some View {
-        if model.isCheckingReadiness {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(ActivationCopy.readinessChecking)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
-            }
-        } else if model.canConfirm {
-            Label(ActivationCopy.readinessReady, systemImage: "checkmark.circle.fill")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.green)
-        }
-    }
 }

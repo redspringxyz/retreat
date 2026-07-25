@@ -13,28 +13,25 @@ struct ActivationConfirmView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ActivationProgressRail(currentBeat: 4)
-                .padding(.bottom, 26)
+            // The Commitment has not started yet, so the projected End Time in
+            // the summary keeps sliding forward while the user decides.
+            TimelineView(.periodic(from: .now, by: 15)) { _ in
+                if let summary = model.summary(formatter: formatter) {
+                    VStack(spacing: 0) {
+                        Text(summary.headline)
+                            .font(.system(size: 22, weight: .bold))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 10)
 
-            if let proposal = model.proposal {
-                let summary = ActivationSummary.describing(
-                    proposal,
-                    asOf: .now,
-                    formatter: formatter
-                )
-
-                Text(summary.headline)
-                    .font(.system(size: 22, weight: .bold))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 10)
-
-                Text(summary.consequence)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 8)
+                        Text(summary.consequence)
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 8)
+                    }
+                }
             }
 
             Text(ActivationCopy.lastStep)
@@ -61,16 +58,11 @@ struct ActivationConfirmView: View {
             }
 
             // The readiness answer can age out while the user is deciding.
-            // Rather than letting the control sit there looking live, the beat
-            // re-establishes it and says so.
-            if !model.isActivating, !model.canConfirm {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(ActivationCopy.readinessChecking)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.top, 12)
+            // Rather than letting the control sit there dead and silent, the
+            // beat says where readiness stands and re-establishes it.
+            if !model.isActivating, model.readinessSummary != .ready {
+                EnforcementReadinessLine(summary: model.readinessSummary)
+                    .padding(.top, 12)
             }
 
             Button(ActivationCopy.backToPreview, action: model.goBack)

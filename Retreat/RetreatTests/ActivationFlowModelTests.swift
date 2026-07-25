@@ -261,6 +261,68 @@ struct ActivationFlowModelTests {
         #expect(authority.activationRequests.isEmpty)
     }
 
+    /// A hold that lands on a gate that has closed must not look like nothing
+    /// happened: it re-establishes readiness, which either re-arms the control
+    /// or refuses honestly.
+    @Test func aHoldOnAStaleCheckReEstablishesItRatherThanDoingNothing() async {
+        let checker = SwitchableReadinessChecker(readiness: .ready)
+        let clock = Clock()
+        let authority = StubCommitmentAuthorityClient()
+        let model = ActivationFlowModel(
+            websites: websites,
+            groups: groups,
+            authority: authority,
+            readinessChecker: checker,
+            now: { clock.now }
+        )
+        model.selectionDraft.chooseAllWebsites()
+        model.continueFromWhat()
+        await model.continueFromDuration()
+        model.continueToConfirm()
+
+        clock.now = clock.now.addingTimeInterval(ReadinessResult.maximumAge + 1)
+        checker.readiness = .notReady(.filterNotResponding)
+        await model.beginCommitment()
+
+        #expect(authority.activationRequests.isEmpty)
+        #expect(model.step == .refused(ActivationRefusal(cause: .filterNotResponding)))
+    }
+
+    // MARK: - What the beats say about readiness
+
+    /// The readiness line is never blank. A result that aged out says so
+    /// rather than leaving a dead forward action unexplained (ui-spec §2).
+    @Test func readinessIsAlwaysDescribedAsCheckingReadyOrExpired() async {
+        let clock = Clock()
+        let model = makeModel(readiness: .ready, clock: clock)
+
+        #expect(model.readinessSummary == .expired)
+
+        await advancedToPreview(model)
+        #expect(model.readinessSummary == .ready)
+
+        clock.now = clock.now.addingTimeInterval(ReadinessResult.maximumAge + 1)
+        #expect(model.readinessSummary == .expired)
+    }
+
+    /// Every projection in the flow is taken from the flow's own clock, so the
+    /// preview, the confirm beat and the request all describe one instant.
+    @Test func theConfirmSummaryIsProjectedFromTheFlowsClock() async throws {
+        let clock = Clock()
+        let model = makeModel(clock: clock)
+        model.selectionDraft.chooseAllWebsites()
+        model.continueFromWhat()
+        model.duration = DurationChoice(mode: .preset(.twoHours))
+        await model.continueFromDuration()
+
+        #expect(model.projectedFrom == clock.now)
+        let endTime = try #require(model.projectedEndTime())
+        #expect(endTime == ProjectedEndTime(date: clock.now.addingTimeInterval(2 * 3600)))
+
+        let summary = try #require(model.summary(formatter: ProjectedEndTimeFormatter()))
+        #expect(summary.headline == "Block 3 Websites for 2 hours.")
+    }
+
     @Test func beginningTheCommitmentSendsTheChoiceAndSnapshotToTheAuthority() async throws {
         let authority = StubCommitmentAuthorityClient()
         var outcome: ActivationFlowModel.Outcome?

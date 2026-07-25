@@ -86,6 +86,16 @@ struct ActivationRefusalTests {
         #expect(refusal.causeDetail.contains("couldn’t reach"))
     }
 
+    /// Reached-and-refused is not the same as unreachable, and the copy must
+    /// not conflate them.
+    @Test func anUnauthorizedConnectionIsNotReportedAsAnUnreachableDaemon() throws {
+        let refusal = try #require(ActivationRefusal(daemonError: .notAuthorized))
+
+        #expect(refusal.cause == .connectionNotAuthorized)
+        #expect(refusal.causeDetail.contains("reached its privileged component"))
+        #expect(!refusal.causeDetail.contains("couldn’t reach"))
+    }
+
     /// An already-active Commitment is not a refusal — it is a routing signal
     /// into strengthening (story 30, ticket 0010), so it must not be dressed
     /// up as one.

@@ -152,9 +152,40 @@ final class ActivationFlowModel {
         )
     }
 
-    /// The End Time as projected right now. A projection, never a promise.
+    /// The instant every projection in this flow is taken from. Surfaces read
+    /// it rather than calling `Date.now` themselves, so the End Time they print
+    /// and the one a test asserts come from the same clock.
+    var projectedFrom: Date { now() }
+
+    /// The End Time as projected right now. A projection, never a promise, and
+    /// read through the flow's own clock so every surface — and every test —
+    /// sees the same instant.
     func projectedEndTime() -> ProjectedEndTime? {
         proposal?.projectedEndTime(asOf: now())
+    }
+
+    /// The confirm beat's one-sentence restatement, built from the proposal on
+    /// the same clock.
+    func summary(formatter: ProjectedEndTimeFormatter) -> ActivationSummary? {
+        proposal.map { ActivationSummary.describing($0, asOf: now(), formatter: formatter) }
+    }
+
+    /// What the preview and confirm beats say about enforcement readiness.
+    ///
+    /// Three states, not two: an answer that has aged out is neither "verified"
+    /// nor "being checked right now", and leaving the line blank while the
+    /// forward action sits dead would be the one thing ui-spec §2 forbids —
+    /// a surface that stops explaining itself.
+    enum ReadinessSummary: Hashable, Sendable {
+        case checking
+        case ready
+        case expired
+    }
+
+    var readinessSummary: ReadinessSummary {
+        if isCheckingReadiness { return .checking }
+        guard let readiness, readiness.permitsConfirmation(asOf: now()) else { return .expired }
+        return .ready
     }
 
     /// True only with a complete proposal and a readiness result that passed
@@ -202,8 +233,16 @@ final class ActivationFlowModel {
     /// Starts the Commitment. Re-checks the gate rather than trusting that the
     /// view only offered the control when it was open — the hold could have
     /// begun before the readiness result aged out.
+    ///
+    /// When the gate has closed, the hold does not silently do nothing: the
+    /// flow re-establishes readiness, which either re-arms the control or
+    /// refuses honestly.
     func beginCommitment() async {
-        guard step == .confirm, canConfirm, let proposal else { return }
+        guard step == .confirm, let proposal else { return }
+        guard canConfirm else {
+            await refreshReadinessIfStale()
+            return
+        }
 
         isActivating = true
         defer { isActivating = false }
@@ -242,13 +281,6 @@ final class ActivationFlowModel {
             step = .chooseDuration
         case .confirm:
             step = .preview
-        }
-    }
-
-    var canGoBack: Bool {
-        switch step {
-        case .chooseWhat, .refused: false
-        case .chooseDuration, .preview, .confirm: true
         }
     }
 

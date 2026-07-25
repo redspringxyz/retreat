@@ -4,8 +4,10 @@ import RetreatCore
 /// Every load-bearing sentence in the activation flow, in one place.
 ///
 /// Copy lives here rather than inside the view bodies so the canonical-language
-/// sweep can read it (ui-spec §3) and so the preview and the confirm beat
-/// cannot describe the same Commitment two different ways.
+/// sweep can read it (ui-spec §3), and so the numbers the preview and the
+/// confirm beat quote come from one place even where their phrasing differs —
+/// the preview enumerates the one-way rules, the confirm beat states the one
+/// that matters most in a single sentence.
 enum ActivationCopy {
     // Beat 1 — What
     static let whatTitle = "What should be unavailable?"
@@ -32,10 +34,18 @@ enum ActivationCopy {
     static let oneWayForbidden = "You cannot stop early, shorten, or remove anything."
     static let readinessChecking = "Checking enforcement…"
     static let readinessReady = "Enforcement verified & ready."
+    /// The readiness answer aged out while the user was reading. Says what is
+    /// happening rather than leaving the beat blank and the button dead.
+    static let readinessExpired = "Checking enforcement again…"
     static let reviewAndConfirm = "Review & Confirm"
 
     // Beat 4 — Confirm
     static let confirmWindowTitle = "Confirm your Commitment"
+    /// `"Block 14 Websites for 2 hours."`
+    static func confirmHeadline(websites: String, duration: String) -> String {
+        "Block \(websites) for \(duration)."
+    }
+    static let confirmConsequence = "You won’t be able to stop or shorten this."
     static let lastStep = "This is the last step."
     static let holdTitle = "Press & hold to begin"
     static let holdInstruction = "Hold for 1.5 seconds — releasing cancels."
@@ -71,9 +81,9 @@ struct ActivationSummary: Hashable, Sendable {
         let duration = DurationChoice.text(for: proposal.duration)
         let endTime = formatter.text(for: proposal.projectedEndTime(asOf: now), asOf: now)
         return ActivationSummary(
-            headline: "Block \(websites) for \(duration).",
+            headline: ActivationCopy.confirmHeadline(websites: websites, duration: duration),
             consequence: "Ends \(endTime) (\(ProjectedEndTimeFormatter.projectedQualifier)). "
-                + "You won’t be able to stop or shorten this."
+                + ActivationCopy.confirmConsequence
         )
     }
 }

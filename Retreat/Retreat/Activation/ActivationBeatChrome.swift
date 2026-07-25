@@ -63,12 +63,78 @@ struct ActivationBeatHeader: View {
     }
 }
 
+/// A card the user picks: a Group, All Websites, a duration preset.
+///
+/// One shape for both choosing beats, so a chosen Group and a chosen duration
+/// read as the same kind of decision rather than two designs that happen to
+/// look similar.
+struct ActivationChoiceCard<Content: View>: View {
+    let isChosen: Bool
+    var isDashed = false
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Button(action: action) {
+            content()
+                .padding(EdgeInsets(top: 13, leading: 16, bottom: 13, trailing: 16))
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(isChosen ? Color.accentColor.opacity(0.11) : Color.clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(
+                            isChosen ? Color.accentColor : Color.secondary.opacity(0.30),
+                            style: StrokeStyle(
+                                lineWidth: isChosen ? 1.5 : 1,
+                                dash: isDashed && !isChosen ? [4, 3] : []
+                            )
+                        )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isChosen ? [.isSelected] : [])
+    }
+}
+
+/// The one line that says where enforcement readiness stands, wherever a beat
+/// depends on it (ui-spec §8 beat 3).
+///
+/// It is never blank: an answer that aged out says so, rather than leaving a
+/// dead forward action with no explanation beside it.
+struct EnforcementReadinessLine: View {
+    let summary: ActivationFlowModel.ReadinessSummary
+
+    var body: some View {
+        switch summary {
+        case .checking:
+            checking(ActivationCopy.readinessChecking)
+        case .expired:
+            checking(ActivationCopy.readinessExpired)
+        case .ready:
+            Label(ActivationCopy.readinessReady, systemImage: "checkmark.circle.fill")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.green)
+        }
+    }
+
+    private func checking(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// The Back / Continue row at the foot of a beat.
 struct ActivationBeatFooter: View {
     var leading: AnyView?
     let continueTitle: String
     var isContinueEnabled = true
-    var isProminent = true
     let onContinue: () -> Void
     var onBack: (() -> Void)?
 
@@ -84,7 +150,6 @@ struct ActivationBeatFooter: View {
             Spacer(minLength: 8)
             Button(continueTitle, action: onContinue)
                 .buttonStyle(.borderedProminent)
-                .tint(isProminent ? Color.accentColor : Color.secondary)
                 .disabled(!isContinueEnabled)
                 .keyboardShortcut(.defaultAction)
         }

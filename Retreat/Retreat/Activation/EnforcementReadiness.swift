@@ -49,6 +49,16 @@ struct ReadinessResult: Hashable, Sendable {
 /// refuses on anything but ``EnforcementReadiness/ready``. Ticket 0007 replaces
 /// the stub below with the real probe; nothing else about the flow changes when
 /// it does.
+///
+/// **Cadence the implementation should expect.** The flow calls this once on
+/// entering the preview, and again whenever the last answer has aged past
+/// ``ReadinessResult/maximumAge`` while the preview or confirm beat is on
+/// screen — so at most once every two minutes, and only while the user is
+/// actually looking at a beat that depends on it. Ticket 0007's real probe
+/// takes a controlled domain through the production path and needs the network,
+/// so it should stay cheap enough to bear that, or widen `maximumAge` here
+/// rather than caching behind Retreat's back: a cached "ready" would be exactly
+/// the stale evidence this type exists to prevent.
 protocol EnforcementReadinessChecking: Sendable {
     func checkReadiness() async -> EnforcementReadiness
 }

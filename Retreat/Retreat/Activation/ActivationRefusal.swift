@@ -17,6 +17,11 @@ enum ActivationRefusalCause: Hashable, Sendable {
     case enforcementUnproven
     /// The daemon could not be reached at all.
     case daemonUnavailable
+    /// The daemon was reached, but the connection's code-signing requirement
+    /// could not be established, so neither end would talk over it. Reached and
+    /// refused is not the same as unreachable, and the copy must not conflate
+    /// them.
+    case connectionNotAuthorized
     /// What the user chose resolves to no Websites.
     case scopeResolvedEmpty
     /// Something went wrong that Retreat cannot attribute.
@@ -45,8 +50,10 @@ struct ActivationRefusal: Hashable, Sendable {
             return nil
         case .scopeResolvedEmpty:
             self.init(cause: .scopeResolvedEmpty)
-        case .daemonUnavailable, .notAuthorized:
+        case .daemonUnavailable:
             self.init(cause: .daemonUnavailable)
+        case .notAuthorized:
+            self.init(cause: .connectionNotAuthorized)
         case .noActiveCommitment, .strengtheningAddsNoWebsites, .extensionDoesNotStrengthen,
             .extensionExceedsActivationBoundary, .malformedRequest, .internalFailure:
             self.init(cause: .unspecified)
@@ -75,6 +82,9 @@ struct ActivationRefusal: Hashable, Sendable {
             "Retreat couldn’t confirm that the real network path is being enforced end to end."
         case .daemonUnavailable:
             "Retreat couldn’t reach the privileged component that holds Commitments."
+        case .connectionNotAuthorized:
+            "Retreat reached its privileged component but couldn’t establish that it was the "
+                + "genuine one, so it didn’t hand over the Commitment."
         case .scopeResolvedEmpty:
             "What you chose doesn’t contain any Websites right now."
         case .unspecified:
@@ -96,6 +106,7 @@ extension ActivationRefusalCause {
         .filterNotResponding,
         .enforcementUnproven,
         .daemonUnavailable,
+        .connectionNotAuthorized,
         .scopeResolvedEmpty,
         .unspecified,
     ]
