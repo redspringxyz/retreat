@@ -14,8 +14,13 @@ import UserNotifications
 /// Modelling it as a closed enum is the point: adding a third kind means adding
 /// a case, in front of the tests that enumerate them.
 enum RetreatNotification: Hashable, Sendable {
-    /// The one crossing into Degraded. Never a repeat, never an escalation.
-    case becameDegraded(DegradedReason, subject: DegradedSubject)
+    /// The one crossing into Degraded, while a Commitment is running.
+    ///
+    /// Only that crossing. ui-spec §14 lists two events and the App Map matrix
+    /// gives Idle "Notifications: None", so a Mac that fails open with nothing
+    /// running gets the full Degraded *treatment* and no banner: there is no
+    /// Commitment being misrepresented, and the window says the rest.
+    case becameDegraded(DegradedReason)
 
     /// The quiet end-of-Commitment line. Nothing is counted or compared
     /// (ADR 0011, App Map decision #7).
@@ -31,8 +36,8 @@ enum RetreatNotification: Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .becameDegraded(let reason, let subject):
-            DegradedPresentation.describing(reason, subject: subject).headline
+        case .becameDegraded(let reason):
+            DegradedPresentation.describing(reason, subject: .commitment).headline
         case .commitmentEnded:
             ActiveCommitmentCopy.expiredTitle
         }
@@ -40,8 +45,8 @@ enum RetreatNotification: Hashable, Sendable {
 
     var body: String {
         switch self {
-        case .becameDegraded(let reason, let subject):
-            DegradedPresentation.describing(reason, subject: subject).detail
+        case .becameDegraded(let reason):
+            DegradedPresentation.describing(reason, subject: .commitment).detail
         case .commitmentEnded:
             ActiveCommitmentCopy.expiredBody
         }
@@ -204,17 +209,9 @@ private struct NotificationPreviewCard: View {
 /// grows a third kind, something has gone wrong (ui-spec §14).
 #Preview("Notifications — the whole surface") {
     VStack(alignment: .leading, spacing: 10) {
-        ForEach(DegradedReason.allCases, id: \.self) { reason in
-            NotificationPreviewCard(
-                notification: .becameDegraded(reason, subject: .commitment)
-            )
+        ForEach(SampleCollection.everyNotification, id: \.self) { notification in
+            NotificationPreviewCard(notification: notification)
         }
-        ForEach(DegradedReason.allCases, id: \.self) { reason in
-            NotificationPreviewCard(
-                notification: .becameDegraded(reason, subject: .noCommitment)
-            )
-        }
-        NotificationPreviewCard(notification: .commitmentEnded)
     }
     .padding()
 }

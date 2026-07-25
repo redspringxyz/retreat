@@ -81,28 +81,17 @@ struct CanonicalLanguageTests {
     /// (ticket 0011). Every variant, so a rejected synonym cannot hide in the
     /// one reason nobody previewed.
     private func hardStatesCopy() -> [String] {
-        var lines: [String] = []
-
-        let reasons: [DegradedReason?] = [nil] + DegradedReason.allCases.map { $0 }
-        for subject in DegradedSubject.allCases {
-            for reason in reasons {
-                lines.append(
-                    contentsOf: DegradedPresentation.describing(reason, subject: subject).everyLine
-                )
-            }
-        }
+        var lines = SampleCollection.everyDegradedPresentation.flatMap(\.everyLine)
         lines.append(DegradedCopy.strengthenStillAvailable)
+        lines.append(DegradedCopy.scopeHeadingWhileNotBlocking)
 
-        lines.append(contentsOf: SetupGate.describing(.setupIncomplete)?.everyLine ?? [])
-        lines.append(SetupGateCopy.collectionStillEditable)
+        lines.append(contentsOf: [
+            SetupGateCopy.title, SetupGateCopy.body, SetupGateCopy.action,
+            SetupGateCopy.collectionStillEditable,
+        ])
 
-        let notifications: [RetreatNotification] =
-            [.commitmentEnded]
-            + DegradedSubject.allCases.flatMap { subject in
-                DegradedReason.allCases.map { .becameDegraded($0, subject: subject) }
-            }
-        lines.append(contentsOf: notifications.map(\.title))
-        lines.append(contentsOf: notifications.map(\.body))
+        lines.append(contentsOf: SampleCollection.everyNotification.map(\.title))
+        lines.append(contentsOf: SampleCollection.everyNotification.map(\.body))
 
         return lines
     }

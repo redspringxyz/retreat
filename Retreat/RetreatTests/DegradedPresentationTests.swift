@@ -12,11 +12,7 @@ import Testing
 @MainActor
 struct DegradedPresentationTests {
     private var everyPresentation: [DegradedPresentation] {
-        DegradedSubject.allCases.flatMap { subject in
-            ([nil] + DegradedReason.allCases.map { Optional($0) }).map { reason in
-                DegradedPresentation.describing(reason, subject: subject)
-            }
-        }
+        SampleCollection.everyDegradedPresentation
     }
 
     /// The acceptance criterion, stated as a test: none of these words, ever.
@@ -57,8 +53,14 @@ struct DegradedPresentationTests {
                 == "Retreat can’t currently verify that all Websites in your Commitment are "
                 + "blocked. It will keep trying until the End Time."
         )
-        #expect(presentation.headline == "Degraded — can’t verify protection")
         #expect(presentation.statusValue == "Retrying…")
+
+        // The wireframe's headline is what a verdict with no stated reason
+        // falls back to; a stated reason names itself (see below).
+        #expect(
+            DegradedPresentation.describing(nil, subject: .commitment).headline
+                == "Degraded — can’t verify protection"
+        )
     }
 
     /// ADR 0018: failing open means Retreat has stopped blocking. Its copy may
@@ -76,6 +78,31 @@ struct DegradedPresentationTests {
                     .claimsEnforcementIsInEffect
             )
         }
+    }
+
+    /// The wireframe's reassurance, restored minus the clause that used a word
+    /// Degraded copy may not use (Hard States D1).
+    @Test func aRunningCommitmentIsSaidToBeStillRunning() throws {
+        let running = try #require(
+            DegradedPresentation.describing(.failedOpen, subject: .commitment).reassurance
+        )
+        #expect(running.hasSuffix("Your Commitment is still running."))
+
+        // Nothing to reassure anybody about when no Commitment is running.
+        #expect(DegradedPresentation.describing(.failedOpen, subject: .noCommitment)
+            .reassurance == nil)
+    }
+
+    /// The headline is also the notification's title, so two causes that read
+    /// identically there would be two notifications nobody can tell apart
+    /// (ticket 0011 scope item 5).
+    @Test func eachReasonGetsItsOwnHeadline() {
+        let headlines = DegradedReason.allCases.map {
+            DegradedPresentation.describing($0, subject: .commitment).headline
+        }
+
+        #expect(Set(headlines).count == DegradedReason.allCases.count)
+        #expect(headlines.allSatisfy { $0.hasPrefix("Degraded — ") })
     }
 
     /// Story 76 and stories 67–68 read differently to a person, so each says its

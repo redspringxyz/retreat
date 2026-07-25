@@ -41,14 +41,13 @@ struct NotificationEdges: Sendable {
     mutating func notifications(for status: DaemonStatus) -> [RetreatNotification] {
         var raised: [RetreatNotification] = []
 
+        // A crossing only counts as news while a Commitment is running: that is
+        // the case where Retreat would otherwise be believed to be enforcing
+        // something (ADR 0018, ui-spec §14). A fail-open Mac with nothing
+        // running still gets the full treatment in the window.
         let reason = status.enforcement.degradedReason
-        if let reason, wasDegraded == false {
-            raised.append(
-                .becameDegraded(
-                    reason,
-                    subject: status.isActive ? .commitment : .noCommitment
-                )
-            )
+        if let reason, wasDegraded == false, status.isActive {
+            raised.append(.becameDegraded(reason))
         }
         wasDegraded = reason != nil
 

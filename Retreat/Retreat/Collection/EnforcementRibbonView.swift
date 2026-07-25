@@ -8,16 +8,15 @@ struct EnforcementRibbonView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(tint)
-                .frame(width: 8, height: 8)
-                .overlay {
-                    // Degraded is distinguished by more than color, so it stays
-                    // legible without it.
-                    if ribbon.tone == .degraded {
-                        Circle().strokeBorder(tint, lineWidth: 3)
-                    }
-                }
+            if ribbon.tone == .degraded {
+                // The same hatched mark the status card carries, so one state
+                // has one appearance wherever it is shown (ticket 0011).
+                DegradedMark(diameter: 9)
+            } else {
+                Circle()
+                    .fill(tint)
+                    .frame(width: 8, height: 8)
+            }
             Text(ribbon.label)
                 .font(.system(size: 12, weight: .semibold))
             Text("— \(ribbon.detail)")
@@ -36,7 +35,15 @@ struct EnforcementRibbonView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .background(tint.opacity(0.10))
+        .background {
+            // Degraded gets the hatch here too: on the collection window this
+            // ribbon is the only thing saying it (App Map decision #2).
+            if ribbon.tone == .degraded {
+                DegradedSurface()
+            } else {
+                tint.opacity(0.10)
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(ribbon.label). \(ribbon.detail)")
     }
@@ -47,7 +54,7 @@ struct EnforcementRibbonView: View {
         case .ready: .blue
         case .active: .green
         // Amber, never red: enforcement may still be working (decision #2).
-        case .degraded: .orange
+        case .degraded: DegradedStyle.tint
         }
     }
 }

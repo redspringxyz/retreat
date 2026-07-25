@@ -93,14 +93,16 @@ struct EnforcementRibbonTests {
     /// The ribbon says the same thing the status card does, because both derive
     /// it from ``DegradedPresentation`` — one Degraded treatment, one wording
     /// (ui-spec §2 principle 6, ticket 0011).
-    @Test func theRibbonAndTheStatusCardShareOneDegradedWording() {
+    @Test func theRibbonAndTheStatusCardShareOneDegradedWording() throws {
         for reason in DegradedReason.allCases {
             let status = EnforcementStatus.active(
                 SampleCollection.commitment(health: .degraded, reason: reason)
             )
+            let presentation = try #require(status.degradedPresentation)
             let ribbon = EnforcementRibbon.describing(status)
 
-            #expect(ribbon.detail == status.degradedPresentation?.detail)
+            #expect(ribbon.detail == presentation.detail)
+            #expect(ribbon.label == presentation.label)
             #expect(ribbon.tone == .degraded)
         }
     }

@@ -150,16 +150,12 @@ struct CollectionWindow: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(viewModel.startCommitmentUnavailableReason != nil)
             } else {
-                // No start entry point at all — not a disabled one. Retreat has
-                // no evidence it can enforce anything, so the path does not
-                // exist to be pressed (ADR 0014, ADR 0018, ticket 0011).
-                Text(
-                    viewModel.setupGate == nil
-                        ? viewModel.startCommitmentUnavailableReason ?? ""
-                        : SetupGateCopy.collectionStillEditable
-                )
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
+                // No start entry point at all — not a disabled one. The
+                // end-to-end enforcement test has not passed, so the path does
+                // not exist to be pressed (ADR 0014, ticket 0011).
+                Text(viewModel.startEntryPointAbsentNote)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16))

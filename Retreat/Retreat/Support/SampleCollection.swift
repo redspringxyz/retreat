@@ -140,6 +140,24 @@ enum SampleCollection {
         )
     }
 
+    // MARK: - Hard states
+
+    /// Every Degraded variant a surface can be handed: the three reasons the
+    /// daemon states, plus the `nil` it never sends but a hand-built value can,
+    /// across both subjects. One definition, so a sweep cannot quietly cover
+    /// fewer variants than it claims to.
+    static var everyDegradedPresentation: [DegradedPresentation] {
+        let reasons: [DegradedReason?] = [nil] + DegradedReason.allCases.map { $0 }
+        return DegradedSubject.allCases.flatMap { subject in
+            reasons.map { DegradedPresentation.describing($0, subject: subject) }
+        }
+    }
+
+    /// Every notification Retreat can ever send (ui-spec §14).
+    static var everyNotification: [RetreatNotification] {
+        DegradedReason.allCases.map { .becameDegraded($0) } + [.commitmentEnded]
+    }
+
     // MARK: - Models
 
     static func viewModel(

@@ -62,65 +62,95 @@ struct DegradedPresentation: Hashable, Sendable {
     /// blocking is in effect (ADR 0018).
     let claimsEnforcementIsInEffect: Bool
 
+    /// The lead sentence plus the wireframe's reassurance, when there is a
+    /// Commitment to reassure anybody about (Hard States D1). `nil` when there
+    /// isn't, so no copy claims a Commitment that is not there.
+    var reassurance: String? {
+        guard subject == .commitment else { return nil }
+        return detail + " " + DegradedCopy.commitmentStillRunning
+    }
+
     /// Everything this presentation says, for the sweeps that read all of it.
     var everyLine: [String] {
-        [label, headline, detail, hint, statusHeading, statusValue]
+        [label, headline, detail, hint, statusHeading, statusValue] + [reassurance].compactMap { $0 }
     }
 
     static func describing(
         _ reason: DegradedReason?,
         subject: DegradedSubject
     ) -> DegradedPresentation {
-        DegradedPresentation(
+        let words = sentences(reason, subject)
+        return DegradedPresentation(
             reason: reason,
             subject: subject,
             label: DegradedCopy.label,
-            headline: subject == .commitment
-                ? DegradedCopy.commitmentHeadline
-                : DegradedCopy.noCommitmentHeadline,
-            detail: detail(reason, subject),
-            hint: hint(reason, subject),
+            headline: words.headline,
+            detail: words.detail,
+            hint: words.hint,
             statusHeading: DegradedCopy.statusHeading,
             statusValue: DegradedCopy.retrying,
             claimsEnforcementIsInEffect: reason != .failedOpen
         )
     }
 
-    private static func detail(_ reason: DegradedReason?, _ subject: DegradedSubject) -> String {
-        switch (subject, reason) {
-        case (.commitment, .failedOpen):
-            DegradedCopy.commitmentFailedOpen
-        case (.commitment, _):
-            DegradedCopy.commitmentCannotVerify
-        case (.noCommitment, .failedOpen):
-            DegradedCopy.noCommitmentFailedOpen
-        case (.noCommitment, .pathUnverified):
-            DegradedCopy.noCommitmentPathUnverified
-        case (.noCommitment, .recoveringFromCorruption):
-            DegradedCopy.noCommitmentRecovering
-        case (.noCommitment, .none):
-            DegradedCopy.noCommitmentCannotVerify
-        }
-    }
-
-    private static func hint(_ reason: DegradedReason?, _ subject: DegradedSubject) -> String {
+    /// The whole (subject × reason) grid in one switch.
+    ///
+    /// One switch rather than two, so a reason cannot be given a lead sentence
+    /// and quietly keep somebody else's hint: the compiler makes each cell state
+    /// both halves of what it says.
+    private static func sentences(
+        _ reason: DegradedReason?,
+        _ subject: DegradedSubject
+    ) -> (headline: String, detail: String, hint: String) {
         switch (subject, reason) {
         case (.commitment, .pathUnverified):
-            DegradedCopy.commitmentPathHint
+            (
+                DegradedCopy.pathHeadline,
+                DegradedCopy.commitmentCannotVerify,
+                DegradedCopy.commitmentPathHint
+            )
         case (.commitment, .recoveringFromCorruption):
-            DegradedCopy.commitmentRecoveringHint
+            (
+                DegradedCopy.recoveringHeadline,
+                DegradedCopy.commitmentCannotVerify,
+                DegradedCopy.commitmentRecoveringHint
+            )
         case (.commitment, .failedOpen):
-            DegradedCopy.commitmentFailedOpenHint
+            (
+                DegradedCopy.failedOpenHeadline,
+                DegradedCopy.commitmentFailedOpen,
+                DegradedCopy.commitmentFailedOpenHint
+            )
         case (.commitment, .none):
-            DegradedCopy.automaticRecoveryHint
+            (
+                DegradedCopy.commitmentHeadline,
+                DegradedCopy.commitmentCannotVerify,
+                DegradedCopy.automaticRecoveryHint
+            )
         case (.noCommitment, .pathUnverified):
-            DegradedCopy.noCommitmentPathHint
+            (
+                DegradedCopy.pathHeadline,
+                DegradedCopy.noCommitmentPathUnverified,
+                DegradedCopy.noCommitmentPathHint
+            )
         case (.noCommitment, .recoveringFromCorruption):
-            DegradedCopy.noCommitmentRecoveringHint
+            (
+                DegradedCopy.recoveringHeadline,
+                DegradedCopy.noCommitmentRecovering,
+                DegradedCopy.noCommitmentRecoveringHint
+            )
         case (.noCommitment, .failedOpen):
-            DegradedCopy.noCommitmentFailedOpenHint
+            (
+                DegradedCopy.failedOpenHeadline,
+                DegradedCopy.noCommitmentFailedOpen,
+                DegradedCopy.noCommitmentFailedOpenHint
+            )
         case (.noCommitment, .none):
-            DegradedCopy.automaticRecoveryHint
+            (
+                DegradedCopy.noCommitmentHeadline,
+                DegradedCopy.noCommitmentCannotVerify,
+                DegradedCopy.automaticRecoveryHint
+            )
         }
     }
 }
@@ -137,8 +167,17 @@ enum DegradedCopy {
     static let statusHeading = "Status"
     static let retrying = "Retrying…"
 
+    /// The wireframe's line (Hard States D1), used when no reason accompanied
+    /// the verdict.
     static let commitmentHeadline = "Degraded — can’t verify protection"
     static let noCommitmentHeadline = "Degraded — can’t verify enforcement"
+
+    // A headline per reason, because the headline is also the notification's
+    // title: two causes that read identically there would be two notifications
+    // a person cannot tell apart (ticket 0011 scope item 5).
+    static let pathHeadline = "Degraded — can’t verify through this network path"
+    static let recoveringHeadline = "Degraded — restoring what it enforces"
+    static let failedOpenHeadline = "Degraded — not blocking right now"
 
     /// The sentence ui-spec §11 and the Hard States wireframe both lead with.
     static let commitmentCannotVerify =
@@ -202,6 +241,16 @@ enum DegradedCopy {
     static let noCommitmentFailedOpenHint =
         "Retreat isn’t making any Website unavailable right now — nothing is needed from you: "
         + "Retreat retries on its own."
+
+    /// The wireframe's reassurance (Hard States D1), minus the clause that used
+    /// a word the Degraded copy may not use. Nothing about the Commitment has
+    /// weakened; only Retreat's evidence has.
+    static let commitmentStillRunning = "Your Commitment is still running."
+
+    /// What to call the Scope when Retreat is not making it unavailable. The
+    /// healthy heading says "Websites that are blocked", which is a claim, and
+    /// a failed-open Commitment may not make it (ADR 0018).
+    static let scopeHeadingWhileNotBlocking = "Scope — Websites in your Commitment"
 
     /// The strengthen heading while Degraded. The point of saying it out loud:
     /// Degraded takes nothing away, and the Commitment can still be made

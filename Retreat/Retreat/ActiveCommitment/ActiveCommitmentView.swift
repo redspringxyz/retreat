@@ -10,6 +10,9 @@ import SwiftUI
 /// exist (ADR 0004). The three buttons at the bottom come from
 /// ``StrengthenVerb/allCases``, so a fourth cannot be added by editing a view.
 struct ActiveCommitmentView: View {
+    /// Healthy is calm green; Degraded is ``DegradedStyle`` and nothing else.
+    private static let healthyTint = Color.green
+
     @Bindable var model: ActiveCommitmentModel
 
     var body: some View {
@@ -28,7 +31,7 @@ struct ActiveCommitmentView: View {
             if model.isDegraded {
                 DegradedSurface()
             } else {
-                Color.green.opacity(0.08)
+                Self.healthyTint.opacity(0.08)
             }
         }
         .overlay(alignment: .bottom) { Divider() }
@@ -45,7 +48,7 @@ struct ActiveCommitmentView: View {
         } else {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(Color.green)
+                    .fill(Self.healthyTint)
                     .frame(width: 9, height: 9)
                 Text(model.healthBadge)
                     .font(.system(size: 13, weight: .bold))
@@ -155,7 +158,7 @@ struct ActiveCommitmentView: View {
     private var scope: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                SectionHeading(ActiveCommitmentCopy.scopeHeading)
+                SectionHeading(model.scopeHeading)
                 Text(counted(model.scopeDomains.count, "Website", "Websites"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -214,7 +217,6 @@ struct ActiveCommitmentView: View {
             }
         }
     }
-
 }
 
 /// The small uppercase label above a block of facts. One definition, so the
