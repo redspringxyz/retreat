@@ -10,7 +10,6 @@ import RetreatIPC
 import RetreatStorage
 import SwiftUI
 
-@main
 struct RetreatApp: App {
     /// The requirement this process demands of the daemon it talks to.
     ///

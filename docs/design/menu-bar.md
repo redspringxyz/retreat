@@ -36,6 +36,28 @@ Two things follow from being in the same process:
   to Idle when it adopts an expired status, rather than the status card doing it,
   because the menu bar can be the only surface on screen (App Map decision #7).
 
+### The entry point is written out
+
+`Retreat/Retreat/main.swift` replaces `@main`, and picks between `RetreatApp`
+and a bare `TestHostApp` on `MenuBarVisibility.isTestHost`.
+
+The unit tests are hosted by the app, and **declaring** a `MenuBarExtra` scene
+sets up the status bar machinery — an `isInserted` of `false` does not prevent
+it. On a machine without an interactive window session that never completes: CI
+sat through the whole six-minute launch timeout and reported *"test runner never
+began executing tests after launching"*, where a developer Mac passes. Bisected
+on CI — removing the scene took the job from a 7-minute timeout to 1m52s green.
+
+SwiftUI has no way to leave a scene out of a `some Scene` body (`SceneBuilder`
+has no `buildOptional`; the compiler fails to even produce a diagnostic), so the
+choice is made one level up, where it is a plain `if`.
+
+Nothing is lost. Everything the menu bar decides lives in `MenuBarPresentation`
+and `MenuBarRouting`, which are tested directly, and a test host that does not
+run the shipping composition also does not open an XPC connection to the daemon
+or hold a notification centre. `MenuBarPresentationTests.theseTestsRunInATestHost`
+asserts the premise, so the detection cannot quietly stop working.
+
 ## The glyph
 
 One enclosure — a rounded square — drawn in four fills (App Map decision #6):

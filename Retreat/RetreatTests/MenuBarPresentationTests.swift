@@ -130,6 +130,16 @@ struct MenuBarPresentationTests {
         }
     }
 
+    // MARK: - Visibility
+
+    /// The premise `main.swift` rests on: this bundle really is running inside
+    /// a test host, so the entry point really does take the branch that leaves
+    /// the `MenuBarExtra` scene out. Without this, the detection could silently
+    /// stop working and the only symptom would be CI hanging again.
+    @Test func theseTestsRunInATestHost() {
+        #expect(MenuBarVisibility.isTestHost)
+    }
+
     // MARK: - The glyph's companion text
 
     /// The wireframe's "solid + time" (Hard States D2). Only Active carries a
