@@ -67,16 +67,52 @@ final class ManualNetworkPathObserver: NetworkPathObserving, @unchecked Sendable
     }
 }
 
-/// Counts how many times the retry loop waited, and never actually waits.
+/// Records what the retry loop waited for, and returns at once so a test does
+/// not spend real minutes on a backoff.
+///
+/// After `limit` waits it parks instead, so a loop whose recovery never
+/// succeeds cannot spin for the rest of the test process.
 final class NapLog: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [TimeInterval] = []
+    private let limit: Int
+
+    init(limit: Int = 3) {
+        self.limit = limit
+    }
 
     var delays: [TimeInterval] { lock.withLock { recorded } }
 
     func nap(_ seconds: TimeInterval) async throws {
-        lock.withLock { recorded.append(seconds) }
+        let count = lock.withLock {
+            recorded.append(seconds)
+            return recorded.count
+        }
+        if count > limit { try await Task.sleep(for: .seconds(60)) }
         await Task.yield()
+    }
+}
+
+/// Breaks enforcement from *inside* the probe, then reports that all is well —
+/// the exact interleaving the coordinator's verdict epoch exists for.
+final class BreakingEnforcementVerifier: EnforcementVerifying, @unchecked Sendable {
+    private let lock = NSLock()
+    private var target: EnforcementHealthCoordinator?
+    private var hasBroken = false
+
+    func attach(to coordinator: EnforcementHealthCoordinator) {
+        lock.withLock { target = coordinator }
+    }
+
+    func verifyEnforcement(of scope: Scope?) async -> EnforcementVerification {
+        let shouldBreak = lock.withLock {
+            defer { hasBroken = true }
+            return !hasBroken
+        }
+        if shouldBreak, let target = lock.withLock({ target }) {
+            await target.reportEnforcementFault(.failedOpen)
+        }
+        return .verified
     }
 }
 
@@ -507,6 +543,134 @@ struct EnforcementHealthCoordinatorTests {
         #expect(events.degradedTransitions == 1)
     }
 
+    // MARK: - Recovering from fail-open
+
+    /// Story 68: recovery has to *attempt to recover valid active Scope state*.
+    /// Writing the idle state Retreat failed open into would overwrite the very
+    /// records recovery is supposed to be reading, turning a transient double
+    /// read failure into a permanent loss of the Commitment.
+    @Test("Recovery after failing open re-reads the records rather than overwriting them")
+    func failOpenRecoveryRereadsRatherThanOverwrites() async throws {
+        let (store, current, lastKnownGood) = try await daemonWithHistory()
+        current.inject(.unreadable)
+        lastKnownGood.inject(.unreadable)
+
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+        let health = coordinator(
+            authority: restarted,
+            verifier: ScriptedEnforcementVerifier(answers: [.verified]),
+            events: HealthEventLog()
+        )
+        await health.restoreEnforcement()
+        #expect(await restarted.status().commitment == .idle)
+
+        // The volume comes back.
+        current.heal()
+        lastKnownGood.heal()
+        #expect(await health.attemptRecovery() == true)
+
+        // The Commitment is back — with the current record's generation, not an
+        // idle record written over the top of it.
+        guard case .active(let commitment) = await restarted.status().commitment else {
+            Issue.record("Expected the Commitment to be recovered once the records were readable")
+            return
+        }
+        #expect(commitment.scopeGeneration == 2)
+        #expect(commitment.scope == [try domain("reddit.com"), try domain("youtube.com")])
+        #expect(await restarted.status().enforcement == .healthy)
+    }
+
+    @Test("A Commitment recovered after failing open is announced, so its Scope is republished")
+    func recoveredCommitmentIsAnnounced() async throws {
+        let (store, current, lastKnownGood) = try await daemonWithHistory()
+        current.inject(.unreadable)
+        lastKnownGood.inject(.unreadable)
+
+        let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let filter = FilterArmingCoordinator(
+            authority: restarted,
+            configuration: RecordingFilterConfiguration(),
+            directives: directives,
+            clock: { self.activation }
+        )
+        await filter.publishCurrentScope()
+        #expect(try directives.load()?.isEnforcing == false)
+
+        let health = coordinator(authority: restarted, events: HealthEventLog())
+        await health.restoreEnforcement()
+        current.heal()
+        lastKnownGood.heal()
+        _ = await health.attemptRecovery()
+
+        #expect(try directives.load()?.isEnforcing == true)
+        #expect(try directives.load()?.generation == 2)
+    }
+
+    // MARK: - Durable writes
+
+    /// A Commitment whose state has stopped being written down is one a restart
+    /// would lose. ADR 0018 forbids reporting that as healthy.
+    @Test("A durable write that fails during a Commitment enters Degraded")
+    func failedDurableWriteDegrades() async throws {
+        let current = FaultInjectingCheckpointStore()
+        let authority = CommitmentAuthority(
+            durableState: DurableCommitmentStore(
+                current: current, lastKnownGood: FaultInjectingCheckpointStore()),
+            clock: { self.activation }
+        )
+        let events = HealthEventLog()
+        let health = coordinator(authority: authority, events: events)
+        await health.restoreEnforcement()
+        await authority.setFaultReporter(health)
+        _ = try await authority.activate(try request("reddit.com"))
+        #expect(await authority.status().enforcement == .healthy)
+
+        current.inject(.unwritable)
+        _ = try await authority.strengthen(.websites([try domain("youtube.com")]))
+
+        // The request still succeeded — refusing it would be the one outcome
+        // that weakens the Commitment — and the strengthened Scope is in force.
+        #expect(await authority.status().commitment.activeGeneration == 2)
+        try await waitUntil {
+            await authority.status().enforcement == .degraded(.recoveringFromCorruption)
+        }
+        #expect(events.degradedTransitions == 1)
+    }
+
+    // MARK: - Stale verdicts
+
+    /// A probe that started before something broke describes a state Retreat
+    /// has left. Letting it land would claim health on stale evidence.
+    @Test("A verification that passes after a newer fault does not claim health")
+    func staleVerificationDoesNotOverwriteANewerFault() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        _ = try await authority.activate(try request("reddit.com"))
+        let events = HealthEventLog()
+        let verifier = BreakingEnforcementVerifier()
+        // The retry loop is parked for the duration, so the only probe that
+        // runs is the one this test drives.
+        let health = EnforcementHealthCoordinator(
+            authority: authority,
+            verifier: verifier,
+            paths: ManualNetworkPathObserver(),
+            nap: { _ in try await Task.sleep(for: .seconds(60)) },
+            onHealthEvent: { events.append($0) }
+        )
+        verifier.attach(to: health)
+        await health.restoreEnforcement()
+        await health.reportEnforcementFault(.recoveringFromCorruption)
+
+        // The probe reports success — but enforcement broke while it was out,
+        // so its answer describes a Retreat that no longer exists.
+        #expect(await health.attemptRecovery() == false)
+
+        #expect(await health.health == .degraded(.failedOpen))
+        #expect(await authority.status().enforcement == .degraded(.failedOpen))
+        #expect(events.degradedTransitions == 1)
+        #expect(events.events.contains(.returnedToHealthy) == false)
+    }
+
     // MARK: - Degraded is never a lever
 
     @Test("Degraded changes nothing about the Commitment itself")
@@ -549,5 +713,11 @@ extension CommitmentStatus {
     var activeHealth: CommitmentHealth? {
         guard case .active(let commitment) = self else { return nil }
         return commitment.health
+    }
+
+    /// The active Commitment's Scope generation, or `nil` when none is running.
+    var activeGeneration: Int? {
+        guard case .active(let commitment) = self else { return nil }
+        return commitment.scopeGeneration
     }
 }

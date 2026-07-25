@@ -168,14 +168,21 @@ public actor FilterArmingCoordinator {
     /// reach.
     final class DeliveredScope: @unchecked Sendable {
         private let lock = NSLock()
-        private var delivered: Scope??
+        /// `nil` is a real value here — the idle directive — so "nothing has
+        /// been delivered yet" needs its own flag rather than a second layer of
+        /// optionality.
+        private var scope: Scope?
+        private var hasDelivered = false
 
         func matches(_ scope: Scope?) -> Bool {
-            lock.withLock { delivered.map { $0 == scope } ?? false }
+            lock.withLock { hasDelivered && self.scope == scope }
         }
 
         func record(_ scope: Scope?) {
-            lock.withLock { delivered = .some(scope) }
+            lock.withLock {
+                self.scope = scope
+                hasDelivered = true
+            }
         }
     }
 

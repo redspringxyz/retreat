@@ -71,6 +71,11 @@ let authority = CommitmentAuthority(durableState: .file())
 // claim about the state it just recovered.
 let health = EnforcementHealthCoordinator(authority: authority)
 
+// Wired back the other way too, so a durable write that fails while a Commitment
+// is running becomes a Degraded status with recovery retrying, rather than a
+// record that quietly stopped being written.
+Task { await authority.setFaultReporter(health) }
+
 // The daemon's clock, and the only thing that consumes a Commitment's remaining
 // duration (ADR 0015). Its defaults are the production choices: the sleep-aware
 // `mach_continuous_time()` counter, the real wall clock — used only to render the
@@ -109,6 +114,12 @@ let filterCoordinator = FilterArmingCoordinator(
 // and blocking main until it finished would be a deadlock rather than a
 // guarantee; the daemon's own status stays honest in the meantime, since health
 // only reaches healthy once restoration has settled.
+//
+// The wait is bounded. A root daemon that never answers XPC is worse than one
+// that answers a moment early: the status it would give is truthful either way,
+// because the authority reports Degraded for any state it has not put back in
+// force, so the deadline costs honesty nothing and buys a daemon that always
+// comes up.
 let enforcementRestored = DispatchSemaphore(value: 0)
 Task {
     await filterCoordinator.publishCurrentScope()
@@ -118,7 +129,7 @@ Task {
     // Arming happens after the wait is released, never inside it.
     await filterCoordinator.start()
 }
-enforcementRestored.wait()
+_ = enforcementRestored.wait(timeout: .now() + .seconds(10))
 
 let service = DaemonXPCService(authority: authority, codeSigningRequirement: clientRequirement)
 service.listenForever()
