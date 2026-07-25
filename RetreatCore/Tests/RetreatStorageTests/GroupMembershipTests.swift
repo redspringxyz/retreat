@@ -6,8 +6,13 @@ import Testing
 
 @MainActor
 struct GroupMembershipTests {
+    let directory: StoreDirectory
+
+    init() throws {
+        directory = try StoreDirectory()
+    }
+
     @Test func websiteBelongsToZeroOneOrSeveralGroupsAcrossRestarts() throws {
-        let directory = try StoreDirectory()
         let store = CollectionStore(directory: directory.url)
         let social = store.createGroup(named: "Social")
         let news = store.createGroup(named: "News")
@@ -27,8 +32,21 @@ struct GroupMembershipTests {
         #expect(reopened.ungroupedWebsites.map(\.domain.name) == ["youtube.com"])
     }
 
+    @Test func websiteCanBeAddedToAndRemovedFromAGroupOneGroupAtATime() throws {
+        let store = CollectionStore(directory: directory.url)
+        let social = store.createGroup(named: "Social")
+        let news = store.createGroup(named: "News")
+        store.addWebsite(domain: domain("reddit.com"))
+
+        try store.addWebsite(domain("reddit.com"), toGroup: social.id)
+        try store.addWebsite(domain("reddit.com"), toGroup: news.id)
+        try store.removeWebsite(domain("reddit.com"), fromGroup: social.id)
+
+        #expect(store.website(for: domain("reddit.com"))?.groups == [news.id])
+    }
+
     @Test func membershipEditsRejectAGroupThatIsNotInTheCollection() throws {
-        let store = CollectionStore(directory: try StoreDirectory().url)
+        let store = CollectionStore(directory: directory.url)
         store.addWebsite(domain: domain("reddit.com"))
         let strangerID = Group.ID()
 
@@ -41,7 +59,6 @@ struct GroupMembershipTests {
     }
 
     @Test func groupCanBeRenamedWithoutDisturbingMembership() throws {
-        let directory = try StoreDirectory()
         let store = CollectionStore(directory: directory.url)
         let social = store.createGroup(named: "Social")
         store.addWebsite(domain: domain("reddit.com"))
@@ -52,5 +69,14 @@ struct GroupMembershipTests {
         let reopened = CollectionStore(directory: directory.url)
         #expect(reopened.groups.map(\.name) == ["Time sinks"])
         #expect(reopened.websites(inGroup: social.id).map(\.domain.name) == ["reddit.com"])
+    }
+
+    @Test func renamingAnUnknownGroupIsRejected() throws {
+        let store = CollectionStore(directory: directory.url)
+        let strangerID = Group.ID()
+
+        #expect(throws: CollectionMutationError.unknownGroup(strangerID)) {
+            try store.renameGroup(strangerID, to: "Nowhere")
+        }
     }
 }

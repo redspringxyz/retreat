@@ -53,8 +53,8 @@ struct StoredPreferences: StoredDocument {
     let schemaVersion: Int
     var preferences: Preferences
 
-    init(preferences: Preferences, schemaVersion: Int = Self.currentSchemaVersion) {
-        self.schemaVersion = schemaVersion
+    init(preferences: Preferences) {
+        self.schemaVersion = Self.currentSchemaVersion
         self.preferences = preferences
     }
 }

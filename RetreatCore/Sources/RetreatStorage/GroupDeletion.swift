@@ -39,12 +39,14 @@ public struct GroupDeletionResult: Hashable, Sendable {
     /// and never a Website shared with another Group.
     public let deletedWebsites: [Website]
 
-    /// Websites that survived with this classification removed.
-    public let unclassifiedWebsites: [Website]
+    /// Websites that were in the Group and stayed in the collection, as they
+    /// are now: this Group is already gone from their membership, and any other
+    /// Group they belong to is untouched.
+    public let keptWebsites: [Website]
 
-    public init(group: Group, deletedWebsites: [Website], unclassifiedWebsites: [Website]) {
+    public init(group: Group, deletedWebsites: [Website], keptWebsites: [Website]) {
         self.group = group
         self.deletedWebsites = deletedWebsites
-        self.unclassifiedWebsites = unclassifiedWebsites
+        self.keptWebsites = keptWebsites
     }
 }

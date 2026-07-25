@@ -10,38 +10,42 @@ import Testing
 /// Group always survive (stories 14–16).
 @MainActor
 struct GroupDeletionTests {
-    /// social: reddit (also news), youtube (exclusive) — plus ungrouped wikipedia.
-    private func makeStore(in directory: StoreDirectory) throws -> (
-        store: CollectionStore, social: Group, news: Group
-    ) {
-        let store = CollectionStore(directory: directory.url)
-        let social = store.createGroup(named: "Social")
-        let news = store.createGroup(named: "News")
+    let directory: StoreDirectory
+    let store: CollectionStore
+    let social: Group
+    let news: Group
+
+    /// Social holds reddit.com (shared with News) and youtube.com (exclusive).
+    /// wikipedia.org is in no Group at all.
+    init() throws {
+        directory = try StoreDirectory()
+        store = CollectionStore(directory: directory.url)
+        social = store.createGroup(named: "Social")
+        news = store.createGroup(named: "News")
         store.addWebsite(domain: domain("reddit.com"))
         store.addWebsite(domain: domain("youtube.com"))
         store.addWebsite(domain: domain("wikipedia.org"))
         try store.setGroups([social.id, news.id], forWebsite: domain("reddit.com"))
         try store.setGroups([social.id], forWebsite: domain("youtube.com"))
-        return (store, social, news)
     }
 
     @Test func deletionImpactSeparatesExclusiveFromSharedWebsites() throws {
-        let directory = try StoreDirectory()
-        let (store, social, _) = try makeStore(in: directory)
-
         let impact = try store.deletionImpact(ofGroup: social.id)
 
         #expect(impact.exclusiveWebsites.map(\.domain.name) == ["youtube.com"])
+        #expect(impact.exclusiveWebsiteCount == 1)
         #expect(impact.sharedWebsites.map(\.domain.name) == ["reddit.com"])
+        #expect(impact.sharedWebsiteCount == 1)
     }
 
     @Test func deletingAGroupRemovesOnlyTheClassificationByDefault() throws {
-        let directory = try StoreDirectory()
-        let (store, social, news) = try makeStore(in: directory)
-
         let result = try store.deleteGroup(social.id)
 
         #expect(result.deletedWebsites.isEmpty)
+        #expect(result.keptWebsites.map(\.domain.name) == ["reddit.com", "youtube.com"])
+        // Reported as they are now: the deleted Group is gone from membership.
+        #expect(result.keptWebsites.map(\.groups) == [[news.id], []])
+
         let reopened = CollectionStore(directory: directory.url)
         #expect(reopened.groups.map(\.name) == ["News"])
         #expect(reopened.websites.map(\.domain.name) == [
@@ -52,23 +56,28 @@ struct GroupDeletionTests {
     }
 
     @Test func optingInDeletesExclusiveWebsitesAndSharedOnesSurvive() throws {
-        let directory = try StoreDirectory()
-        let (store, social, news) = try makeStore(in: directory)
-
         let result = try store.deleteGroup(social.id, alsoDeletingExclusiveWebsites: true)
 
         #expect(result.deletedWebsites.map(\.domain.name) == ["youtube.com"])
+        #expect(result.keptWebsites.map(\.domain.name) == ["reddit.com"])
+
         let reopened = CollectionStore(directory: directory.url)
         #expect(reopened.websites.map(\.domain.name) == ["reddit.com", "wikipedia.org"])
         #expect(reopened.website(for: domain("reddit.com"))?.groups == [news.id])
     }
 
+    @Test func deletingAGroupNeverTouchesWebsitesOutsideIt() throws {
+        try store.deleteGroup(social.id, alsoDeletingExclusiveWebsites: true)
+
+        #expect(store.website(for: domain("wikipedia.org"))?.groups == [])
+        #expect(store.websites(inGroup: news.id).map(\.domain.name) == ["reddit.com"])
+    }
+
     @Test func deletingAnUnknownGroupIsRejected() throws {
-        let store = CollectionStore(directory: try StoreDirectory().url)
         let strangerID = Group.ID()
 
         #expect(throws: CollectionMutationError.unknownGroup(strangerID)) {
-            _ = try store.deleteGroup(strangerID)
+            try store.deleteGroup(strangerID)
         }
     }
 
@@ -76,12 +85,10 @@ struct GroupDeletionTests {
     /// it. The store holds no Commitment state, so there is nothing for a
     /// collection edit to reach.
     @Test func collectionEditsCannotAlterAnAlreadyResolvedScope() throws {
-        let directory = try StoreDirectory()
-        let (store, social, _) = try makeStore(in: directory)
         let scope = Scope.resolving(.groups(NonEmptySet(social.id)), from: store.websites)
 
-        _ = try store.deleteGroup(social.id, alsoDeletingExclusiveWebsites: true)
-        _ = store.deleteWebsite(domain("reddit.com"))
+        try store.deleteGroup(social.id, alsoDeletingExclusiveWebsites: true)
+        store.deleteWebsite(domain("reddit.com"))
 
         #expect(scope.domains == [domain("reddit.com"), domain("youtube.com")])
         #expect(scope.covers(domain("www.youtube.com")))

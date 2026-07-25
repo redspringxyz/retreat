@@ -8,11 +8,12 @@ import Testing
 /// Website, Group, and preference configuration. This suite is the guard — it
 /// fails when any other shape of field appears on disk, including anything
 /// history-, analytics-, or streak-shaped, and including Commitment or Scope
-/// state (which belongs to the daemon, tickets 0003/0006).
+/// state, which belongs to the daemon (tickets 0003/0006).
 @MainActor
 struct PersistedDataPrivacyTests {
-    /// Every key the store is allowed to write, at any depth.
-    static let allowedKeys: Set<String> = [
+    /// Every field name the store is allowed to write, at any depth. Adding to
+    /// this list is a deliberate act that has to be weighed against ADR 0011.
+    static let allowedFieldNames: Set<String> = [
         // collection.json
         "schemaVersion", "websites", "groups", "domain", "id", "name",
         // preferences.json
@@ -21,15 +22,16 @@ struct PersistedDataPrivacyTests {
     ]
 
     /// Field-name shapes that would mean Retreat had started keeping a record
-    /// of behavior, or had taken over state the daemon owns.
-    static let forbiddenFragments = [
+    /// of behavior, or had taken over state the daemon owns. Matched against
+    /// field names only — never against the user's own domains or Group names.
+    static let forbiddenFieldNameFragments = [
         "history", "analytic", "telemetry", "metric", "event", "streak", "usage",
         "statistic", "saved", "visit", "attempt", "blocked", "dns", "flow",
         "browse", "session", "commitment", "scope", "endtime", "remaining",
         "duration", "activation", "degraded", "lastseen", "lastopened", "count",
     ]
 
-    @Test func persistedFilesContainOnlyCollectionAndPreferenceData() throws {
+    @Test func persistedFilesContainOnlyCollectionAndPreferenceFields() throws {
         let directory = try StoreDirectory()
         let store = CollectionStore(directory: directory.url)
 
@@ -50,19 +52,20 @@ struct PersistedDataPrivacyTests {
         store.preferences.launchesAtLogin = true
 
         for fileName in ["collection.json", "preferences.json"] {
-            let text = try #require(
-                String(data: try directory.contents(of: fileName), encoding: .utf8))
-            let keys = Self.keys(in: try JSONSerialization.jsonObject(with: try directory.contents(of: fileName)))
+            let fields = Self.fieldNames(
+                in: try JSONSerialization.jsonObject(with: try directory.contents(of: fileName)))
 
-            #expect(
-                keys.subtracting(Self.allowedKeys).isEmpty,
-                "\(fileName) has unexpected fields: \(keys.subtracting(Self.allowedKeys).sorted())"
-            )
-            for fragment in Self.forbiddenFragments {
-                #expect(
-                    !text.lowercased().contains(fragment),
-                    "\(fileName) mentions \"\(fragment)\""
-                )
+            let unexpected = fields.subtracting(Self.allowedFieldNames)
+            #expect(unexpected.isEmpty, "\(fileName) has unexpected fields: \(unexpected.sorted())")
+
+            for field in fields {
+                let lowercased = field.lowercased()
+                for fragment in Self.forbiddenFieldNameFragments {
+                    #expect(
+                        !lowercased.contains(fragment),
+                        "\(fileName) has a \"\(fragment)\"-shaped field: \(field)"
+                    )
+                }
             }
         }
     }
@@ -81,13 +84,27 @@ struct PersistedDataPrivacyTests {
         )
     }
 
+    /// A Website or Group whose own name happens to contain one of the
+    /// forbidden fragments is ordinary user data, and must persist untouched.
+    @Test func userDataThatLooksLikeAForbiddenFieldIsStillStored() throws {
+        let directory = try StoreDirectory()
+        let store = CollectionStore(directory: directory.url)
+
+        store.addWebsite(domain: domain("account.google.com"))
+        store.createGroup(named: "Sessions")
+
+        let reopened = CollectionStore(directory: directory.url)
+        #expect(reopened.websites.map(\.domain.name) == ["account.google.com"])
+        #expect(reopened.groups.map(\.name) == ["Sessions"])
+    }
+
     /// Every object key in a decoded JSON value, at any depth.
-    private static func keys(in value: Any) -> Set<String> {
+    private static func fieldNames(in value: Any) -> Set<String> {
         switch value {
         case let object as [String: Any]:
-            object.reduce(into: Set(object.keys)) { $0.formUnion(keys(in: $1.value)) }
+            object.reduce(into: Set(object.keys)) { $0.formUnion(fieldNames(in: $1.value)) }
         case let array as [Any]:
-            array.reduce(into: Set()) { $0.formUnion(keys(in: $1)) }
+            array.reduce(into: Set()) { $0.formUnion(fieldNames(in: $1)) }
         default:
             []
         }

@@ -7,15 +7,20 @@ import Testing
 /// launch at login (off by default, story 65), and the automatic update check.
 @MainActor
 struct PreferencesTests {
+    let directory: StoreDirectory
+
+    init() throws {
+        directory = try StoreDirectory()
+    }
+
     @Test func launchAtLoginIsOffByDefault() throws {
-        let store = CollectionStore(directory: try StoreDirectory().url)
+        let store = CollectionStore(directory: directory.url)
 
         #expect(store.preferences.launchesAtLogin == false)
         #expect(store.preferences == Preferences())
     }
 
     @Test func preferenceChangesSurviveRestart() throws {
-        let directory = try StoreDirectory()
         let store = CollectionStore(directory: directory.url)
 
         store.preferences.launchesAtLogin = true
@@ -30,7 +35,6 @@ struct PreferencesTests {
     }
 
     @Test func preferencesAreKeptSeparatelyFromTheCollection() throws {
-        let directory = try StoreDirectory()
         let store = CollectionStore(directory: directory.url)
         store.preferences.launchesAtLogin = true
         store.addWebsite(domain: domain("reddit.com"))
@@ -41,5 +45,21 @@ struct PreferencesTests {
 
         #expect(reopened.websites.isEmpty)
         #expect(reopened.preferences.launchesAtLogin)
+    }
+
+    /// A preference added by a later version reads back as its default rather
+    /// than making the whole file unusable.
+    @Test func unknownAndMissingPreferenceFieldsFallBackToDefaults() throws {
+        try directory.write(
+            #"{"schemaVersion": 1, "preferences": {"launchesAtLogin": true}}"#,
+            to: "preferences.json"
+        )
+
+        let store = CollectionStore(directory: directory.url)
+
+        #expect(store.preferences.launchesAtLogin)
+        #expect(store.preferences.showsMenuBarExtra)
+        #expect(store.preferences.checksForUpdatesAutomatically)
+        #expect(store.recoverableErrors.isEmpty)
     }
 }
