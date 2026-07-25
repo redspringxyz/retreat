@@ -20,9 +20,17 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     /// the refused-activation previews and tests use.
     var activationFailure: DaemonError?
 
+    /// When set, ``validateEnforcement()`` throws this — the hook for the
+    /// daemon being unreachable or unverifiable.
+    var validationFailure: DaemonError?
+
     /// Every activation this client was asked for, so a test can assert what
     /// crossed the seam.
     private(set) var activationRequests: [ActivationRequest] = []
+
+    /// How many times a readiness check was asked for, so a test can assert the
+    /// flow re-checks rather than remembering.
+    private(set) var validationRequests = 0
 
     init(
         currentStatus: DaemonStatus = DaemonStatus(observedAt: .now, commitment: .idle),
@@ -75,6 +83,16 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
 
     func extend(to newEndTime: ProjectedEndTime) async throws -> DaemonStatus {
         throw DaemonError.noActiveCommitment
+    }
+
+    /// The stub runs no check, so it reports the readiness it was given —
+    /// which, by default, is "never validated" (ADR 0014). A stub that answered
+    /// "proven" would let an unverified path look verified, which is the one
+    /// thing this seam exists to prevent.
+    func validateEnforcement() async throws -> DaemonStatus {
+        validationRequests += 1
+        if let validationFailure { throw validationFailure }
+        return currentStatus
     }
 
     /// Yields the current status once and finishes: this client is not

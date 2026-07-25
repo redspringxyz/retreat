@@ -1,5 +1,6 @@
 import Foundation
 import RetreatAuthority
+import RetreatCore
 import RetreatIPC
 
 // The root launch daemon: the sole local authority for Commitment state
@@ -55,8 +56,53 @@ func reportStatusThenExit() -> Never {
     exit(outcome.code)
 }
 
+/// Runs the end-to-end enforcement validation against the live daemon and
+/// prints the resulting readiness — the development loop's
+/// `dev-daemon.sh validate`, and the transcript the manual checklist in
+/// `docs/enforcement/validation.md` asks for.
+///
+/// Read-only in the sense that matters: the check lends the provider a
+/// temporary entry for a controlled domain and takes it away again. It cannot
+/// touch a Commitment's Scope, and its only effect on the daemon is to make it
+/// *more* or *less* willing to accept an activation — never to start, weaken,
+/// or end one.
+func validateEnforcementThenExit() -> Never {
+    final class Outcome: @unchecked Sendable {
+        var code: Int32 = 0
+    }
+
+    let outcome = Outcome()
+    let finished = DispatchSemaphore(value: 0)
+    let client = XPCCommitmentAuthorityClient(codeSigningRequirement: clientRequirement)
+
+    Task {
+        defer { finished.signal() }
+        do {
+            let status = try await client.validateEnforcement()
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            print(String(decoding: try encoder.encode(status.readiness), as: UTF8.self))
+            // A failed check is a successful run that reports a failure, and
+            // the exit status says so, so a checklist step can be scripted.
+            outcome.code = status.readiness.validation == .passed ? 0 : 2
+        } catch {
+            FileHandle.standardError.write(
+                Data("Could not reach the Retreat daemon: \(error)\n".utf8)
+            )
+            outcome.code = 1
+        }
+    }
+
+    finished.wait()
+    exit(outcome.code)
+}
+
 if CommandLine.arguments.dropFirst().contains("--report-status") {
     reportStatusThenExit()
+}
+
+if CommandLine.arguments.dropFirst().contains("--validate") {
+    validateEnforcementThenExit()
 }
 
 // State survives daemon restarts through two root-owned durable records: the
@@ -66,15 +112,49 @@ if CommandLine.arguments.dropFirst().contains("--report-status") {
 // state it could recover. Anti-rollback remains open in issue #8.
 let authority = CommitmentAuthority(durableState: .file())
 
+// The content filter's controller (ADR 0014, ticket 0005). It publishes the
+// Scope the provider enforces and arms the filter configuration while a
+// Commitment is active or a Retreat user interface is running. The UI half of
+// that condition is not wired yet — how the daemon learns a presentation
+// process is running is ticket 0014's — so today only an active Commitment
+// arms the filter, which is the safe half.
+//
+// Constructed before the health coordinator because the daemon's parts form a
+// ring: health verifies through ticket 0007's validator, which borrows its
+// ephemeral entry from this coordinator. The fault reporter is wired back below.
+let filterCoordinator = FilterArmingCoordinator(
+    authority: authority,
+    configuration: NEFilterManagerConfiguration()
+)
+
+// The end-to-end enforcement validation (ADR 0014, ticket 0007): it lends the
+// provider a temporary entry for a controlled domain, tries to reach it through
+// the ordinary network stack, and then tries the sibling that was never lent, so
+// "the filter dropped it" is never confused with "the network is down". The same
+// component answers all three questions the product asks — onboarding's test,
+// the pre-activation check, and ADR 0018's revalidation after a path change.
+let validator = EnforcementValidator(
+    lender: filterCoordinator,
+    path: filterCoordinator,
+    prober: URLSessionDiagnosticProber(),
+    recorder: authority
+)
+
 // Enforcement health (ADR 0018): the Degraded machine, the recovery retries, and
 // network-path revalidation. `restoreEnforcement()` settles what the daemon may
-// claim about the state it just recovered.
-let health = EnforcementHealthCoordinator(authority: authority)
+// claim about the state it just recovered. Its verifier is the validator above,
+// so a Degraded Commitment returns to healthy only on evidence that the real
+// path still drops what it is told to drop (story 73).
+let health = EnforcementHealthCoordinator(authority: authority, verifier: validator)
 
 // Wired back the other way too, so a durable write that fails while a Commitment
-// is running becomes a Degraded status with recovery retrying, rather than a
-// record that quietly stopped being written.
-Task { await authority.setFaultReporter(health) }
+// is running — or a filter configuration that will not arm — becomes a Degraded
+// status with recovery retrying, rather than a record that quietly stopped being
+// written.
+Task {
+    await authority.setFaultReporter(health)
+    await filterCoordinator.setFaultReporter(health)
+}
 
 // The daemon's clock, and the only thing that consumes a Commitment's remaining
 // duration (ADR 0015). Its defaults are the production choices: the sleep-aware
@@ -88,22 +168,6 @@ Task { await authority.setFaultReporter(health) }
 // stopping the clock is not a way to end a Commitment.
 let commitmentClock = CommitmentClock(authority: authority)
 Task { await commitmentClock.start() }
-
-// The content filter's controller (ADR 0014, ticket 0005). It publishes the
-// Scope the provider enforces and arms the filter configuration while a
-// Commitment is active or a Retreat user interface is running. The UI half of
-// that condition is not wired yet — how the daemon learns a presentation
-// process is running is ticket 0014's — so today only an active Commitment
-// arms the filter, which is the safe half.
-//
-// Started on a Task, like the clock above: `NEFilterManager` delivers its
-// completions on the main queue, so blocking main until arming finished would
-// be a deadlock, not a guarantee.
-let filterCoordinator = FilterArmingCoordinator(
-    authority: authority,
-    configuration: NEFilterManagerConfiguration(),
-    faults: health
-)
 
 // Restore enforcement *before* the Mach service starts answering. The
 // acceptance criterion is an ordering one — a restart must not report a healthy
@@ -131,5 +195,9 @@ Task {
 }
 _ = enforcementRestored.wait(timeout: .now() + .seconds(10))
 
-let service = DaemonXPCService(authority: authority, codeSigningRequirement: clientRequirement)
+let service = DaemonXPCService(
+    authority: authority,
+    codeSigningRequirement: clientRequirement,
+    validator: validator
+)
 service.listenForever()

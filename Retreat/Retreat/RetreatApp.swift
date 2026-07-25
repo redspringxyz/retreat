@@ -28,17 +28,22 @@ struct RetreatApp: App {
     /// inside `body`: it carries state, and a fresh one on every re-evaluation
     /// would be a fresh idea of what is running.
     ///
-    /// Both this and the readiness checker are stubs until their tickets land —
-    /// 0014 installs the daemon and swaps in `XPCCommitmentAuthorityClient`,
-    /// 0007 replaces the checker with the real end-to-end enforcement
-    /// validation. The stub checker reports "not proven" by default, because
-    /// until that check exists that is the only truthful answer (ADR 0014).
-    @State private var authority: any CommitmentAuthorityClient =
-        StubCommitmentAuthorityClient()
-    private let readinessChecker: any EnforcementReadinessChecking =
-        StubEnforcementReadinessChecker()
+    /// The client is still a stub until ticket 0014 installs the daemon and
+    /// swaps in `XPCCommitmentAuthorityClient`. The readiness checker is not:
+    /// ticket 0007 landed the real end-to-end validation, and this asks for it
+    /// over whatever client is wired. Against the stub that answers "never
+    /// validated" — the only truthful answer while nothing is installed
+    /// (ADR 0014) — so the Start entry point stays refused until 0014 connects
+    /// a real daemon, at which point the same line starts reporting real
+    /// verdicts with no further change here.
+    @State private var authority: any CommitmentAuthorityClient
+    private let readinessChecker: any EnforcementReadinessChecking
 
     init() {
+        let authority = StubCommitmentAuthorityClient()
+        _authority = State(initialValue: authority)
+        readinessChecker = DaemonEnforcementReadinessChecker(authority: authority)
+
         let directory =
             (try? CollectionStore.applicationSupportDirectory())
             ?? URL.applicationSupportDirectory.appending(
