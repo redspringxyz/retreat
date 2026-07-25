@@ -15,6 +15,9 @@ struct SettingsView: View {
         }
         .frame(width: 460)
         .scenePadding()
+        // Asked each time Settings opens, because the login item can be turned
+        // off in System Settings without Retreat being told.
+        .task { model.reconcileLoginItem() }
     }
 
     @ViewBuilder
@@ -71,8 +74,8 @@ struct SettingsView: View {
     private var about: some View {
         Form {
             Section {
-                LabeledContent("Retreat", value: model.about.versionText)
-                LabeledContent("License", value: AboutInfo.licence)
+                LabeledContent(SettingsCopy.versionLabel, value: model.about.versionText)
+                LabeledContent(SettingsCopy.licenceLabel, value: AboutInfo.licence)
                 Link(SettingsCopy.sourceTitle, destination: AboutInfo.source)
                 note(SettingsCopy.openSource)
             }
@@ -106,7 +109,7 @@ struct SettingsView: View {
 /// cannot add Retreat to anybody's login items.
 @MainActor
 private struct PreviewLoginItem: LoginItemRegistering {
-    var isEnabled: Bool { false }
+    var status: LoginItemStatus { .notRegistered }
     func setEnabled(_ enabled: Bool) throws {}
 }
 

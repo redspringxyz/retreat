@@ -66,6 +66,12 @@ and 22 pt, a centre that is solid / hollow / textured, and four distinct rasters
 
 ## The entries
 
+The wording is the Hard States D2 dropdown's, which for an active Commitment
+lists exactly two rows — "Open Retreat" and "View status & strengthen" — over a
+header carrying the state and the remaining duration. So the ticket's "status
+summary, View status, Strengthen" is one header plus one entry here, not three
+rows; the strengthen chooser it opens is ticket 0010's, with all three verbs.
+
 `MenuBarIntent` is a closed list — `finishSetup`, `openRetreat`,
 `startCommitment`, `viewStatusAndStrengthen`, `openSettings` — and the menu is
 built from it and nothing else. There is no case that stops, pauses, shortens or
@@ -94,9 +100,12 @@ sweep over `SettingsCopy.everyLine`.
   `SMAppService.mainApp`. If macOS refuses — an unsigned development build, or a
   login item disallowed in System Settings — the switch goes back to what the
   system reports and says why, rather than sitting on while nothing is
-  registered. A login launch settles into the menu bar instead of putting the
-  window in front of everything (`LoginLaunch`), unless the menu bar extra is
-  hidden, in which case there would be nothing on screen at all.
+  registered. Opening Settings re-checks: a login item removed in System
+  Settings behind Retreat's back corrects the switch, while one still awaiting
+  approval is left alone, because that is a choice the user did make. A login
+  launch settles into the menu bar instead of putting the window in front of
+  everything (`LoginLaunch`), unless the menu bar extra is hidden, in which case
+  there would be nothing on screen at all.
 - **Updates** is a preference and a sentence. The toggle reaches
   `AutomaticUpdateChecking`, which **ticket 0015 (issue #31) implements**; the
   protocol deliberately has no way to ask for an install, so nothing in Settings

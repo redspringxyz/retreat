@@ -117,6 +117,39 @@ struct SettingsTests {
         #expect(problem.contains("Commitment"))
     }
 
+    /// The login item can be turned off in System Settings without Retreat
+    /// being told. A switch left on afterwards would be Retreat claiming
+    /// something untrue about itself (ui-spec §2 principle 2).
+    @Test func aLoginItemRemovedOutsideRetreatCorrectsTheSwitch() throws {
+        let directory = directory()
+        let loginItem = StubLoginItem()
+        let settings = model(directory: directory, loginItem: loginItem)
+        settings.launchesAtLogin = true
+        #expect(settings.launchesAtLogin)
+
+        // Turned off in System Settings, behind Retreat's back.
+        loginItem.status = .notRegistered
+        settings.reconcileLoginItem()
+
+        #expect(settings.launchesAtLogin == false)
+        #expect(try #require(settings.loginItemProblem).contains("Commitment"))
+        #expect(CollectionStore(directory: directory).preferences.launchesAtLogin == false)
+    }
+
+    /// A registration waiting on the user to approve it in System Settings is a
+    /// choice they *did* make. Retreat may not quietly undo it.
+    @Test func aRegistrationAwaitingApprovalIsLeftAlone() {
+        let loginItem = StubLoginItem()
+        let settings = model(loginItem: loginItem)
+        settings.launchesAtLogin = true
+
+        loginItem.status = .awaitingApproval
+        settings.reconcileLoginItem()
+
+        #expect(settings.launchesAtLogin)
+        #expect(settings.loginItemProblem == nil)
+    }
+
     /// Story 66, as copy: the preference is about seeing Retreat, never about
     /// what Retreat enforces.
     @Test func theLaunchAtLoginCopySaysItAffectsVisibilityOnly() {
@@ -183,19 +216,22 @@ struct SettingsTests {
 @MainActor
 final class StubLoginItem: LoginItemRegistering {
     private(set) var changes: [Bool] = []
-    private(set) var isEnabled = false
+
+    /// What macOS is pretending to report.
+    var status: LoginItemStatus
 
     /// Stands in for macOS refusing the registration.
     let refuses: Bool
 
-    init(refuses: Bool = false) {
+    init(status: LoginItemStatus = .notRegistered, refuses: Bool = false) {
+        self.status = status
         self.refuses = refuses
     }
 
     func setEnabled(_ enabled: Bool) throws {
         changes.append(enabled)
         if refuses { throw StubLoginItemRefusal() }
-        isEnabled = enabled
+        status = enabled ? .enabled : .notRegistered
     }
 }
 

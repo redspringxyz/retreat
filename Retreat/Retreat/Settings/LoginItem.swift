@@ -16,9 +16,26 @@ import ServiceManagement
 protocol LoginItemRegistering {
     /// What the system currently reports, which is not always what was asked
     /// for.
-    var isEnabled: Bool { get }
+    var status: LoginItemStatus { get }
 
     func setEnabled(_ enabled: Bool) throws
+}
+
+/// What macOS says about the login item.
+///
+/// Three states rather than a `Bool`, because the middle one is real and
+/// answering it wrongly would make Retreat lie in one direction or the other:
+/// a registration the user has not yet approved in System Settings is neither
+/// on nor off, and flipping the switch back would erase a choice they did make.
+enum LoginItemStatus: Hashable, Sendable {
+    /// Registered and running at login.
+    case enabled
+
+    /// Registered, waiting for the user to approve it in System Settings.
+    case awaitingApproval
+
+    /// Not registered — either never asked for, or turned off outside Retreat.
+    case notRegistered
 }
 
 /// The real registration: the app itself as a login item.
@@ -40,7 +57,14 @@ struct SMAppServiceLoginItem: LoginItemRegistering {
 
     private var service: SMAppService { .mainApp }
 
-    var isEnabled: Bool { service.status == .enabled }
+    var status: LoginItemStatus {
+        switch service.status {
+        case .enabled: .enabled
+        case .requiresApproval: .awaitingApproval
+        case .notRegistered, .notFound: .notRegistered
+        @unknown default: .notRegistered
+        }
+    }
 
     func setEnabled(_ enabled: Bool) throws {
         if enabled {

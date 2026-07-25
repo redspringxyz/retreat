@@ -93,10 +93,27 @@ final class SettingsModel {
                 try loginItem.setEnabled(newValue)
                 store.preferences.launchesAtLogin = newValue
             } catch {
-                store.preferences.launchesAtLogin = loginItem.isEnabled
+                store.preferences.launchesAtLogin = loginItem.status != .notRegistered
                 loginItemProblem = SettingsCopy.loginItemRefused
             }
         }
+    }
+
+    /// Checks the stored preference against what macOS actually reports, and
+    /// corrects it when the two have come apart.
+    ///
+    /// They can: the login item can be turned off in System Settings without
+    /// Retreat being told, and a switch left on afterwards would be Retreat
+    /// claiming something untrue about itself (ui-spec §2 principle 2). Only a
+    /// definite ``LoginItemStatus/notRegistered`` corrects it — a registration
+    /// still awaiting approval is a choice the user made and this may not
+    /// silently undo.
+    func reconcileLoginItem() {
+        guard store.preferences.launchesAtLogin, loginItem.status == .notRegistered else {
+            return
+        }
+        store.preferences.launchesAtLogin = false
+        loginItemProblem = SettingsCopy.loginItemNoLongerRegistered
     }
 
     // MARK: - Updates
@@ -165,6 +182,12 @@ enum SettingsCopy {
         + "this preference only affects whether Retreat is visible. You can allow it under "
         + "Login Items in System Settings."
 
+    /// Said when the two have come apart behind Retreat's back, rather than
+    /// leaving a switch on that nothing is behind.
+    static let loginItemNoLongerRegistered =
+        "Retreat is no longer set to open at login — it was removed under Login Items in System "
+        + "Settings. Nothing about a Commitment has changed."
+
     // MARK: - Updates
 
     static let updatesSection = "Updates"
@@ -180,15 +203,24 @@ enum SettingsCopy {
 
     static let aboutSection = "About"
 
+    /// What the version is labelled with — the app's own name.
+    static let versionLabel = "Retreat"
+
+    static let licenceLabel = "License"
+
     static let sourceTitle = "Source code"
 
     static let openSource = "Retreat is free and open-source software."
 
+    /// Every line, including the row labels: a sentence the sweeps cannot read
+    /// is a sentence nothing is checking, so nothing user-visible in
+    /// ``SettingsView`` may be written as a literal.
     static var everyLine: [String] {
         [
             menuBarSection, showMenuBarExtra, showMenuBarExtraNote, launchAtLogin,
-            launchAtLoginNote, loginItemRefused, updatesSection, checkForUpdates, updatesNote,
-            aboutSection, sourceTitle, openSource, AboutInfo.licence,
+            launchAtLoginNote, loginItemRefused, loginItemNoLongerRegistered, updatesSection,
+            checkForUpdates, updatesNote, aboutSection, versionLabel, licenceLabel, sourceTitle,
+            openSource, AboutInfo.licence,
         ] + SettingsSection.allCases.map(\.title)
     }
 }

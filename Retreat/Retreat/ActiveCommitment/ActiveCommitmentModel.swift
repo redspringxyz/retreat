@@ -216,9 +216,9 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// needs. Slower when none is, because then the clock is only keeping the
     /// readiness verdict's age honest — and a window with a long Website list
     /// should not re-evaluate once a second to learn that nothing changed.
-    func runCountdown(
-        whileActive activeInterval: Duration = .seconds(1),
-        otherwise idleInterval: Duration = .seconds(15)
+    private func runCountdown(
+        whileActive activeInterval: Duration,
+        otherwise idleInterval: Duration
     ) async {
         while !Task.isCancelled {
             advanceClock(to: clock())
@@ -280,6 +280,10 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
             expiryReturn = nil
             return
         }
+        // Held after it finishes rather than cleared, because a finished beat
+        // is a beat that has already happened: further expired pushes describe
+        // the same ended Commitment and must not restart it. A push that is not
+        // expired — a new Commitment — clears it above.
         guard expiryReturn == nil else { return }
         expiryReturn = Task { [weak self, expiryAutoReturn] in
             await self?.returnToIdleAfterExpiry(after: expiryAutoReturn)
