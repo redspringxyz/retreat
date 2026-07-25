@@ -18,10 +18,22 @@ import Foundation
 ///
 /// - ``setChecksAutomatically(_:)`` is `SPUUpdater.automaticallyChecksForUpdates`.
 /// - ``installationDecider`` is answered from
-///   `SPUUpdaterDelegate.updater(_:shouldPostponeRelaunchForUpdate:untilInvoking:)`
-///   — the delegate hook that hands over the invocation which performs the
-///   replacement, and which a host may hold indefinitely. That invocation is
-///   the closure ``UpdateInstallationDeciding/mayInstall(_:resuming:)`` retains.
+///   `SPUUpdaterDelegate.updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)`.
+///   With automatic downloads on, that is where Sparkle says it has an update
+///   staged and is about to install it; returning `true` stalls its cycle and
+///   hands over the installation block, which a host may hold indefinitely.
+///   That block is the closure
+///   ``UpdateInstallationDeciding/mayInstall(_:resuming:)`` retains.
+///
+///   `updater(_:shouldPostponeRelaunchForUpdate:untilInvokingBlock:)` is the
+///   same answer for the interactive path — a user-initiated check where
+///   Sparkle has already shown its own UI — and is deliberately *not* the
+///   primary hook: it fires after someone has accepted an install, which is too
+///   late to be the first thing a person is told during a Commitment.
+/// - `updater(_:mayPerform:)` is left alone. Blocking the *check* would defer
+///   discovery as well as installation, which ADR 0016 does not ask for and
+///   which would only make the post-expiry install a download rather than a
+///   copy.
 ///
 /// Sparkle is *not linked yet*: it needs a Developer ID-signed build, an
 /// EdDSA-signed appcast and somewhere to host it, none of which exist until
@@ -52,61 +64,6 @@ protocol UpdateInstallationDeciding: AnyObject {
     ) async -> UpdateInstallationRuling
 }
 
-/// How the updater is configured, as values rather than as calls buried in a
-/// delegate — so the two ADRs that constrain it can be checked by a test rather
-/// than by reading code (see ``UpdaterConfigurationTests``).
-///
-/// Every field maps to one Sparkle property; ticket 0016 applies them when it
-/// links the framework.
-struct UpdaterConfiguration: Hashable, Sendable {
-    /// `SPUUpdater.feedURL`. The whole of the network use ADR 0017 permits the
-    /// updater, and it must identify nothing about this Mac.
-    let feedURL: URL
-
-    /// Whether ``feedURL`` is still the stand-in ticket 0016 replaces. Stated
-    /// so a placeholder cannot quietly become the shipping answer.
-    let feedIsPlaceholder: Bool
-
-    /// `SPUUpdater.sendsSystemProfile`. **False, and not a preference.**
-    /// Sparkle's profile carries OS version, model, language, CPU and
-    /// app-usage counters — a per-Mac usage ping however it is labelled, and
-    /// ADR 0011 rules those out. Retreat's update check asks for a feed and
-    /// says nothing about itself beyond the version in its User-Agent.
-    let sendsSystemProfile: Bool
-
-    /// `SPUUpdater.automaticallyDownloadsUpdates`. True: ADR 0016 wants an
-    /// update *staged* during a Commitment, so that expiry is followed by an
-    /// install rather than by a download.
-    let automaticallyDownloadsUpdates: Bool
-
-    /// Sparkle's "install on quit" behaviour. **False.** It would replace
-    /// components without asking anyone, which is both the mid-Commitment
-    /// replacement the gate exists to prevent and the mid-session surprise the
-    /// ticket rules out.
-    let automaticallyInstallsUpdates: Bool
-
-    /// `SPUUpdater.updateCheckInterval`. Daily: often enough that a 24-hour
-    /// Commitment does not hold an update for long, rare enough that the feed
-    /// request is not a heartbeat.
-    let checkInterval: TimeInterval
-
-    /// The configuration Retreat ships.
-    static let retreat = UpdaterConfiguration(
-        feedURL: placeholderFeedURL,
-        feedIsPlaceholder: true,
-        sendsSystemProfile: false,
-        automaticallyDownloadsUpdates: true,
-        automaticallyInstallsUpdates: false,
-        checkInterval: 24 * 60 * 60
-    )
-
-    /// Where the appcast will live, pending ticket 0016 (issue #32), which owns
-    /// hosting it and the EdDSA key that signs it. A path with no query, so the
-    /// request carries nothing but "which feed".
-    static let placeholderFeedURL = URL(
-        string: "https://redspringxyz.github.io/retreat/appcast.xml")!
-}
-
 /// The updater in a process that has none.
 ///
 /// Three of them: the test host, SwiftUI previews, and — until ticket 0016
@@ -120,7 +77,9 @@ struct UpdaterConfiguration: Hashable, Sendable {
 /// change of one composition line rather than of the rule.
 @MainActor
 final class NoUpdater: UpdateDriving {
-    var installationDecider: (any UpdateInstallationDeciding)?
+    /// Weak, as the protocol requires: ``UpdateController`` owns its updater,
+    /// and a strong reference back would be a cycle that outlives both.
+    weak var installationDecider: (any UpdateInstallationDeciding)?
 
     private(set) var checksAutomatically = false
 

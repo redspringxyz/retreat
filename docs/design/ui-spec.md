@@ -157,6 +157,7 @@ Each of these is required by an ADR and must be designed:
 | Delete Group | Default = classification only; unchecked opt-in to delete exclusive Websites; shared Websites survive (ADR 0003) |
 | Delete Website in active Scope | States the domain stays blocked until End Time (ADR 0005) |
 | Update available during Commitment | Update is downloaded/staged but installs only after expiry (ADR 0016) |
+| Install staged update after expiry | The Commitment has ended; the person confirms before components are replaced and Retreat restarts. Never automatic (ADR 0016, ticket 0015) |
 
 ## 11. Degraded state
 

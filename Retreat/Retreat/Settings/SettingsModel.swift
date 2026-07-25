@@ -194,10 +194,13 @@ enum SettingsCopy {
 
     static let checkForUpdates = "Check for updates automatically"
 
-    /// ADR 0016, stated beside the toggle it qualifies.
+    /// ADR 0016, stated beside the toggle it qualifies — and, since ticket
+    /// 0015, saying the same thing the dialog says: Retreat asks before it
+    /// replaces anything.
     static let updatesNote =
-        "An update found while a Commitment is active is downloaded and set aside. It installs "
-        + "after the Commitment ends, so updating can never open a gap in enforcement."
+        "An update found while a Commitment is active is downloaded and set aside. Retreat "
+        + "offers to install it once the Commitment ends, so updating can never open a gap in "
+        + "enforcement."
 
     // MARK: - About
 

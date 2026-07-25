@@ -61,7 +61,9 @@ Retreat owns its update path). `UpdateDriving` is shaped to its API:
 | Seam | Sparkle |
 |---|---|
 | `setChecksAutomatically(_:)` | `SPUUpdater.automaticallyChecksForUpdates` |
-| `installationDecider` / the resume closure | `SPUUpdaterDelegate.updater(_:shouldPostponeRelaunchForUpdate:untilInvoking:)` — postpone, hold the invocation, invoke it when the Commitment ends |
+| `installationDecider` / the resume closure | `SPUUpdaterDelegate.updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)` — return `true` to stall Sparkle's cycle, hold the installation block, invoke it once the Commitment has ended and the person has confirmed |
+| the same, on the interactive path | `updater(_:shouldPostponeRelaunchForUpdate:untilInvokingBlock:)` — a **backstop**, not the primary hook: it fires only after someone has already accepted an install, which is too late to be the first thing they are told during a Commitment |
+| checks themselves | `updater(_:mayPerform:)` is left alone — blocking the *check* would defer discovery too, which ADR 0016 does not ask for |
 | `UpdaterConfiguration.feedURL` | `SPUUpdater.feedURL` |
 | `UpdaterConfiguration.sendsSystemProfile` | `SPUUpdater.sendsSystemProfile` — **false** (ADR 0011) |
 | `UpdaterConfiguration.automaticallyDownloadsUpdates` | `SPUUpdater.automaticallyDownloadsUpdates` — true, so an update stages during a Commitment |
@@ -99,10 +101,25 @@ cannot be printed, and Retreat asks, so the copy says Retreat asks:
 > installs once the current one ends (~4:30 PM) — Retreat asks before it
 > restarts.
 
+The Settings note says the same thing beside the toggle it qualifies
+(`SettingsCopy.updatesNote`, ui-spec §13): Retreat *offers* to install once the
+Commitment ends.
+
 Title, version, reason, End Time, the release-notes affordance and the single
 "Got it" are the wireframe's. When the daemon cannot be reached the body names
 no End Time, because Retreat does not have one — it must not promise something
 about a Commitment nobody has confirmed exists (ui-spec §2 principle 2).
+
+### A second dialog the wireframes do not have
+
+Scope item 3 requires a confirmation after expiry ("no auto-install mid-session
+surprise — user confirms"), and the wireframes have no such dialog because they
+were drawn against the automatic-install reading. It is an `NSAlert` — "Install
+Retreat 1.2?" / "Install and Restart" / "Later" — with "Later" as the default
+button, since installing quits and relaunches an app someone may be using. Added
+to ui-spec §10's dialog inventory; **design may want to draw it.** Declining
+leaves the update staged and installable, and Retreat asks again the next time
+the updater raises it.
 
 ## Checks that still need a human
 

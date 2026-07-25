@@ -1,6 +1,21 @@
 import AppKit
 import Foundation
 
+/// How the two update dialogs reach a screen.
+///
+/// A seam for the same reason ``RetreatAppDelegate/confirmQuit`` is one: a
+/// modal cannot be put in front of a test process, and a rule that can only be
+/// checked by looking at it is a rule nothing is checking.
+@MainActor
+protocol UpdateNoticePresenting {
+    /// The Dialogs wireframe's §5 notice: an update is staged and waiting.
+    func show(_ notice: DeferredUpdateNotice)
+
+    /// The post-expiry question. Synchronous, because the answer decides
+    /// whether the very next line replaces the running app.
+    func confirmInstallation(_ prompt: UpdateInstallPrompt) -> Bool
+}
+
 /// The real update dialogs (`Wireframes - Dialogs.dc.html` §5).
 ///
 /// `NSAlert` rather than a SwiftUI sheet, because neither dialog has a window
@@ -14,10 +29,6 @@ import Foundation
 /// one CI builds with.
 @MainActor
 struct UpdateNotices: UpdateNoticePresenting {
-    /// Where release notes open. Substituted in previews and tests; the
-    /// shipping app hands them to the browser.
-    var openReleaseNotes: (URL) -> Void = { NSWorkspace.shared.open($0) }
-
     /// `nonisolated` so it can be a default argument: this type is
     /// `@MainActor`, and a default argument is evaluated in the caller's
     /// context, which need not be.
@@ -33,7 +44,7 @@ struct UpdateNotices: UpdateNoticePresenting {
         }
 
         if alert.runModal() == .alertSecondButtonReturn, let url = notice.releaseNotesURL {
-            openReleaseNotes(url)
+            NSWorkspace.shared.open(url)
         }
     }
 

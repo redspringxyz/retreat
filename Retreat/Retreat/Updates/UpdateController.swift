@@ -49,12 +49,18 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
     /// daemon on the line before it.
     private var resumeInstallation: (@MainActor () -> Void)?
 
-    /// The version the deferral dialog has already explained, so a re-check
-    /// that re-offers the same update does not say it again.
-    private var explainedVersion: String?
+    /// What the deferral dialog has already explained, so a re-check that
+    /// re-offers the same update does not say the same thing again.
+    ///
+    /// The *cause* is part of the key, not just the version: an update first
+    /// deferred because the daemon was unreachable was explained without an End
+    /// Time, and when the daemon comes back with a Commitment running there is
+    /// something new and more useful to say about the same version.
+    private var explained: (version: String, cause: UpdateDeferralCause)?
 
-    /// Whether the person has been asked since the Commitment ended and said
-    /// Later. A staged update stays installable; it just stops asking.
+    /// Whether the person has been asked since the update was last offered and
+    /// said Later. A staged update stays installable; it just stops asking
+    /// until the updater raises it again.
     private var hasDeclinedInstallation = false
 
     /// The offer in flight, so a burst of status pushes cannot stack prompts.
@@ -88,14 +94,14 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
         _ update: StagedUpdate,
         resuming install: @escaping @MainActor () -> Void
     ) async -> UpdateInstallationRuling {
-        if stagedUpdate?.version != update.version {
-            // A newer version is a new thing to say, and a new thing to ask
-            // about.
-            hasDeclinedInstallation = false
-        }
+        // Being asked at all is a fresh offer — a new version, or the updater
+        // raising the same one on a later check — so an earlier "Later" is
+        // spent. Without this, one decline would silence the update until the
+        // app was relaunched.
+        hasDeclinedInstallation = false
         stagedUpdate = update
 
-        switch UpdateInstallationGate.ruling(for: await currentStatus()) {
+        switch UpdateInstallationGate.ruling(for: try? await authority.status()) {
         case .mayInstall:
             // Nothing is running. The updater proceeds under its own flow,
             // which asks before it relaunches; Retreat adds no dialog to it.
@@ -138,49 +144,41 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
     /// no `await` between them for a new Commitment to slip through.
     private func offerInstallation() async {
         guard let update = stagedUpdate, resumeInstallation != nil else { return }
-        guard case .mayInstall = UpdateInstallationGate.ruling(for: await currentStatus())
-        else { return }
+        guard await daemonPermitsInstallation() else { return }
 
         guard notices.confirmInstallation(UpdateCopy.installPrompt(for: update)) else {
             // "Later" keeps the update staged and installable. It is not
-            // discarded, and it is not asked about again this session.
+            // discarded, and it is not asked about again until the updater
+            // offers it again.
             hasDeclinedInstallation = true
             return
         }
 
-        guard case .mayInstall = UpdateInstallationGate.ruling(for: await currentStatus())
-        else { return }
+        guard await daemonPermitsInstallation() else { return }
 
+        // Nothing suspends between the ruling above and the resume below.
         let install = resumeInstallation
         resumeInstallation = nil
         deferralCause = nil
         install?()
     }
 
-    /// The daemon's answer, or `nil` when it did not give one — which the gate
-    /// reads as "defer", never as "nothing is running".
-    private func currentStatus() async -> DaemonStatus? {
-        try? await authority.status()
+    /// Asks the daemon, now, and rules on the answer.
+    ///
+    /// One method rather than two spellings of the same three lines, so the
+    /// property that matters — *every* release of an installation is preceded
+    /// by this exact question — is visible at both call sites. A daemon that
+    /// does not answer produces `nil`, which the gate reads as "defer", never
+    /// as "nothing is running".
+    private func daemonPermitsInstallation() async -> Bool {
+        let status = try? await authority.status()
+        guard case .mayInstall = UpdateInstallationGate.ruling(for: status) else { return false }
+        return true
     }
 
     private func explainDeferral(of update: StagedUpdate, cause: UpdateDeferralCause) {
-        guard explainedVersion != update.version else { return }
-        explainedVersion = update.version
+        guard explained?.version != update.version || explained?.cause != cause else { return }
+        explained = (update.version, cause)
         notices.show(UpdateCopy.deferralNotice(for: update, cause: cause))
     }
-}
-
-/// How the two update dialogs reach a screen.
-///
-/// A seam for the same reason ``RetreatAppDelegate/confirmQuit`` is one: a
-/// modal cannot be put in front of a test process, and a rule that can only be
-/// checked by looking at it is a rule nothing is checking.
-@MainActor
-protocol UpdateNoticePresenting {
-    /// The Dialogs wireframe's §5 notice: an update is staged and waiting.
-    func show(_ notice: DeferredUpdateNotice)
-
-    /// The post-expiry question. Synchronous, because the answer decides
-    /// whether the very next line replaces the running app.
-    func confirmInstallation(_ prompt: UpdateInstallPrompt) -> Bool
 }
