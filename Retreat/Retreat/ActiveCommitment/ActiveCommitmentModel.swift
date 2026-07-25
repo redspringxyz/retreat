@@ -7,11 +7,11 @@ import RetreatStorage
 /// Everything the main window decides while a Commitment is running, kept out of
 /// the views so it can be tested directly (ui-spec §9, ADR 0004/0005/0006/0015).
 ///
-/// It is also the window's **one** subscriber to the daemon's status stream, and
-/// therefore the window's one source of truth: the status card, the collection
-/// ribbon, the collection edit hint and the Start entry point all read the same
-/// ``EnforcementStatus`` from here, so they cannot disagree about what is
-/// running (ui-spec §2 principle 6).
+/// It is also the window's one source of truth: ``DaemonSession`` is the single
+/// subscriber to the daemon's status stream and hands every status here, so the
+/// status card, the collection ribbon, the collection edit hint and the Start
+/// entry point all read the same ``EnforcementStatus`` and cannot disagree
+/// about what is running (ui-spec §2 principle 6).
 ///
 /// What it deliberately cannot do is as important as what it can. The only
 /// commands on it are the three in ``StrengthenVerb`` — add Websites, add
@@ -161,20 +161,6 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     }
 
     // MARK: - Live updates
-
-    /// Subscribes to the daemon's status pushes for as long as the caller keeps
-    /// this task alive.
-    ///
-    /// The stream *finishes* when the connection is lost rather than going
-    /// quietly silent. When it does, this returns and the countdown keeps
-    /// running off the last push — which is what the countdown does between
-    /// pushes anyway. Re-subscribing belongs with the client that knows whether
-    /// a daemon is there to re-subscribe to (ticket 0014).
-    func observeStatusChanges() async {
-        for await pushed in authority.statusChanges() {
-            apply(pushed)
-        }
-    }
 
     /// Moves the countdown between pushes. Nothing is asked of the daemon.
     ///

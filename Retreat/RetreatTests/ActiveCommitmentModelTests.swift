@@ -612,11 +612,16 @@ struct ActiveCommitmentModelTests {
         #expect(model.hasAcknowledgedExpiry)
     }
 
-    // MARK: - Live updates through the status subscription (ticket 0003)
+    // MARK: - Live updates through the status subscription (tickets 0003, 0014)
 
     @Test func theModelAdoptsStatusPushedByTheAuthority() async throws {
         let (model, authority, _) = makeModel()
-        let subscription = Task { await model.observeStatusChanges() }
+        let session = DaemonSession(
+            authority: authority,
+            adopt: { [model] in model.apply($0) },
+            reconnectionInterval: .milliseconds(5)
+        )
+        let subscription = Task { await session.run() }
         defer { subscription.cancel() }
 
         authority.publish(activeStatus(scope: [Domain("reddit.com")!]))

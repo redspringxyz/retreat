@@ -18,13 +18,14 @@ import SwiftUI
 struct MainWindow: View {
     @Bindable var viewModel: CollectionViewModel
 
-    /// The window's one source of truth about the running Commitment, and the
-    /// only subscriber to the daemon's status stream.
+    /// The window's one source of truth about the running Commitment. Every
+    /// status in it comes from ``DaemonSession``, which is the app's only
+    /// subscriber to the daemon's stream.
     @Bindable var active: ActiveCommitmentModel
 
-    /// Ticket 0014 swaps this for the XPC-backed client; ticket 0007's real
-    /// end-to-end validation is already behind the readiness checker. Nothing
-    /// else about either flow changes when the daemon lands.
+    /// The XPC-backed Commitment authority in the shipping app; a stub in
+    /// previews and tests. Ticket 0007's real end-to-end validation sits behind
+    /// the readiness checker.
     let authority: any CommitmentAuthorityClient
     let readinessChecker: any EnforcementReadinessChecking
 
@@ -41,8 +42,9 @@ struct MainWindow: View {
                 onFinishSetup: finishSetup
             )
         }
-        // One subscription, one ticker, for as long as the window is open.
-        .task { await active.observeStatusChanges() }
+        // One ticker for as long as the window is open. The subscription itself
+        // belongs to ``DaemonSession``, which the app scene runs — it outlives
+        // any one window and carries this process's presence with it.
         .task { await active.runCountdown() }
         .task { await active.refresh() }
         .sheet(item: $activation) { model in

@@ -34,6 +34,18 @@ public protocol CommitmentAuthorityClient: Sendable {
     /// unverifiable daemon throws.
     func validateEnforcement() async throws -> DaemonStatus
 
+    /// Declares that this process is a Retreat user interface, so the daemon
+    /// arms the filter while it is running (ADR 0014, story 53).
+    ///
+    /// The declaration lasts as long as the underlying connection, which is the
+    /// life of the process. Quitting, force-quitting and crashing are therefore
+    /// the same event to the daemon, and none of them can weaken a Commitment:
+    /// an active Commitment arms the filter on its own.
+    ///
+    /// Called again after a lost connection — the daemon that comes back has
+    /// never heard of this process.
+    func announceUserInterface() async throws -> DaemonStatus
+
     /// Status updates pushed by the daemon, so surfaces never disagree.
     ///
     /// The first element is the status at subscription time. The stream

@@ -41,6 +41,19 @@ public enum DaemonOperation: String, CaseIterable, Hashable, Sendable {
     /// it can only ever make the daemon *less* willing to accept an activation.
     case validateEnforcement
 
+    /// Declare that this connection belongs to a Retreat presentation process,
+    /// so the daemon arms the filter while a user interface is running
+    /// (ADR 0014, stories 53–54).
+    ///
+    /// Inspection-adjacent, and one-way by construction: it can only say "a
+    /// user interface is here". There is no counterpart saying one has gone,
+    /// because that fact is the connection ending — which the system observes
+    /// rather than the caller asserting. So this operation can arm the filter
+    /// and can never disarm it, and even the absence it eventually implies is
+    /// only one of three independent reasons to be armed, none of which an
+    /// active Commitment needs.
+    case announceUserInterface
+
     /// Selectors that, if they ever appeared on the daemon's wire surface,
     /// would mean Retreat had grown a way to weaken an active Commitment.
     /// ``DaemonOperation`` and the XPC protocols are tested against this list.

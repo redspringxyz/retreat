@@ -20,13 +20,22 @@ struct DaemonXPCRoundTripTests {
         let service: DaemonXPCService
         let listener: NSXPCListener
         let client: XPCCommitmentAuthorityClient
+        let presence: UserInterfacePresence?
 
-        init(clock: @escaping @Sendable () -> Date) {
+        init(
+            clock: @escaping @Sendable () -> Date,
+            presence: UserInterfacePresence? = nil
+        ) {
             authority = CommitmentAuthority(clock: clock)
+            self.presence = presence
             // No Developer ID signature exists in a test process, so the
             // requirement is deliberately off here — the seam itself is
             // covered in RetreatIPCTests.
-            service = DaemonXPCService(authority: authority, codeSigningRequirement: nil)
+            service = DaemonXPCService(
+                authority: authority,
+                codeSigningRequirement: nil,
+                userInterfacePresence: presence
+            )
             listener = NSXPCListener.anonymous()
             listener.delegate = service
             listener.resume()
@@ -204,6 +213,88 @@ struct DaemonXPCRoundTripTests {
         #expect(await updates.next() == nil)
     }
 
+    // MARK: - User-interface presence (ticket 0014)
+
+    /// The whole lifecycle promise, over the real connection: opening Retreat
+    /// arms the filter, and the app going away disarms it — without the app
+    /// ever saying "disarm", because there is no such word.
+    @Test("Announcing a user interface arms the filter, and losing the connection disarms it")
+    func announcingArmsAndLosingTheConnectionDisarms() async throws {
+        let reporter = RecordingPresenceReporter()
+        let presence = UserInterfacePresence(reporting: reporter, grace: .milliseconds(20))
+        let harness = Harness(clock: { self.activation }, presence: presence)
+        defer { harness.tearDown() }
+
+        let status = try await harness.client.announceUserInterface()
+        #expect(status.commitment == .idle)
+        #expect(await presence.isRunning)
+
+        // Quitting: the process — and with it the connection — goes away. The
+        // daemon is told nothing; it notices.
+        harness.client.close()
+
+        await waitUntil { await presence.isRunning == false }
+        #expect(await reporter.reports == [true, false])
+    }
+
+    /// Force-quit and crash are the same event as a quit here, which is exactly
+    /// why presence rides the connection rather than a farewell message.
+    @Test("A user interface that dies without saying anything still stops being present")
+    func aConnectionThatDiesWithoutWarningStopsBeingPresent() async throws {
+        let reporter = RecordingPresenceReporter()
+        let presence = UserInterfacePresence(reporting: reporter, grace: .milliseconds(20))
+        let harness = Harness(clock: { self.activation }, presence: presence)
+        defer { harness.tearDown() }
+
+        let dying = XPCCommitmentAuthorityClient(
+            endpoint: .anonymous(harness.listener.endpoint),
+            codeSigningRequirement: nil
+        )
+        _ = try await dying.announceUserInterface()
+        #expect(await presence.isRunning)
+
+        // No `close()`, no farewell: the connection object is simply released,
+        // which is the nearest a test gets to the process being killed.
+        dying.close()
+
+        await waitUntil { await presence.isRunning == false }
+    }
+
+    /// A client that only ever asks for status is not a presentation process,
+    /// and must not put the filter on the network path.
+    @Test("A client that never announces itself is not a user interface")
+    func aClientThatNeverAnnouncesIsNotAUserInterface() async throws {
+        let reporter = RecordingPresenceReporter()
+        let presence = UserInterfacePresence(reporting: reporter, grace: .milliseconds(20))
+        let harness = Harness(clock: { self.activation }, presence: presence)
+        defer { harness.tearDown() }
+
+        _ = try await harness.client.status()
+        harness.client.close()
+
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await presence.isRunning == false)
+        #expect(await reporter.reports.isEmpty)
+    }
+
+    /// A stream that could never be established must not hang the surface
+    /// waiting on it — that is a window frozen on a daemon that was never
+    /// there, and the whole point of finishing rather than going silent.
+    @Test("A subscription to a daemon that is not there finishes rather than waiting")
+    func aSubscriptionToAMissingDaemonFinishes() async throws {
+        let harness = Harness(clock: { self.activation })
+        harness.tearDown()
+
+        let orphaned = XPCCommitmentAuthorityClient(
+            endpoint: .anonymous(harness.listener.endpoint),
+            codeSigningRequirement: nil
+        )
+        defer { orphaned.close() }
+
+        var updates = orphaned.statusChanges().makeAsyncIterator()
+        #expect(await updates.next() == nil)
+    }
+
     @Test("An invalidated connection stops receiving pushes")
     func invalidatedSubscribersAreForgotten() async throws {
         let harness = Harness(clock: { self.activation })
@@ -223,5 +314,17 @@ struct DaemonXPCRoundTripTests {
         // keeps working for everyone else.
         _ = try await harness.client.activate(try request())
         #expect(try await harness.client.status().isActive)
+    }
+
+    func waitUntil(
+        timeout: Duration = .seconds(5),
+        _ condition: @Sendable () async -> Bool
+    ) async {
+        let giveUpAt = ContinuousClock.now.advanced(by: timeout)
+        while ContinuousClock.now < giveUpAt {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        Issue.record("Timed out")
     }
 }

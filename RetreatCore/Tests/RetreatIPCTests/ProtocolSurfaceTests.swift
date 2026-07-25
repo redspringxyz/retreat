@@ -56,7 +56,7 @@ struct ProtocolSurfaceTests {
         return words
     }
 
-    @Test("The daemon protocol has exactly the five enumerated operations")
+    @Test("The daemon protocol has exactly the enumerated operations, and no others")
     func daemonProtocolIsExactlyTheEnumeratedSurface() {
         let selectors = Self.selectors(ofProtocolNamed: "RetreatDaemonXPCProtocol")
         #expect(selectors.count == DaemonOperation.allCases.count)

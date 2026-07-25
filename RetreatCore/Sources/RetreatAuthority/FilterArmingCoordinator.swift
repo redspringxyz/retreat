@@ -132,13 +132,14 @@ public actor FilterArmingCoordinator {
     /// Reports whether a Retreat presentation process is running.
     ///
     /// The daemon-side half of ADR 0014's "armed while the UI is running".
-    /// *How* the daemon learns this — an explicit report, or the lifetime of
-    /// the XPC connections it already holds — is ticket 0014's decision, and
-    /// deliberately not made here: an unreliable presence signal that arms too
-    /// little is a bypass, and one that arms too much is a performance
-    /// regression, so it deserves its own ticket rather than a guess in this
-    /// one. Until then only an active Commitment arms the filter, which is the
-    /// safe half.
+    /// *How* the daemon learns it was ticket 0014's decision, and the answer is
+    /// ``UserInterfacePresence``: a process announces itself once over XPC and
+    /// stays present for the lifetime of that connection, so quit, force-quit
+    /// and crash are one event and the app has no way to assert an absence.
+    ///
+    /// Nothing that arrives here can weaken a Commitment. `false` only removes
+    /// one of ``FilterArmingPolicy``'s three independent reasons to be armed,
+    /// and an active Commitment is another.
     public func setUserInterfaceIsRunning(_ isRunning: Bool) async {
         guard userInterfaceIsRunning != isRunning else { return }
         userInterfaceIsRunning = isRunning

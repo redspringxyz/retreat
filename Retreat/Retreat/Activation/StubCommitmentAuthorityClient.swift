@@ -52,6 +52,15 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     /// flow re-checks rather than remembering.
     private(set) var validationRequests = 0
 
+    /// How many times this process announced itself as a running user
+    /// interface, so a test can assert that a reconnecting session announces
+    /// again (ticket 0014).
+    private(set) var userInterfaceAnnouncements = 0
+
+    /// When set, ``announceUserInterface()`` throws this — the hook for a
+    /// daemon that is not installed.
+    var announcementFailure: DaemonError?
+
     private let clock: @Sendable () -> Date
     private var observers: [UUID: AsyncStream<DaemonStatus>.Continuation] = [:]
 
@@ -173,6 +182,21 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         validationRequests += 1
         if let validationFailure { throw validationFailure }
         return currentStatus
+    }
+
+    /// The stub is not connected to anything, so announcing itself does nothing
+    /// but record that it happened.
+    func announceUserInterface() async throws -> DaemonStatus {
+        userInterfaceAnnouncements += 1
+        if let announcementFailure { throw announcementFailure }
+        return currentStatus
+    }
+
+    /// Ends every status stream the way a lost connection does, so a test can
+    /// drive the reconnection path without a daemon to kill.
+    func loseConnection() {
+        for observer in observers.values { observer.finish() }
+        observers.removeAll()
     }
 
     /// Pushes status to every live subscriber, the way the daemon does.

@@ -12,6 +12,19 @@ import SwiftUI
 
 @main
 struct RetreatApp: App {
+    /// The requirement this process demands of the daemon it talks to.
+    ///
+    /// The mirror image of the daemon's own, and for the same reason: the
+    /// development loop loads an unsigned daemon from `Scripts/dev-daemon.sh`,
+    /// where there is no Developer ID signature to pin. A release build refuses
+    /// to talk to a daemon that is not Retreat's. What the requirement *says*
+    /// is provisional; see ``CodeSigningRequirement`` and issue #8.
+    #if DEBUG
+        private static let daemonRequirement: CodeSigningRequirement? = nil
+    #else
+        private static let daemonRequirement: CodeSigningRequirement? = .official
+    #endif
+
     @State private var viewModel: CollectionViewModel
 
     /// ADR 0014 keeps the filter system extension installed and authorized at
@@ -24,36 +37,44 @@ struct RetreatApp: App {
     /// render rather than a mock.
     private let systemExtension = SystemExtensionActivator()
 
-    /// The Commitment authority, held for the app's lifetime rather than built
-    /// inside `body`: it carries state, and a fresh one on every re-evaluation
-    /// would be a fresh idea of what is running.
+    /// The termination policy: quitting during a Commitment states what
+    /// continues before it goes (ADR 0013). Held by AppKit, wired to the
+    /// window's status below.
+    @NSApplicationDelegateAdaptor(RetreatAppDelegate.self) private var appDelegate
+
+    /// The privileged Commitment authority, over XPC to the root launch daemon.
     ///
-    /// The client is still a stub until ticket 0014 installs the daemon and
-    /// swaps in `XPCCommitmentAuthorityClient`. The readiness checker is not:
-    /// ticket 0007 landed the real end-to-end validation, and this asks for it
-    /// over whatever client is wired. Against the stub that answers "never
-    /// validated" — the only truthful answer while nothing is installed
-    /// (ADR 0014) — so the Start entry point stays refused until 0014 connects
-    /// a real daemon, at which point the same line starts reporting real
-    /// verdicts with no further change here.
-    @State private var authority: any CommitmentAuthorityClient
+    /// Held for the app's lifetime rather than built inside `body`: the
+    /// connection *is* this process's declaration that a Retreat user interface
+    /// is running (ADR 0014), so a fresh client on every re-evaluation would be
+    /// a fresh presence, and a Mac that flickered between armed and disarmed.
+    ///
+    /// It talks to nothing until asked, so a Mac with no daemon installed gets
+    /// refusals rather than a crash — and refusals render as setup-incomplete,
+    /// which is the only truthful state for a Retreat that has proven nothing.
+    private let authority: any CommitmentAuthorityClient
     private let readinessChecker: any EnforcementReadinessChecking
 
-    /// The window's single source of truth about enforcement, and its only
-    /// subscriber to the daemon's status stream (ticket 0010).
+    /// The window's single source of truth about enforcement (ticket 0010).
     ///
     /// The collection reads its ``EnforcementStatus`` from this same object, so
     /// the status card, the ribbon, the collection edit hint and the Start entry
     /// point cannot disagree about what is running (ui-spec §2 principle 6).
-    /// Against the stub client it reports what the stub knows — which, until
-    /// ticket 0014 connects a daemon, is a Mac whose enforcement has never been
-    /// validated, and therefore setup-incomplete. Retreat must never claim
-    /// enforcement it has not verified (ADR 0014).
+    /// Everything in it arrives from the daemon through ``DaemonSession``; the
+    /// app persists no Commitment state of its own, which is why reopening
+    /// reconstructs the whole display and cannot disagree with what is actually
+    /// being enforced (ADR 0006, 0013).
     @State private var active: ActiveCommitmentModel
 
+    /// Announces this process to the daemon, validates the enforcement path,
+    /// and keeps the status subscription alive across a daemon that restarts.
+    private let session: DaemonSession
+
     init() {
-        let authority = StubCommitmentAuthorityClient()
-        _authority = State(initialValue: authority)
+        let authority = XPCCommitmentAuthorityClient(
+            codeSigningRequirement: Self.daemonRequirement
+        )
+        self.authority = authority
         readinessChecker = DaemonEnforcementReadinessChecker(authority: authority)
 
         let directory =
@@ -74,6 +95,9 @@ struct RetreatApp: App {
         _viewModel = State(
             initialValue: CollectionViewModel(store: store, enforcement: active)
         )
+        session = DaemonSession(authority: authority) { [active] status in
+            active.apply(status)
+        }
     }
 
     var body: some Scene {
@@ -85,6 +109,13 @@ struct RetreatApp: App {
                 readinessChecker: readinessChecker
             )
             .task { systemExtension.activateIfSupported() }
+            // Opening Retreat arms and validates the filter, and keeps doing so
+            // across a daemon that goes away and comes back (ADR 0014).
+            .task { await session.run() }
+            // The termination policy reads the same status the window renders,
+            // so the dialog can never disagree with the status card about
+            // whether a Commitment is running.
+            .onAppear { appDelegate.currentStatus = { [active] in active.daemonStatus } }
         }
         .windowResizability(.contentMinSize)
     }

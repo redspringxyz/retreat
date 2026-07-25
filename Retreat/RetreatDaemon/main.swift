@@ -114,10 +114,8 @@ let authority = CommitmentAuthority(durableState: .file())
 
 // The content filter's controller (ADR 0014, ticket 0005). It publishes the
 // Scope the provider enforces and arms the filter configuration while a
-// Commitment is active or a Retreat user interface is running. The UI half of
-// that condition is not wired yet — how the daemon learns a presentation
-// process is running is ticket 0014's — so today only an active Commitment
-// arms the filter, which is the safe half.
+// Commitment is active or a Retreat user interface is running. Both halves are
+// live: the UI half arrives through `UserInterfacePresence` below.
 //
 // Constructed before the health coordinator because the daemon's parts form a
 // ring: health verifies through ticket 0007's validator, which borrows its
@@ -205,9 +203,22 @@ Task {
 }
 _ = enforcementRestored.wait(timeout: .now() + .seconds(10))
 
+// How the daemon knows a Retreat presentation process is running (ADR 0014,
+// ticket 0014). A main window or menu bar announces itself once on its XPC
+// connection and stays present for that connection's lifetime, so quitting,
+// force-quitting and crashing are the same event and none of them needs the
+// app's cooperation to be noticed. The falling edge waits out a short grace
+// period so a relaunch does not make the filter configuration flap.
+//
+// Constructed here rather than inside the service because the reporting edge
+// belongs to the filter coordinator, and this file is where the daemon's parts
+// are wired to each other.
+let userInterfacePresence = UserInterfacePresence(reporting: filterCoordinator)
+
 let service = DaemonXPCService(
     authority: authority,
     codeSigningRequirement: clientRequirement,
-    validator: validator
+    validator: validator,
+    userInterfacePresence: userInterfacePresence
 )
 service.listenForever()
