@@ -6,9 +6,14 @@ import Testing
 
 @MainActor
 struct CollectionStoreTests {
-    @Test func addedWebsiteSurvivesAFreshStore() throws {
-        let directory = try StoreDirectory()
+    /// A fresh store directory per test, removed when the test ends.
+    let directory: StoreDirectory
 
+    init() throws {
+        directory = try StoreDirectory()
+    }
+
+    @Test func addedWebsiteSurvivesAFreshStore() throws {
         let store = CollectionStore(directory: directory.url)
         store.addWebsite(domain: domain("reddit.com"))
 
@@ -18,19 +23,32 @@ struct CollectionStoreTests {
     }
 
     @Test func reAddingADomainReturnsTheWebsiteAlreadyInTheCollection() throws {
-        let store = CollectionStore(directory: try StoreDirectory().url)
+        let store = CollectionStore(directory: directory.url)
         let first = store.addWebsite(domain: domain("reddit.com"))
 
         let second = store.addWebsite(domain: domain("reddit.com"))
 
         #expect(first == .added(first.website))
+        #expect(first.wasAlreadyInCollection == false)
         #expect(second == .alreadyInCollection(first.website))
-        #expect(second.website == first.website)
+        #expect(second.wasAlreadyInCollection)
         #expect(store.websites.count == 1)
     }
 
+    @Test func reAddingADomainReturnsItsGroupMembershipSoTheUICanSelectIt() throws {
+        let store = CollectionStore(directory: directory.url)
+        let social = store.createGroup(named: "Social")
+        store.addWebsite(domain: domain("reddit.com"))
+        try store.setGroups([social.id], forWebsite: domain("reddit.com"))
+
+        let outcome = store.addWebsite(domain: domain("reddit.com"))
+
+        #expect(outcome.wasAlreadyInCollection)
+        #expect(outcome.website.groups == [social.id])
+    }
+
     @Test func addingUsesTheRegistrableDomainByDefaultAndTheNarrowerOneOnRequest() throws {
-        let store = CollectionStore(directory: try StoreDirectory().url)
+        let store = CollectionStore(directory: directory.url)
         let normalizer = DomainNormalizer()
         let pastedURL = try normalizer.normalize("https://www.reddit.com/r/all")
         let subdomain = try normalizer.normalize("old.reddit.com")
@@ -43,7 +61,6 @@ struct CollectionStoreTests {
     }
 
     @Test func renamingAWebsiteKeepsItsGroupMembership() throws {
-        let directory = try StoreDirectory()
         let store = CollectionStore(directory: directory.url)
         let social = store.createGroup(named: "Social")
         store.addWebsite(domain: domain("reddit.com"))
@@ -57,7 +74,7 @@ struct CollectionStoreTests {
     }
 
     @Test func renamingOntoADomainAlreadyInTheCollectionIsRejected() throws {
-        let store = CollectionStore(directory: try StoreDirectory().url)
+        let store = CollectionStore(directory: directory.url)
         store.addWebsite(domain: domain("reddit.com"))
         let existing = store.addWebsite(domain: domain("youtube.com")).website
 
@@ -68,7 +85,6 @@ struct CollectionStoreTests {
     }
 
     @Test func deletedWebsiteStaysDeletedAfterRestart() throws {
-        let directory = try StoreDirectory()
         let store = CollectionStore(directory: directory.url)
         store.addWebsite(domain: domain("reddit.com"))
         store.addWebsite(domain: domain("youtube.com"))
@@ -80,11 +96,4 @@ struct CollectionStoreTests {
         let reopened = CollectionStore(directory: directory.url)
         #expect(reopened.websites.map(\.domain.name) == ["youtube.com"])
     }
-}
-
-func domain(_ name: String) -> Domain {
-    guard let domain = Domain(name) else {
-        preconditionFailure("test fixture is not a valid domain: \(name)")
-    }
-    return domain
 }

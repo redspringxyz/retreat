@@ -48,7 +48,8 @@ public final class CollectionStore {
         let loadedCollection = collectionFile.load()
         if let stored = loadedCollection.value {
             groups = stored.groups
-            websites = stored.websites.sorted { $0.domain < $1.domain }
+            websites = stored.websites
+            sortWebsitesByDomain()
         }
         recoverableErrors = [loadedCollection.error, loadedPreferences.error].compactMap { $0 }
     }
@@ -81,7 +82,7 @@ public final class CollectionStore {
         }
         let website = Website(domain: domain)
         websites.append(website)
-        websites.sort { $0.domain < $1.domain }
+        sortWebsitesByDomain()
         save()
         return .added(website)
     }
@@ -109,15 +110,13 @@ public final class CollectionStore {
     /// rejected rather than merging two records.
     @discardableResult
     public func renameWebsite(_ domain: Domain, to newDomain: Domain) throws -> Website {
-        guard let index = websites.firstIndex(where: { $0.domain == domain }) else {
-            throw CollectionMutationError.unknownWebsite(domain)
-        }
+        let index = try indexOfWebsite(domain)
         if newDomain != domain, let existing = website(for: newDomain) {
             throw CollectionMutationError.websiteAlreadyExists(existing)
         }
         let renamed = Website(domain: newDomain, groups: websites[index].groups)
         websites[index] = renamed
-        websites.sort { $0.domain < $1.domain }
+        sortWebsitesByDomain()
         save()
         return renamed
     }
@@ -126,8 +125,8 @@ public final class CollectionStore {
     /// collection did not contain it.
     ///
     /// This edits the collection only. If the domain is in an active Scope it
-    /// stays blocked until the End Time (ADR 0005); the confirmation that says
-    /// so belongs to the UI (ticket 0008).
+    /// stays unavailable until the End Time (ADR 0005); the confirmation that
+    /// says so belongs to the UI (ticket 0008).
     @discardableResult
     public func deleteWebsite(_ domain: Domain) -> Website? {
         guard let index = websites.firstIndex(where: { $0.domain == domain }) else {
@@ -192,32 +191,32 @@ public final class CollectionStore {
     /// survive, and Websites in no Group are never touched.
     ///
     /// Neither path can affect an active Commitment: a Scope is resolved at
-    /// activation and lives with the daemon (ADR 0005). Deleting a Website
-    /// whose domain is in an active Scope leaves it blocked until the End Time
-    /// — the wording of that warning belongs to the UI (ticket 0008).
+    /// activation and lives with the daemon (ADR 0005). A Website whose domain
+    /// is in an active Scope stays unavailable until the End Time — the wording
+    /// of that warning belongs to the UI (ticket 0008).
     @discardableResult
     public func deleteGroup(
         _ id: Group.ID,
         alsoDeletingExclusiveWebsites: Bool = false
     ) throws -> GroupDeletionResult {
         let impact = try deletionImpact(ofGroup: id)
+        let deleted = alsoDeletingExclusiveWebsites ? impact.exclusiveWebsites : []
+        let deletedDomains = Set(deleted.map(\.domain))
 
-        if alsoDeletingExclusiveWebsites {
-            let doomed = Set(impact.exclusiveWebsites.map(\.domain))
-            websites.removeAll { doomed.contains($0.domain) }
-        }
+        websites.removeAll { deletedDomains.contains($0.domain) }
         for index in websites.indices {
             websites[index].groups.remove(id)
         }
         groups.removeAll { $0.id == id }
         save()
 
-        let deleted = alsoDeletingExclusiveWebsites ? impact.exclusiveWebsites : []
-        let deletedDomains = Set(deleted.map(\.domain))
+        // Survivors are reported as they are now, with this Group already gone
+        // from their membership.
+        let memberDomains = Set(impact.members.map(\.domain))
         return GroupDeletionResult(
             group: impact.group,
             deletedWebsites: deleted,
-            unclassifiedWebsites: impact.members.filter { !deletedDomains.contains($0.domain) }
+            keptWebsites: websites.filter { memberDomains.contains($0.domain) }
         )
     }
 
@@ -225,9 +224,7 @@ public final class CollectionStore {
 
     /// Replaces a Website's Group membership. An empty set means ungrouped.
     public func setGroups(_ groupIDs: Set<Group.ID>, forWebsite domain: Domain) throws {
-        guard let index = websites.firstIndex(where: { $0.domain == domain }) else {
-            throw CollectionMutationError.unknownWebsite(domain)
-        }
+        let index = try indexOfWebsite(domain)
         for id in groupIDs where group(for: id) == nil {
             throw CollectionMutationError.unknownGroup(id)
         }
@@ -236,25 +233,29 @@ public final class CollectionStore {
     }
 
     public func addWebsite(_ domain: Domain, toGroup id: Group.ID) throws {
-        var membership = try existingWebsite(domain).groups
+        var membership = websites[try indexOfWebsite(domain)].groups
         membership.insert(id)
         try setGroups(membership, forWebsite: domain)
     }
 
     public func removeWebsite(_ domain: Domain, fromGroup id: Group.ID) throws {
-        var membership = try existingWebsite(domain).groups
+        var membership = websites[try indexOfWebsite(domain)].groups
         membership.remove(id)
         try setGroups(membership, forWebsite: domain)
     }
 
-    private func existingWebsite(_ domain: Domain) throws -> Website {
-        guard let website = website(for: domain) else {
+    // MARK: - Persistence
+
+    private func indexOfWebsite(_ domain: Domain) throws -> Int {
+        guard let index = websites.firstIndex(where: { $0.domain == domain }) else {
             throw CollectionMutationError.unknownWebsite(domain)
         }
-        return website
+        return index
     }
 
-    // MARK: - Persistence
+    private func sortWebsitesByDomain() {
+        websites.sort { $0.domain < $1.domain }
+    }
 
     private func save() {
         let document = StoredCollection(websites: websites, groups: groups)

@@ -1,4 +1,14 @@
 import Foundation
+import RetreatCore
+
+/// A domain fixture. Traps rather than returning an optional so tests read as
+/// specifications.
+func domain(_ name: String) -> Domain {
+    guard let domain = Domain(name) else {
+        preconditionFailure("test fixture is not a valid domain: \(name)")
+    }
+    return domain
+}
 
 /// A throwaway directory standing in for
 /// `~/Library/Application Support/Retreat/`, removed when the test ends.

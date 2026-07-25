@@ -16,12 +16,8 @@ struct StoredCollection: StoredDocument {
     var websites: [Website]
     var groups: [Group]
 
-    init(
-        websites: [Website],
-        groups: [Group],
-        schemaVersion: Int = Self.currentSchemaVersion
-    ) {
-        self.schemaVersion = schemaVersion
+    init(websites: [Website], groups: [Group]) {
+        self.schemaVersion = Self.currentSchemaVersion
         self.websites = websites
         self.groups = groups
     }
