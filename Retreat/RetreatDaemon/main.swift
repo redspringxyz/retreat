@@ -64,5 +64,19 @@ if CommandLine.arguments.dropFirst().contains("--report-status") {
 // recovery, Degraded, fail-open — is ticket 0006, and the atomic persistence and
 // anti-rollback design is open in issue #8.
 let authority = CommitmentAuthority(checkpointStore: FileCommitmentCheckpointStore())
+
+// The daemon's clock, and the only thing that consumes a Commitment's remaining
+// duration (ADR 0015). Its defaults are the production choices: the sleep-aware
+// `mach_continuous_time()` counter, the real wall clock — used only to render the
+// projected End Time — and the macOS clock/time-zone notifications. A restarted
+// daemon resumes from the durable checkpoint above, never from a wall-clock
+// delta, so a favourable clock change cannot advance expiry (story 45).
+//
+// Started on a Task because the metronome is actor-isolated; there is no matching
+// `stop()` here on purpose — the daemon measures for as long as it exists, and
+// stopping the clock is not a way to end a Commitment.
+let commitmentClock = CommitmentClock(authority: authority)
+Task { await commitmentClock.start() }
+
 let service = DaemonXPCService(authority: authority, codeSigningRequirement: clientRequirement)
 service.listenForever()

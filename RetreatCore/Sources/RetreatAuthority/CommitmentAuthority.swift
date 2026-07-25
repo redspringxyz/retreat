@@ -2,6 +2,20 @@ import Foundation
 import RetreatCore
 import RetreatIPC
 
+/// Whether a consumption of measured running time is folded into durable state
+/// and announced to surfaces, or kept in memory until the next checkpoint.
+public enum RunningTimeRecording: Sendable {
+    /// The ordinary metronome tick: remaining duration moves in memory only.
+    /// Nothing is written and nobody is woken — unless the Commitment ended,
+    /// which is never held back.
+    case inMemory
+
+    /// Fold everything consumed so far into the durable checkpoint and tell
+    /// every surface. The default, so a caller that has not thought about
+    /// cadence gets the safe behaviour.
+    case durable
+}
+
 /// The privileged, in-daemon Commitment authority: one serialized owner of
 /// ``CommitmentAuthorityMachine``, a durable checkpoint, and the observers that
 /// keep presentation surfaces in step.
@@ -61,6 +75,16 @@ public actor CommitmentAuthority {
         machine.status(asOf: clock())
     }
 
+    /// Whether a Commitment is active right now.
+    ///
+    /// The timing engine's question, answered without reading any clock at all:
+    /// ``CommitmentClock`` needs to know whether the running time it just
+    /// measured belongs to a Commitment, and asking for a full ``DaemonStatus``
+    /// would drag a wall-clock projection into the duration path for no reason.
+    public var hasActiveCommitment: Bool {
+        machine.state.activeCommitment != nil
+    }
+
     public func activate(_ request: ActivationRequest) throws(DaemonError) -> DaemonStatus {
         try apply { (machine, now) throws(DaemonError) in
             try machine.activate(request, now: now)
@@ -89,17 +113,47 @@ public actor CommitmentAuthority {
         }
     }
 
-    /// Consumes measured running time. Seam for ticket 0004; see
+    /// Consumes measured running time, expiring the Commitment when nothing is
+    /// left. Driven by ``CommitmentClock``, which owns the sleep-aware monotonic
+    /// source the seconds are measured with; see
     /// ``CommitmentAuthorityMachine/consumeRunningTime(_:now:)``.
     ///
-    /// Nothing in the daemon calls this yet, so a Commitment activated against a
-    /// running daemon does not expire on its own: the sleep-aware monotonic
-    /// source that drives it is ticket 0004's, and inventing a provisional
-    /// wall-clock one here would be exactly the clock-change weakness ADR 0015
-    /// exists to prevent.
+    /// - Parameter recording: whether this consumption is folded into durable
+    ///   state and announced. A second-by-second countdown that wrote a file and
+    ///   woke every surface each time would trade real flash wear for no
+    ///   guarantee, so the timing engine asks for ``RunningTimeRecording/durable``
+    ///   on its own cadence. Expiry is not subject to the cadence: it is a change
+    ///   of kind, and it is always written and always announced.
     @discardableResult
-    public func consumeRunningTime(_ seconds: TimeInterval) -> DaemonStatus {
-        applyWithoutThrowing { machine, now in machine.consumeRunningTime(seconds, now: now) }
+    public func consumeRunningTime(
+        _ seconds: TimeInterval,
+        recording: RunningTimeRecording = .durable
+    ) -> DaemonStatus {
+        let now = clock()
+        let before = machine.state
+        let status = machine.consumeRunningTime(seconds, now: now)
+        let commitmentEnded = before.activeCommitment != nil && machine.state.activeCommitment == nil
+        return commit(
+            status,
+            changedFrom: before,
+            at: now,
+            durably: recording == .durable || commitmentEnded
+        )
+    }
+
+    /// Re-announces the current status without touching any state — the answer
+    /// to a wall-clock change, a time-zone change, or waking from sleep.
+    ///
+    /// Those events change how much *calendar* sits between now and the End
+    /// Time, so the projection must be re-rendered and surfaces told (stories 44
+    /// and 46). None of them changes remaining duration, which is why this
+    /// method cannot: it recomputes a projection and writes no checkpoint,
+    /// because nothing durable happened.
+    @discardableResult
+    public func reprojectEndTime() -> DaemonStatus {
+        let status = machine.status(asOf: clock())
+        for observer in observers.values { observer(status) }
+        return status
     }
 
     /// Clears an expired Commitment, returning the authority to idle.
@@ -148,12 +202,19 @@ public actor CommitmentAuthority {
     /// Makes a state change durable and tells everyone watching — and does
     /// neither when nothing actually changed, so a no-op request cannot look
     /// like a transition.
+    ///
+    /// - Parameter durably: `false` keeps the change in memory only, for the
+    ///   timing engine's routine countdown. It is never used for a change of
+    ///   kind, and it is only ever safe in one direction: an unwritten second is
+    ///   a second a restart would forgive, so the Commitment can come back
+    ///   marginally longer, never shorter.
     private func commit(
         _ status: DaemonStatus,
         changedFrom before: AuthorityState,
-        at now: Date
+        at now: Date,
+        durably: Bool = true
     ) -> DaemonStatus {
-        guard machine.state != before else { return status }
+        guard machine.state != before, durably else { return status }
         // A failed checkpoint write must never fail the request: the Commitment
         // is already in force in memory, and refusing the request would be the
         // one outcome that weakens it. Durable-write failure handling — retry,
