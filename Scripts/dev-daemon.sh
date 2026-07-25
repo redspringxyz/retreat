@@ -10,6 +10,7 @@
 #   ./Scripts/dev-daemon.sh build       # build Retreat.app (as you, not root)
 #   sudo ./Scripts/dev-daemon.sh load   # install + bootstrap the launch daemon
 #   ./Scripts/dev-daemon.sh status      # launchd state + a real XPC status()
+#   ./Scripts/dev-daemon.sh validate    # run the end-to-end enforcement check
 #   sudo ./Scripts/dev-daemon.sh unload # bootout + remove it
 #
 # `load` is not a way to weaken anything: the daemon it starts exposes only the
@@ -28,7 +29,7 @@ INSTALLED_BINARY="/Library/PrivilegedHelperTools/$LABEL"
 INSTALLED_PLIST="/Library/LaunchDaemons/$LABEL.plist"
 
 usage() {
-	sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+	sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 	exit 64
 }
 
@@ -113,6 +114,24 @@ cmd_status() {
 	"$client" --report-status
 }
 
+cmd_validate() {
+	local client="$INSTALLED_BINARY"
+	[[ -x "$client" ]] || client="$BUILT_BINARY"
+	if [[ ! -x "$client" ]]; then
+		echo "No RetreatDaemon binary available to ask." >&2
+		exit 66
+	fi
+	# --validate asks the live daemon to run ticket 0007's end-to-end check: it
+	# lends the content filter a temporary entry for a controlled domain, tries
+	# to reach it, then tries the sibling that was never lent. Exits 0 when the
+	# check passed, 2 when it ran and failed, 1 when the daemon is unreachable.
+	#
+	# It cannot weaken anything. The entry is not a Scope, it expires on its
+	# own, and the only thing a verdict can change is whether the daemon will
+	# accept a *new* Commitment.
+	"$client" --validate
+}
+
 cmd_logs() {
 	log show --last "${1:-5m}" --predicate "process == \"RetreatDaemon\"" --info
 }
@@ -122,6 +141,7 @@ build) cmd_build ;;
 load) cmd_load ;;
 unload) cmd_unload ;;
 status) cmd_status ;;
+validate) cmd_validate ;;
 logs) cmd_logs "${2:-5m}" ;;
 *) usage ;;
 esac
