@@ -45,8 +45,18 @@ struct RetreatApp: App {
 
     var body: some Scene {
         WindowGroup("Retreat") {
-            CollectionWindow(viewModel: viewModel)
-                .task { systemExtension.activateIfSupported() }
+            MainWindow(
+                viewModel: viewModel,
+                // Both seams are stubs until their tickets land: 0014 installs
+                // the daemon and swaps in `XPCCommitmentAuthorityClient`, and
+                // 0007 replaces the readiness checker with the real end-to-end
+                // enforcement validation. The stub checker reports "not proven"
+                // by default, because until that check exists that is the only
+                // truthful answer (ADR 0014).
+                authority: StubCommitmentAuthorityClient(),
+                readinessChecker: StubEnforcementReadinessChecker()
+            )
+            .task { systemExtension.activateIfSupported() }
         }
         .windowResizability(.contentMinSize)
     }

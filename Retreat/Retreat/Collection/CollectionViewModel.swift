@@ -97,6 +97,15 @@ final class CollectionViewModel {
 
     var isCollectionEmpty: Bool { store.websites.isEmpty }
 
+    /// The collection as it stands right now, for a flow that has to resolve a
+    /// Scope from it (ticket 0009).
+    ///
+    /// A value copy on purpose: the activation flow reads the collection once,
+    /// at the moment it opens, so an edit made while the flow is open cannot
+    /// change the Scope the user is previewing — and the Scope the daemon
+    /// resolves is the one the user actually read (ADR 0005).
+    var collectionSnapshot: [Website] { store.websites }
+
     /// The Websites a sidebar choice covers. All Websites includes ungrouped
     /// Websites, because they are first-class members of it (ADR 0003).
     func websites(for selection: SidebarSelection) -> [Website] {

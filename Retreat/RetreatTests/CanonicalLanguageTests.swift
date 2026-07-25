@@ -68,8 +68,73 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: additionCopy())
         lines.append(contentsOf: matchingCopy())
         lines.append(contentsOf: viewModelCopy())
+        lines.append(contentsOf: activationCopy())
+        lines.append(contentsOf: refusalCopy())
         lines.append(ProjectedEndTimeFormatter.poweredOffCaveat)
         return lines
+    }
+
+    private func activationCopy() -> [String] {
+        var lines = [
+            ActivationCopy.whatTitle, ActivationCopy.whatSubtitle, ActivationCopy.allWebsites,
+            ActivationCopy.orSelectGroups, ActivationCopy.durationTitle,
+            ActivationCopy.durationSubtitle, ActivationCopy.customDuration,
+            ActivationCopy.previewTitle, ActivationCopy.durationHeading,
+            ActivationCopy.endTimeHeading, ActivationCopy.scopeHeading,
+            ActivationCopy.oneWayHeading, ActivationCopy.oneWayPermitted,
+            ActivationCopy.oneWayForbidden, ActivationCopy.readinessChecking,
+            ActivationCopy.readinessReady, ActivationCopy.reviewAndConfirm,
+            ActivationCopy.confirmWindowTitle, ActivationCopy.lastStep,
+            ActivationCopy.holdTitle, ActivationCopy.holdInstruction,
+            ActivationCopy.holdAccessibilityHint, ActivationCopy.backToPreview,
+            ActivationCopy.startingCommitment, ActivationCopy.windowTitle,
+            ActivationCopy.continueTitle, ActivationCopy.backTitle, ActivationCopy.cancelTitle,
+            ActivationCopy.stepIndicator(3),
+        ]
+
+        let proposal = ActivationProposal(
+            selection: .allWebsites,
+            duration: CommitmentDuration.hours(2)!,
+            collectionSnapshot: SampleCollection.populatedStore().websites
+        )!
+        let summary = ActivationSummary.describing(proposal, asOf: .now)
+        lines.append(contentsOf: [summary.headline, summary.consequence])
+
+        lines.append(contentsOf: DurationPreset.allCases.map(\.title))
+        lines.append(
+            contentsOf: [
+                DurationChoice(mode: .custom, customHours: 0, customMinutes: 0).problem,
+                DurationChoice(mode: .custom, customHours: 24, customMinutes: 59).problem,
+            ].compactMap { $0 }
+        )
+
+        let model = ActivationFlowModel(
+            websites: [],
+            groups: [],
+            authority: StubCommitmentAuthorityClient(),
+            readinessChecker: StubEnforcementReadinessChecker()
+        )
+        model.selectionDraft.chooseAllWebsites()
+        lines.append(contentsOf: [model.whatBeatProblem].compactMap { $0 })
+
+        let grouped = ActivationFlowModel(
+            websites: [],
+            groups: [Group(name: "Social")],
+            authority: StubCommitmentAuthorityClient(),
+            readinessChecker: StubEnforcementReadinessChecker()
+        )
+        grouped.selectionDraft.toggleGroup(grouped.groups[0].id)
+        lines.append(contentsOf: [grouped.whatBeatProblem].compactMap { $0 })
+
+        return lines
+    }
+
+    private func refusalCopy() -> [String] {
+        ActivationRefusalCause.allSampleCauses.flatMap { cause -> [String] in
+            let refusal = ActivationRefusal(cause: cause)
+            return [refusal.title, refusal.body, refusal.causeHeading, refusal.causeDetail,
+                refusal.retryTitle]
+        }
     }
 
     private func ribbonCopy() -> [String] {

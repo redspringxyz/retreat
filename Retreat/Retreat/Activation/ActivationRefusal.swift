@@ -1,0 +1,103 @@
+import Foundation
+import RetreatCore
+import RetreatIPC
+
+/// Why Retreat would not start a Commitment.
+///
+/// Every case is something Retreat can say out loud. There is deliberately no
+/// case that means "we are not sure, but you can go ahead anyway" — a cause
+/// Retreat cannot name still refuses (``unspecified``).
+enum ActivationRefusalCause: Hashable, Sendable {
+    /// The privileged components are not approved in System Settings yet.
+    case privilegedComponentsNotApproved
+    /// The filter did not answer the readiness probe.
+    case filterNotResponding
+    /// The end-to-end enforcement check did not establish that the real
+    /// network path is being enforced.
+    case enforcementUnproven
+    /// The daemon could not be reached at all.
+    case daemonUnavailable
+    /// What the user chose resolves to no Websites.
+    case scopeResolvedEmpty
+    /// Something went wrong that Retreat cannot attribute.
+    case unspecified
+}
+
+/// The terminal state of a refused activation (Hard States wireframe C1,
+/// ADR 0014, story 26).
+///
+/// Refused, not "offered with a warning": this value carries a title, a body
+/// that says nothing started, the named cause, and a Retry. It has no field
+/// that could render a proceed-anyway control, because no such control exists.
+struct ActivationRefusal: Hashable, Sendable {
+    let cause: ActivationRefusalCause
+
+    init(cause: ActivationRefusalCause) {
+        self.cause = cause
+    }
+
+    /// Maps a daemon refusal into this state. Returns `nil` for
+    /// ``DaemonError/commitmentAlreadyActive``, which is a routing signal into
+    /// strengthening rather than a refusal (story 30).
+    init?(daemonError: DaemonError) {
+        switch daemonError {
+        case .commitmentAlreadyActive:
+            return nil
+        case .scopeResolvedEmpty:
+            self.init(cause: .scopeResolvedEmpty)
+        case .daemonUnavailable, .notAuthorized:
+            self.init(cause: .daemonUnavailable)
+        case .noActiveCommitment, .strengtheningAddsNoWebsites, .extensionDoesNotStrengthen,
+            .extensionExceedsActivationBoundary, .malformedRequest, .internalFailure:
+            self.init(cause: .unspecified)
+        }
+    }
+
+    var title: String { "Can’t start right now." }
+
+    var body: String {
+        "Retreat checks enforcement before every Commitment. This check didn’t pass, so "
+            + "nothing has started — your Websites are still available."
+    }
+
+    var causeHeading: String { "What didn’t pass" }
+
+    /// Always says something. When Retreat cannot attribute the cause it
+    /// admits that rather than inventing one (ui-spec §2).
+    var causeDetail: String {
+        switch cause {
+        case .privilegedComponentsNotApproved:
+            "Retreat’s privileged components aren’t approved in System Settings yet."
+        case .filterNotResponding:
+            "The privileged filter didn’t respond to the readiness probe. It may be restarting "
+                + "after a macOS update."
+        case .enforcementUnproven:
+            "Retreat couldn’t confirm that the real network path is being enforced end to end."
+        case .daemonUnavailable:
+            "Retreat couldn’t reach the privileged component that holds Commitments."
+        case .scopeResolvedEmpty:
+            "What you chose doesn’t contain any Websites right now."
+        case .unspecified:
+            "Retreat can’t name the cause this time. Retry, and if it keeps happening, check "
+                + "that Retreat’s privileged components are still approved in System Settings."
+        }
+    }
+
+    /// The only action offered. There is no second, weaker one.
+    var retryTitle: String { "Retry" }
+}
+
+#if DEBUG
+extension ActivationRefusalCause {
+    /// Every case, for sweeps over the copy. Kept beside the type so a new
+    /// case cannot quietly escape the copy tests.
+    static let allSampleCauses: [ActivationRefusalCause] = [
+        .privilegedComponentsNotApproved,
+        .filterNotResponding,
+        .enforcementUnproven,
+        .daemonUnavailable,
+        .scopeResolvedEmpty,
+        .unspecified,
+    ]
+}
+#endif
