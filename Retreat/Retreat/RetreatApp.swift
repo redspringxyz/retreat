@@ -14,11 +14,17 @@ import SwiftUI
 struct RetreatApp: App {
     /// The requirement this process demands of the daemon it talks to.
     ///
-    /// The mirror image of the daemon's own, and for the same reason: the
-    /// development loop loads an unsigned daemon from `Scripts/dev-daemon.sh`,
-    /// where there is no Developer ID signature to pin. A release build refuses
-    /// to talk to a daemon that is not Retreat's. What the requirement *says*
-    /// is provisional; see ``CodeSigningRequirement`` and issue #8.
+    /// The mirror image of the daemon's own (`RetreatDaemon/main.swift`), and
+    /// for the same reason: the development loop loads an *unsigned* daemon
+    /// from `Scripts/dev-daemon.sh`, where there is no Developer ID signature
+    /// to pin, so a debug build that demanded one could not talk to it at all.
+    ///
+    /// **`nil` is a development-only trust policy, and it is one.** A debug
+    /// build will talk to whatever holds the Mach service. That is acceptable
+    /// only because a debug build is not a shipping product; a release build
+    /// refuses any daemon that is not Retreat's. What the requirement *says*,
+    /// and what an unsigned or differently-signed peer should mean at runtime,
+    /// is the hardening seam owned by issue #8 — see ``CodeSigningRequirement``.
     #if DEBUG
         private static let daemonRequirement: CodeSigningRequirement? = nil
     #else
@@ -35,11 +41,24 @@ struct RetreatApp: App {
     /// the denied/stuck recovery panel are ticket 0012's onboarding flow, and
     /// this ticket stops at the request so 0012 has a real activation state to
     /// render rather than a mock.
+    ///
+    /// **The seam ticket 0012 (issue #28) picks up.** An extension that is
+    /// missing, denied, or stuck waiting for System Settings all reach the
+    /// window the same way today: the daemon's readiness never reports a passing
+    /// end-to-end check, so ``EnforcementStatus`` collapses to
+    /// `setupIncomplete` and ``SetupGate`` offers one undifferentiated way
+    /// forward. Telling those causes apart, naming them, and routing back into
+    /// onboarding is 0012's detection — this ticket deliberately does not guess
+    /// at a cause it cannot observe.
     private let systemExtension = SystemExtensionActivator()
 
-    /// The termination policy: quitting during a Commitment states what
-    /// continues before it goes (ADR 0013). Held by AppKit, wired to the
-    /// window's status below.
+    /// Installs the termination policy: quitting during a Commitment states
+    /// what continues before it goes (ADR 0013).
+    ///
+    /// Declared for its effect rather than read here. AppKit constructs and
+    /// owns the delegate, so what it needs — the daemon's last word — is handed
+    /// over through ``RetreatAppDelegate/statusSource`` in `init()`, before any
+    /// window exists.
     @NSApplicationDelegateAdaptor(RetreatAppDelegate.self) private var appDelegate
 
     /// The privileged Commitment authority, over XPC to the root launch daemon.
@@ -95,9 +114,20 @@ struct RetreatApp: App {
         _viewModel = State(
             initialValue: CollectionViewModel(store: store, enforcement: active)
         )
-        session = DaemonSession(authority: authority) { [active] status in
+        let session = DaemonSession(authority: authority) { [active] status in
             active.apply(status)
         }
+        self.session = session
+
+        // Both wired here, at process start, and deliberately not from a view.
+        //
+        // Presence is what arms the filter and ADR 0014 disarms on *quitting*
+        // an idle Retreat — not on closing a window — so the session cannot
+        // belong to one. And the termination policy has to be able to answer
+        // during a Commitment even if no window ever appeared, so it cannot
+        // wait for one either.
+        session.start()
+        RetreatAppDelegate.statusSource = { [active] in active.daemonStatus }
     }
 
     var body: some Scene {
@@ -109,15 +139,6 @@ struct RetreatApp: App {
                 readinessChecker: readinessChecker
             )
             .task { systemExtension.activateIfSupported() }
-            // Opening Retreat arms and validates the filter, and keeps doing so
-            // across a daemon that goes away and comes back (ADR 0014). Started
-            // rather than awaited: the session belongs to the process, so
-            // closing this window does not end it.
-            .onAppear { session.start() }
-            // The termination policy reads the same status the window renders,
-            // so the dialog can never disagree with the status card about
-            // whether a Commitment is running.
-            .onAppear { appDelegate.currentStatus = { [active] in active.daemonStatus } }
         }
         .windowResizability(.contentMinSize)
     }

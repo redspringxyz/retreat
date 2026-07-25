@@ -192,6 +192,15 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         return currentStatus
     }
 
+    /// How many status streams are live.
+    ///
+    /// Exposed because ``statusChanges()`` has to register its continuation on
+    /// a hop — the protocol requirement is synchronous and this client is
+    /// `@MainActor` — so "the subscription exists" is a state a test has to be
+    /// able to wait for before it takes the connection away. The real XPC
+    /// client registers under a lock and has no such gap.
+    var subscriberCount: Int { observers.count }
+
     /// Ends every status stream the way a lost connection does, so a test can
     /// drive the reconnection path without a daemon to kill.
     func loseConnection() {

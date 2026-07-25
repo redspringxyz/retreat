@@ -1,7 +1,13 @@
 import Foundation
 
-/// Where user-interface presence is reported. ``FilterArmingCoordinator`` in
-/// the daemon; a recorder in tests.
+/// Where user-interface presence is reported: ``FilterArmingCoordinator`` in
+/// the daemon, a recorder in tests.
+///
+/// A protocol so the presence rules — counting, the grace period — can be
+/// tested without a filter configuration, which needs an approved system
+/// extension and a human at System Settings. It carries ADR 0014's second
+/// arming condition and nothing else; see ``FilterArmingPolicy`` for why `false`
+/// arriving here can never weaken a Commitment (stories 53–56).
 public protocol UserInterfacePresenceReporting: Sendable {
     func setUserInterfaceIsRunning(_ isRunning: Bool) async
 }
@@ -60,7 +66,11 @@ public actor UserInterfacePresence {
 
     /// What was last reported. Not "is a connection open" — during the grace
     /// period there is none, and this is still `true`, which is the point.
-    public private(set) var isRunning = false
+    ///
+    /// Internal, not public: production has no reader, because the answer's only
+    /// consumer is the arming coordinator and it is *told* rather than asking.
+    /// Tests read it through `@testable`.
+    private(set) var isRunning = false
 
     public init(
         reporting: any UserInterfacePresenceReporting,

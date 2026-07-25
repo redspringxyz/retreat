@@ -11,14 +11,14 @@ import Testing
 struct QuitDuringCommitmentTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func active(health: CommitmentHealth = .healthy) -> DaemonStatus {
+    private func active(health: CommitmentHealth = .healthy) throws -> DaemonStatus {
         DaemonStatus(
             observedAt: start,
             commitment: .active(
                 ActiveCommitmentStatus(
                     activatedAt: start,
                     scopeGeneration: 1,
-                    scope: [Domain("reddit.com")!],
+                    scope: [try #require(Domain("reddit.com"))],
                     remainingDuration: 3600,
                     projectedEndTime: ProjectedEndTime(date: start.addingTimeInterval(3600)),
                     latestPermittedEndTime: start.addingTimeInterval(24 * 3600),
@@ -30,14 +30,40 @@ struct QuitDuringCommitmentTests {
 
     // MARK: - When the confirmation appears
 
-    @Test func quittingDuringACommitmentAsksForConfirmation() {
-        #expect(QuitRetreat.ruling(for: active()) == .confirmEnforcementContinues)
+    @Test func quittingDuringACommitmentAsksForConfirmation() throws {
+        #expect(QuitRetreat.ruling(for: try active()) == .confirmEnforcementContinues)
     }
 
     /// A Degraded Commitment is still a Commitment, and quitting still leaves
     /// enforcement running — so the same truth has to be stated (ADR 0018).
-    @Test func aDegradedCommitmentStillAsks() {
-        #expect(QuitRetreat.ruling(for: active(health: .degraded)) == .confirmEnforcementContinues)
+    @Test func aDegradedCommitmentStillAsks() throws {
+        #expect(
+            QuitRetreat.ruling(for: try active(health: .degraded))
+                == .confirmEnforcementContinues
+        )
+    }
+
+    /// Story 59: logout and ordinary restart preserve enforcement. Retreat has
+    /// nothing to add there, and a modal would put it in the way of the
+    /// system's own lifecycle — a quit dialog during logout can cancel the
+    /// logout.
+    @Test func loggingOutDuringACommitmentDoesNotAskAnything() throws {
+        #expect(
+            QuitRetreat.ruling(for: try active(), cause: .systemLogoutOrShutdown)
+                == .quitWithoutCeremony
+        )
+    }
+
+    @Test func aLogoutIsNotBlockedByTheTerminationPolicyEither() throws {
+        let delegate = RetreatAppDelegate()
+        delegate.currentStatus = { try? self.active() }
+        delegate.terminationCause = { .systemLogoutOrShutdown }
+        delegate.confirmQuit = {
+            Issue.record("Logout must not raise a modal")
+            return false
+        }
+
+        #expect(delegate.terminationReply() == .terminateNow)
     }
 
     @Test func quittingAnIdleRetreatIsUnceremonious() {
@@ -78,7 +104,7 @@ struct QuitDuringCommitmentTests {
 
     @Test func confirmingDuringACommitmentQuits() {
         let delegate = RetreatAppDelegate()
-        delegate.currentStatus = { self.active() }
+        delegate.currentStatus = { try? self.active() }
         delegate.confirmQuit = { true }
 
         #expect(delegate.terminationReply() == .terminateNow)
@@ -88,7 +114,7 @@ struct QuitDuringCommitmentTests {
     /// the Commitment, which quitting could not have touched either.
     @Test func decliningTheConfirmationKeepsRetreatOpen() {
         let delegate = RetreatAppDelegate()
-        delegate.currentStatus = { self.active() }
+        delegate.currentStatus = { try? self.active() }
         delegate.confirmQuit = { false }
 
         #expect(delegate.terminationReply() == .terminateCancel)
