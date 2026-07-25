@@ -171,6 +171,58 @@ final class RecordingCheckpointStore: CommitmentCheckpointStore, @unchecked Send
 
 // MARK: - Shared fixtures
 
+/// A daemon's timing engine with every clock in the test's hands: the monotonic
+/// counter that may consume duration, the wall clock that may not, the
+/// checkpoint file, and the statuses that reached surfaces.
+///
+/// Assembled in one place so each test shows only what it varies — the cadence
+/// it needs, and the way it moves the clocks.
+struct TimingHarness {
+    let monotonic: FakeMonotonicTimeSource
+    let wall: TestWallClock
+    let store: RecordingCheckpointStore
+    let authority: CommitmentAuthority
+    let clock: CommitmentClock
+    let log: StatusLog
+
+    init(
+        cadence: CommitmentClock.Cadence = .daemon,
+        monotonic: FakeMonotonicTimeSource = FakeMonotonicTimeSource(),
+        store: RecordingCheckpointStore = RecordingCheckpointStore(),
+        startingAt activation: Date = TimingFixture.activation,
+        projectionInvalidations: any ProjectionInvalidationSource =
+            TestProjectionInvalidationSource()
+    ) async {
+        let wall = TestWallClock(activation)
+        let authority = CommitmentAuthority(checkpointStore: store, clock: wall.reader)
+        self.monotonic = monotonic
+        self.wall = wall
+        self.store = store
+        self.authority = authority
+        self.clock = CommitmentClock(
+            authority: authority,
+            monotonicTimeSource: monotonic,
+            wallClock: wall.reader,
+            cadence: cadence,
+            projectionInvalidations: projectionInvalidations
+        )
+        let log = StatusLog()
+        self.log = log
+        _ = await authority.addStatusObserver { log.append($0) }
+    }
+
+    /// Moves both clocks together — an honest window, where the wall clock keeps
+    /// pace with the counter because no one has set it.
+    func passTime(_ seconds: TimeInterval) {
+        monotonic.advance(by: seconds)
+        wall.advance(by: seconds)
+    }
+
+    var remainingDurationIfActive: TimeInterval? {
+        get async { await authority.remainingDurationIfActive }
+    }
+}
+
 enum TimingFixture {
     /// A fixed, arbitrary activation instant. Deliberately not `Date()`.
     static let activation = Date(timeIntervalSinceReferenceDate: 800_000_000)
