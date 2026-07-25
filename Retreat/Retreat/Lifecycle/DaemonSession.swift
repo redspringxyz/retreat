@@ -2,7 +2,7 @@ import Foundation
 import RetreatIPC
 
 /// What it means for Retreat to be *open*, as a task that runs for the life of
-/// the window (ADR 0013, 0014; ticket 0014).
+/// the process (ADR 0013, 0014; ticket 0014).
 ///
 /// It does three things in order, and repeats them for as long as it is alive:
 ///
@@ -19,13 +19,20 @@ import RetreatIPC
 /// 3. **Subscribes** to the daemon's status pushes, and adopts every one.
 ///
 /// The loop exists because the daemon can go away and come back — an update, a
-/// crash, a restart — and a window that merely re-subscribed would come back
+/// crash, a restart — and a surface that merely re-subscribed would come back
 /// *visible but no longer announced*, which would disarm the filter underneath
 /// it. Reconnecting is announcing again.
 ///
+/// **The lifetime is the process, not a window.** ADR 0014 disarms when an idle
+/// Retreat *quits*, not when its window closes, so this is started once at
+/// start-up and owned by nothing on screen. A session a window owned would take
+/// the filter down on ⌘W with the app still running and put it back on
+/// reopening — a flap, and a Retreat briefly disagreeing with its own menu bar
+/// — and a second window would have been a second announcement.
+///
 /// **It holds no Commitment state and forms no opinions.** Everything it can do
 /// is adopt what the daemon said. When the daemon cannot be reached it adopts
-/// nothing, so the window keeps showing the last thing it was actually told —
+/// nothing, so surfaces keep showing the last thing they were actually told —
 /// and, at launch, that is nothing at all, which renders as setup-incomplete
 /// rather than as any claim about enforcement (ui-spec §2).
 ///
@@ -36,14 +43,18 @@ import RetreatIPC
 final class DaemonSession {
     /// How long to wait before reconnecting to a daemon that is not answering.
     ///
-    /// Short, because the cost of being disconnected is a window showing stale
+    /// Short, because the cost of being disconnected is a surface showing stale
     /// state; long enough that a daemon which is down stays a background retry
     /// rather than a spin.
-    static let reconnectionInterval: Duration = .seconds(3)
+    /// `nonisolated` so it can be a default argument: this type is
+    /// `@MainActor`, and a default argument is evaluated in the caller's
+    /// context, which need not be.
+    nonisolated static let reconnectionDelay: Duration = .seconds(3)
 
     private let authority: any CommitmentAuthorityClient
     private let adopt: @MainActor (DaemonStatus) -> Void
-    private let reconnectionInterval: Duration
+    private let reconnection: Duration
+    private let now: @Sendable () -> Date
 
     /// The running loop, held so ``start()`` cannot begin a second one.
     private var running: Task<Void, Never>?
@@ -51,23 +62,19 @@ final class DaemonSession {
     init(
         authority: any CommitmentAuthorityClient,
         adopt: @escaping @MainActor (DaemonStatus) -> Void,
-        reconnectionInterval: Duration = DaemonSession.reconnectionInterval
+        reconnectionInterval: Duration = DaemonSession.reconnectionDelay,
+        now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.authority = authority
         self.adopt = adopt
-        self.reconnectionInterval = reconnectionInterval
+        self.reconnection = reconnectionInterval
+        self.now = now
     }
 
-    /// Starts the session, once, for the life of the *process*.
+    /// Starts the session, once, for the life of the process.
     ///
-    /// Deliberately unstructured, and deliberately not a window's `.task`.
-    /// Presence is what arms the filter, and ADR 0014 disarms on *quitting* an
-    /// idle Retreat — not on closing its window. A session scoped to a window
-    /// would take the filter down when someone pressed ⌘W with the app still
-    /// running, then put it back when they reopened: a flap, and a Retreat that
-    /// was briefly not what its own menu bar said it was.
-    ///
-    /// Idempotent, so a second window is not a second announcement.
+    /// Idempotent and deliberately unstructured: see the note on the type about
+    /// why this is not a window's `.task`.
     func start() {
         guard running == nil else { return }
         running = Task { [weak self] in await self?.run() }
@@ -90,11 +97,12 @@ final class DaemonSession {
                     adopt(pushed)
                 }
             }
-            try? await Task.sleep(for: reconnectionInterval)
+            try? await Task.sleep(for: reconnection)
         }
     }
 
-    /// Announces this user interface and validates the enforcement path.
+    /// Announces this user interface and, unless the daemon already has a
+    /// current word on the enforcement path, validates it.
     ///
     /// - Returns: whether the daemon answered. A `false` skips subscribing:
     ///   there is nothing on the other end to subscribe to, and the caller
@@ -103,13 +111,31 @@ final class DaemonSession {
         guard let announced = try? await authority.announceUserInterface() else { return false }
         adopt(announced)
 
+        guard shouldValidate(given: announced) else { return true }
+
         // Deliberately not fatal. A check that could not run leaves the
         // daemon's readiness exactly as it was — which refuses activation until
-        // it passes — so the session carries on watching a daemon that is
-        // there but not yet provably enforcing.
+        // it passes — so the session carries on watching a daemon that is there
+        // but not yet provably enforcing.
         if let validated = try? await authority.validateEnforcement() {
             adopt(validated)
         }
         return true
+    }
+
+    /// Whether opening warrants a fresh end-to-end check.
+    ///
+    /// A verdict the daemon established moments ago describes the same network
+    /// path this connection is on, so it is reused rather than re-established.
+    /// Without this, a daemon that flaps would be re-probed on every
+    /// reconnection — real connections to the controlled test domain every few
+    /// seconds, for as long as the flapping lasted.
+    ///
+    /// The window is ``EnforcementReadinessReport/maximumValidationAge``, the
+    /// same one the activation flow and the daemon's own activation gate use, so
+    /// reusing a verdict here can never leave a Commitment resting on evidence
+    /// either of them would call stale.
+    private func shouldValidate(given status: DaemonStatus) -> Bool {
+        !status.readiness.isFresh(asOf: now())
     }
 }

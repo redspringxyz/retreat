@@ -22,18 +22,6 @@ private final class Connection {}
 struct UserInterfacePresenceTests {
     private let grace: Duration = .milliseconds(30)
 
-    private func waitUntil(
-        timeout: Duration = .seconds(5),
-        _ condition: @Sendable () async -> Bool
-    ) async {
-        let giveUpAt = ContinuousClock.now.advanced(by: timeout)
-        while ContinuousClock.now < giveUpAt {
-            if await condition() { return }
-            try? await Task.sleep(for: .milliseconds(2))
-        }
-        Issue.record("Timed out")
-    }
-
     @Test("Announcing arms straight away (story 53)")
     func announcingReportsRunning() async {
         let reporter = RecordingPresenceReporter()

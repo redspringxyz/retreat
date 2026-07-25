@@ -18,19 +18,9 @@ struct DaemonSessionTests {
         DaemonSession(
             authority: authority,
             adopt: adopted,
-            reconnectionInterval: .milliseconds(5)
+            reconnectionInterval: .milliseconds(5),
+            now: { [start] in start }
         )
-    }
-
-    private func pollUntil(
-        _ condition: @MainActor () -> Bool,
-        attempts: Int = 400
-    ) async throws {
-        for _ in 0..<attempts {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        Issue.record("condition never became true")
     }
 
     /// ADR 0014's opening sentence, as one act: opening Retreat announces the
@@ -68,7 +58,7 @@ struct DaemonSessionTests {
         let authority = StubCommitmentAuthorityClient()
         let running = Task { await session(authority: authority).run() }
         defer { running.cancel() }
-        try await pollUntil { authority.userInterfaceAnnouncements == 1 }
+        try await pollUntil { authority.subscriberCount == 1 }
 
         authority.loseConnection()
 
@@ -85,7 +75,7 @@ struct DaemonSessionTests {
             await session(authority: authority) { adopted.append($0) }.run()
         }
         defer { running.cancel() }
-        try await pollUntil { !adopted.isEmpty }
+        try await pollUntil { authority.subscriberCount == 1 }
 
         authority.loseConnection()
         try await pollUntil { authority.userInterfaceAnnouncements == 2 }
@@ -111,6 +101,56 @@ struct DaemonSessionTests {
         try await pollUntil { authority.userInterfaceAnnouncements == 1 }
         try await Task.sleep(for: .milliseconds(50))
         #expect(authority.userInterfaceAnnouncements == 1)
+    }
+
+    /// A verdict the daemon established moments ago describes the same network
+    /// path this connection is on. Without this, a daemon that flaps would be
+    /// re-probed on every reconnection — real connections to the controlled
+    /// test domain every few seconds, for as long as the flapping lasted.
+    @Test func aFreshVerdictIsReusedRatherThanReEstablished() async throws {
+        let authority = StubCommitmentAuthorityClient(
+            currentStatus: DaemonStatus(
+                observedAt: start,
+                commitment: .idle,
+                readiness: EnforcementReadinessReport(
+                    filterIsArmed: true,
+                    validation: .passed,
+                    validatedAt: start
+                )
+            )
+        )
+        let running = Task { await session(authority: authority).run() }
+        defer { running.cancel() }
+        try await pollUntil { authority.subscriberCount == 1 }
+
+        // The daemon flaps: the session reconnects, and announces again.
+        authority.loseConnection()
+
+        try await pollUntil { authority.userInterfaceAnnouncements == 2 }
+        #expect(authority.validationRequests == 0)
+    }
+
+    /// And a verdict too old to act on is re-established, because that is the
+    /// same window the activation flow and the daemon's own gate measure
+    /// against — a Commitment must never rest on evidence any of them would
+    /// call stale.
+    @Test func aStaleVerdictIsReEstablishedOnOpening() async throws {
+        let stale = start.addingTimeInterval(-EnforcementReadinessReport.maximumValidationAge - 1)
+        let authority = StubCommitmentAuthorityClient(
+            currentStatus: DaemonStatus(
+                observedAt: start,
+                commitment: .idle,
+                readiness: EnforcementReadinessReport(
+                    filterIsArmed: true,
+                    validation: .passed,
+                    validatedAt: stale
+                )
+            )
+        )
+        let running = Task { await session(authority: authority).run() }
+        defer { running.cancel() }
+
+        try await pollUntil { authority.validationRequests >= 1 }
     }
 
     /// No daemon is installed yet, or it is not running. The session must keep

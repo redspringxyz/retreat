@@ -643,14 +643,4 @@ struct ActiveCommitmentModelTests {
         #expect(model.isActive)
     }
 
-    private func pollUntil(
-        _ condition: @MainActor () -> Bool,
-        attempts: Int = 200
-    ) async throws {
-        for _ in 0..<attempts {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        Issue.record("condition never became true")
-    }
 }

@@ -68,18 +68,39 @@ status display entirely from `status()` (ADR 0006's one consistent truth).
 
 ## Quitting
 
-`QuitRetreat.ruling(for:)` asks for the Dialogs-wireframe confirmation **only**
-when the daemon has said a Commitment is active. Idle, expired, and *nothing
-heard from the daemon* all quit without ceremony — the dialog's content is a
-promise about a running Commitment, and Retreat does not make promises about
-state it has not been told (ui-spec §2).
+`QuitRetreat.ruling(for:cause:)` asks for the Dialogs-wireframe confirmation
+**only** when the user chose Quit *and* the daemon has said a Commitment is
+active. Everything else quits without ceremony:
 
-## Manual verification matrix
+- **Idle or expired** — nothing is running to misunderstand.
+- **Nothing heard from the daemon** — the dialog's content is a promise about a
+  running Commitment, and Retreat does not make promises about state it has not
+  been told (ui-spec §2).
+- **Logout, restart, shutdown** — story 59 asks that these simply preserve
+  enforcement. A modal there would put Retreat in the way of the system's own
+  lifecycle, and a quit dialog during logout can cancel the logout. The cause is
+  read from the `kAEQuitReason` attribute of the `kAEQuitApplication` event
+  AppKit is handling; anything not positively identified as a system quit is
+  treated as a user quit, which is the direction that *shows* the confirmation.
+
+The alert's key equivalents are set explicitly: Return keeps Retreat open, and
+no keystroke quits — so neither a held Return nor a reflexive Escape dismisses
+the sentence unread.
+
+## Manual verification checklist
+
+**Nothing below has been observed yet. This is the checklist, not a record.**
+The ticket's acceptance criterion asks for a recorded matrix on a dev machine;
+every cell here is an *expectation* derived from the code and its automated
+tests, and none of it has been run against a live daemon. Say so wherever this
+table is cited, and replace the Expected column with observations — dated, with
+the `dev-daemon.sh status` output — once someone has actually run it.
 
 Automated coverage stops at the process boundary: `swift test` exercises the
 real `NSXPCConnection` path over an anonymous listener, but not the privileged
 Mach service, not `NEFilterManager`, and not actual reachability. Everything
-below needs a dev machine.
+below needs a dev machine, root, and — for the cases marked so — the signed
+build.
 
 **`SMAppService` registration needs the signed, un-sandboxed build (issue #21 /
 ticket 0016).** Until that lands, use the development loop, which loads the same
@@ -103,7 +124,7 @@ sudo ./Scripts/dev-daemon.sh load
 | 8 | Force-quit while idle | `kill -9` with no Commitment, wait 5 s | `filterIsArmed: false` |
 | 9 | Relaunch inside the grace period | Quit and relaunch within 5 s while idle | `filterIsArmed` never reads `false` |
 | 10 | Daemon restart under a live app | `sudo launchctl kickstart -k system/com.redspring.Retreat.daemon` | Within a few seconds the app's status returns, and `filterIsArmed: true` again — the session re-announced |
-| 11 | Logout / restart during | Log out and back in, or restart, during a Commitment | Commitment intact, `curl` to a scoped domain still fails (stories 59) |
+| 11 | Logout / restart during | Log out and back in, or restart, during a Commitment | **No dialog** — Retreat must not stand in the way of the system's own lifecycle (story 59). Commitment intact, `curl` to a scoped domain still fails |
 | 12 | Deleting the app bundle during | Move `Retreat.app` to the Trash during a Commitment | Enforcement continues (story 60) |
 
 Cases 11 and 12 depend on the daemon being installed the supported way, so they

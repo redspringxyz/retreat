@@ -336,16 +336,4 @@ struct FilterArmingCoordinatorTests {
         #expect(await coordinator.armingState == .armed)
         #expect(configuration.calls == [.disarmed, .armed])
     }
-
-    func waitUntil(
-        timeout: Duration = .seconds(5),
-        _ condition: @Sendable () async -> Bool
-    ) async {
-        let giveUpAt = ContinuousClock.now.advanced(by: timeout)
-        while ContinuousClock.now < giveUpAt {
-            if await condition() { return }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        Issue.record("Timed out")
-    }
 }
