@@ -170,4 +170,23 @@ enum RemainingDurationText {
     static func spoken(for seconds: TimeInterval) -> String {
         durationProse(minutes: Int(max(0, seconds).rounded(.down)) / 60) + " remaining"
     }
+
+    /// `"1:43"`, `"43m"` — the number printed beside the menu bar glyph
+    /// (Hard States D2, "solid + time").
+    ///
+    /// No seconds, deliberately. A menu bar item that re-rendered every second
+    /// would twitch in the corner of the screen for the whole length of a
+    /// Commitment, and its width would jitter as the digits changed — which is
+    /// the opposite of the calm this product is going for (ui-spec §2
+    /// principle 5). The window prints the second hand; the menu bar prints the
+    /// size of what is left.
+    ///
+    /// Rounded *down*, like ``spoken(for:)``, so the menu bar never shows a
+    /// minute the Commitment does not have.
+    static func compact(for seconds: TimeInterval) -> String {
+        let totalMinutes = Int(max(0, seconds).rounded(.down)) / 60
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        return hours > 0 ? String(format: "%d:%02d", hours, minutes) : "\(minutes)m"
+    }
 }

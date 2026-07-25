@@ -87,6 +87,13 @@ final class RetreatAppDelegate: NSObject, NSApplicationDelegate {
     /// is answered correctly even if no window ever appeared.
     static var statusSource: @MainActor () -> DaemonStatus? = { nil }
 
+    /// What should be on screen once Retreat has opened (ticket 0013).
+    ///
+    /// Static for the same reason as ``statusSource``, and set at start-up:
+    /// the ruling depends on a preference the app owns and on the Apple event
+    /// AppKit is handling right now.
+    static var launchRuling: @MainActor () -> LaunchRuling = { .showMainWindow }
+
     /// The instance's view of the same thing, so a test can answer for itself
     /// without touching process-wide state.
     var currentStatus: @MainActor () -> DaemonStatus? = { RetreatAppDelegate.statusSource() }
@@ -103,6 +110,21 @@ final class RetreatAppDelegate: NSObject, NSApplicationDelegate {
         _ application: NSApplication
     ) -> NSApplication.TerminateReply {
         terminationReply()
+    }
+
+    /// Settles a login launch into the menu bar (ADR 0013, story 66).
+    ///
+    /// **Fails safe.** If the ruling cannot be read — the launch event is gone,
+    /// the window has not been built yet — nothing is closed and Retreat opens
+    /// exactly as it does today. The rule itself is ``LoginLaunch/ruling(cause:showsMenuBarExtra:)``
+    /// and is tested; this adapter has only been reasoned about, because
+    /// observing it needs a real login on a machine where the login item is
+    /// registered (`docs/design/menu-bar.md`).
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard Self.launchRuling() == .stayInTheMenuBar else { return }
+        for window in NSApp.windows where window.isVisible {
+            window.close()
+        }
     }
 
     /// Whether to quit, and what has to happen first.

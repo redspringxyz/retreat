@@ -30,10 +30,10 @@ struct ExpiredCommitmentView: View {
         .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18))
         .background(.quaternary.opacity(0.3))
         .overlay(alignment: .bottom) { Divider() }
-        // Returns to Idle on its own; the task is torn down the moment the
-        // acknowledgment leaves the screen, so a user who pressed Done is not
-        // waiting on a timer nobody can see.
-        .task { await model.returnToIdleAfterExpiry() }
+        // The return to Idle is not started here. The model schedules it when
+        // it adopts the expired status, because this window is not the only
+        // surface showing the beat — the menu bar shows it too, and can be the
+        // only thing on screen (ticket 0013).
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             "\(ActiveCommitmentCopy.expiredTitle) \(ActiveCommitmentCopy.expiredBody)"
