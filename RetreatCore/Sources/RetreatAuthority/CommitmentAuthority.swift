@@ -16,6 +16,19 @@ public actor CommitmentAuthority {
     private let clock: @Sendable () -> Date
     private var observers: [UUID: @Sendable (DaemonStatus) -> Void] = [:]
 
+    /// Set when the durable checkpoint existed but could not be read at start-up.
+    ///
+    /// The authority still comes up — a daemon that refuses to start is worse
+    /// than one that starts uncertain — but it must not pretend the idle state
+    /// it is reporting is *known* to be true. Turning this flag into the
+    /// behaviour ADR 0018 requires (continue from a verified last-known-good
+    /// Scope, mark the Commitment Degraded, send exactly one notification,
+    /// retry recovery, and fail open only when nothing can be recovered) is
+    /// ticket 0006's work, with the persistence protocol itself open in
+    /// issue #8. It is surfaced rather than swallowed so 0006 has something to
+    /// attach to and this ticket does not quietly encode fail-open as correct.
+    public private(set) var hasUnrecoveredCheckpoint: Bool
+
     /// - Parameters:
     ///   - checkpointStore: durable state. Defaults to memory only, so tests
     ///     and the development loop touch no shared files.
@@ -30,10 +43,16 @@ public actor CommitmentAuthority {
         self.clock = clock
         // A daemon that restarts must come back to the same Commitment: the UI
         // going away, or the daemon itself being restarted, cannot weaken
-        // enforcement (ADR 0013). Recovering from an unreadable checkpoint —
-        // last-known-good Scope, Degraded, fail-open — is ticket 0006's.
-        let restored = try? checkpointStore.load()
-        self.machine = CommitmentAuthorityMachine(state: restored?.state ?? .idle)
+        // enforcement (ADR 0013).
+        do {
+            self.machine = CommitmentAuthorityMachine(
+                state: try checkpointStore.load()?.state ?? .idle
+            )
+            self.hasUnrecoveredCheckpoint = false
+        } catch {
+            self.machine = CommitmentAuthorityMachine(state: .idle)
+            self.hasUnrecoveredCheckpoint = true
+        }
     }
 
     // MARK: - Requests
@@ -72,6 +91,12 @@ public actor CommitmentAuthority {
 
     /// Consumes measured running time. Seam for ticket 0004; see
     /// ``CommitmentAuthorityMachine/consumeRunningTime(_:now:)``.
+    ///
+    /// Nothing in the daemon calls this yet, so a Commitment activated against a
+    /// running daemon does not expire on its own: the sleep-aware monotonic
+    /// source that drives it is ticket 0004's, and inventing a provisional
+    /// wall-clock one here would be exactly the clock-change weakness ADR 0015
+    /// exists to prevent.
     @discardableResult
     public func consumeRunningTime(_ seconds: TimeInterval) -> DaemonStatus {
         applyWithoutThrowing { machine, now in machine.consumeRunningTime(seconds, now: now) }
@@ -106,10 +131,9 @@ public actor CommitmentAuthority {
         _ body: (inout CommitmentAuthorityMachine, Date) throws(DaemonError) -> DaemonStatus
     ) throws(DaemonError) -> DaemonStatus {
         let now = clock()
+        let before = machine.state
         let status = try body(&machine, now)
-        persist(at: now)
-        notify(status)
-        return status
+        return commit(status, changedFrom: before, at: now)
     }
 
     private func applyWithoutThrowing(
@@ -118,21 +142,24 @@ public actor CommitmentAuthority {
         let now = clock()
         let before = machine.state
         let status = body(&machine, now)
+        return commit(status, changedFrom: before, at: now)
+    }
+
+    /// Makes a state change durable and tells everyone watching — and does
+    /// neither when nothing actually changed, so a no-op request cannot look
+    /// like a transition.
+    private func commit(
+        _ status: DaemonStatus,
+        changedFrom before: AuthorityState,
+        at now: Date
+    ) -> DaemonStatus {
         guard machine.state != before else { return status }
-        persist(at: now)
-        notify(status)
-        return status
-    }
-
-    private func persist(at now: Date) {
-        // A failed checkpoint write must never fail the request: the
-        // Commitment is already in force in memory, and refusing the request
-        // would be the one outcome that weakens it. Durable-write failure
-        // handling — retry, last-known-good, Degraded — is ticket 0006's.
+        // A failed checkpoint write must never fail the request: the Commitment
+        // is already in force in memory, and refusing the request would be the
+        // one outcome that weakens it. Durable-write failure handling — retry,
+        // last-known-good, Degraded — is ticket 0006's.
         try? checkpointStore.save(CommitmentCheckpoint(state: machine.state, writtenAt: now))
-    }
-
-    private func notify(_ status: DaemonStatus) {
         for observer in observers.values { observer(status) }
+        return status
     }
 }

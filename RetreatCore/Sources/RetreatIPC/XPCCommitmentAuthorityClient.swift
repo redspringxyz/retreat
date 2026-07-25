@@ -26,11 +26,13 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
     /// - Parameters:
     ///   - endpoint: defaults to the daemon's privileged Mach service.
     ///   - codeSigningRequirement: the requirement to demand of the daemon.
-    ///     `nil` skips the check for the development loop and in-process tests;
-    ///     see ``CodeSigningRequirement`` for the issue #8 hardening note.
+    ///     Deliberately has no default, so no caller reaches an unverified
+    ///     daemon by omission; pass `nil` only for the development loop and
+    ///     in-process tests. See ``CodeSigningRequirement`` for the issue #8
+    ///     hardening note.
     public init(
         endpoint: Endpoint = .machService(RetreatDaemonService.machServiceName),
-        codeSigningRequirement: CodeSigningRequirement? = nil
+        codeSigningRequirement: CodeSigningRequirement?
     ) {
         self.endpoint = endpoint
         self.requirement = codeSigningRequirement
@@ -104,8 +106,13 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         }
     }
 
-    private func connection() -> NSXPCConnection {
-        lock.withLock {
+    /// Returns the live connection, creating one if needed.
+    ///
+    /// - Throws: ``DaemonError/notAuthorized`` when a code-signing requirement
+    ///   was configured and could not be established — an unverified daemon is
+    ///   not talked to at all.
+    private func connection() throws -> NSXPCConnection {
+        try lock.withLock {
             if let existing = liveConnection { return existing }
             let created: NSXPCConnection =
                 switch endpoint {
@@ -119,7 +126,10 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
             created.exportedObject = StatusChangeReceiver { [weak self] status in
                 self?.deliver(status)
             }
-            created.applyRetreatCodeSigningRequirement(requirement)
+            guard created.applyRetreatCodeSigningRequirement(requirement) else {
+                created.invalidate()
+                throw DaemonError.notAuthorized
+            }
             created.invalidationHandler = { [weak self] in self?.forgetConnection() }
             created.interruptionHandler = { [weak self] in self?.forgetConnection() }
             created.resume()
@@ -128,8 +138,22 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         }
     }
 
+    /// Forgets a connection that died, and ends the status streams that were
+    /// riding on it.
+    ///
+    /// Finishing the stream is the honest signal: the daemon's pushes stop when
+    /// its connection goes, and a surface that kept observing a silent stream
+    /// would show stale state — exactly what must not happen when the daemon
+    /// restarts (ADR 0013). A consumer that wants to keep watching calls
+    /// ``statusChanges()`` again; ticket 0014 owns that reopen behaviour.
     private func forgetConnection() {
-        lock.withLock { liveConnection = nil }
+        let continuations = lock.withLock { () -> [AsyncStream<DaemonStatus>.Continuation] in
+            liveConnection = nil
+            let ending = Array(subscribers.values)
+            subscribers.removeAll()
+            return ending
+        }
+        for continuation in continuations { continuation.finish() }
     }
 
     private func deliver(_ status: DaemonStatus) {
@@ -143,7 +167,7 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
     private func call(
         _ body: @escaping @Sendable (any RetreatDaemonXPCProtocol, @escaping DaemonReply) -> Void
     ) async throws -> DaemonStatus {
-        let connection = connection()
+        let connection = try connection()
         let data: Data = try await withCheckedThrowingContinuation { continuation in
             let once = ResumeGuard()
             let finish: @Sendable (Result<Data, any Error>) -> Void = { result in

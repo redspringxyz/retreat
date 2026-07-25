@@ -26,6 +26,10 @@ public protocol CommitmentAuthorityClient: Sendable {
     func extend(to newEndTime: ProjectedEndTime) async throws -> DaemonStatus
 
     /// Status updates pushed by the daemon, so surfaces never disagree.
-    /// The first element is the status at subscription time.
+    ///
+    /// The first element is the status at subscription time. The stream
+    /// *finishes* if the connection to the daemon is lost, rather than going
+    /// quietly silent — a surface must never keep showing state it is no longer
+    /// being told about. Call again to re-subscribe.
     func statusChanges() -> AsyncStream<DaemonStatus>
 }

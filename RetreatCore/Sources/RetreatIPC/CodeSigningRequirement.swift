@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// A code-signing requirement applied to an XPC connection, so neither end
 /// talks to an unverified peer.
@@ -18,6 +19,17 @@ public struct CodeSigningRequirement: Hashable, Sendable {
 
     public init(text: String) {
         self.text = text
+    }
+
+    /// Whether the Security framework can parse this as a requirement.
+    ///
+    /// Checked before a connection is guarded with it, so a malformed
+    /// requirement is a loud refusal (``DaemonError/notAuthorized``) instead of
+    /// a quietly ineffective check. It says nothing about whether any given
+    /// peer *satisfies* the requirement — that judgement is the system's.
+    public var isWellFormed: Bool {
+        var parsed: SecRequirement?
+        return SecRequirementCreateWithString(text as CFString, [], &parsed) == errSecSuccess
     }
 
     /// The Developer ID team that signs official builds.
@@ -55,15 +67,24 @@ public struct CodeSigningRequirement: Hashable, Sendable {
 }
 
 extension NSXPCConnection {
-    /// Applies a requirement to this connection, if one is configured.
+    /// Applies a requirement to this connection, if one is configured, and
+    /// reports whether the connection is now guarded as asked.
     ///
     /// Passing `nil` deliberately skips the check for the local development
     /// loop (`Scripts/dev-daemon.sh`) and for in-process tests over an
-    /// anonymous listener, where no Developer ID signature exists. Production
-    /// callers must pass a requirement; enforcing that at the type level, and
-    /// deciding what a missing signature means at runtime, is issue #8's call.
-    public func applyRetreatCodeSigningRequirement(_ requirement: CodeSigningRequirement?) {
-        guard let requirement else { return }
+    /// anonymous listener, where no Developer ID signature exists — which is
+    /// why neither end defaults to `nil`: every caller has to say which world
+    /// it is in. Deciding what a missing signature means at runtime is issue
+    /// #8's call.
+    ///
+    /// - Returns: `false` only when a requirement was configured and could not
+    ///   be established, in which case the caller must not use the connection.
+    public func applyRetreatCodeSigningRequirement(
+        _ requirement: CodeSigningRequirement?
+    ) -> Bool {
+        guard let requirement else { return true }
+        guard requirement.isWellFormed else { return false }
         setCodeSigningRequirement(requirement.text)
+        return true
     }
 }

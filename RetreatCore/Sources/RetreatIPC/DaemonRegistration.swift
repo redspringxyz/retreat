@@ -64,20 +64,8 @@ public enum DaemonRegistration {
         try service.register()
     }
 
-    /// Unregisters the daemon.
-    ///
-    /// This is **not** a way to weaken a Commitment: it is the supported
-    /// uninstall path, and the uninstaller must refuse to run while a
-    /// Commitment is active (story 61). That refusal lives in the uninstaller
-    /// (ticket 0016) and is checked against the daemon's own status — never by
-    /// asking the daemon to stand down.
-    public static func unregister() async throws {
-        try await service.unregister()
-    }
-
-    /// Opens the System Settings pane where the user approves or re-enables
-    /// login items and background services.
-    public static func openSystemSettingsLoginItems() {
-        SMAppService.openSystemSettingsLoginItems()
-    }
+    // Deliberately absent: unregistration. Removing enforcement components is
+    // the supported uninstaller's job, and it must refuse while a Commitment is
+    // active (story 61) — so that call belongs in ticket 0016 behind that
+    // refusal, not in the module every presentation process links.
 }
