@@ -1,3 +1,9 @@
+## Tooling
+
+Primitive (the `prim` decision-graph CLI) is **disabled** in this repo
+(`git config prim.active=false`). Do not invoke the prim skill or record
+decisions here; lasting decisions live in GitHub issues and ADRs instead.
+
 ## Agent skills
 
 ### Issue tracker
