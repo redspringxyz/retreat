@@ -29,23 +29,45 @@ The extension is embedded at `Retreat.app/Contents/Library/SystemExtensions/`.
 
 Files live in `Retreat/Entitlements/`.
 
-**What is still missing to activate on a real Mac.** These are Apple-account
-assets, not code, and none of them can be produced from this repository:
+**Apple-account assets — done.** No Apple approval is required for
+`content-filter-provider`: the request-form process applies only to
+special-approval APIs like `NEHotspotHelper`, and content filters have been
+generally available for Developer ID distribution since macOS 10.15 (confirmed
+by DTS in [forum thread 737894](https://developer.apple.com/forums/thread/737894)).
+The Network Extension capability is enabled on the App IDs for
+`com.redspring.Retreat` and `com.redspring.Retreat.filter`, and two Developer
+ID provisioning profiles exist. They live in `Signing/*.provisionprofile`
+(gitignored — re-download from the developer portal on a fresh machine).
 
-1. **The Network Extension capability** on the team's Apple Developer account.
-   `content-filter-provider` for a directly distributed (non-App Store) app
-   needs Apple's approval of a Network Extension entitlement request. Until it
-   is granted, no provisioning profile can carry the entitlement and the
-   extension cannot be signed.
-2. **Developer ID provisioning profiles** for `com.redspring.Retreat` and
-   `com.redspring.Retreat.filter` carrying the entitlements above. Automatic
-   signing cannot mint these for entitlements the account does not hold.
-3. **`ENABLE_APP_SANDBOX = NO` on the app target.** A sandboxed app cannot
+Two signing facts for whoever builds the distributable (tickets 0012/0016):
+
+- A Developer ID-signed build must use the **`-systemextension`-suffixed**
+  entitlement value — `content-filter-provider-systemextension` — in place of
+  the plain value in `Retreat/Entitlements/`, which is for development and App
+  Store signing. With Xcode 26 or earlier the Organizer's Direct Distribution
+  flow cannot export a Network Extension app; archive, then swap profiles and
+  suffixed entitlements in and re-sign inside-out (see the thread above).
+- `RetreatDaemon` carries the same restricted entitlement but is a bare
+  executable, and only bundles can embed a provisioning profile. How the
+  daemon gets authorized for it under Developer ID — or whether `NEFilterManager`
+  configuration from a root daemon needs it at all — must be settled
+  empirically in 0012/0016.
+
+**What is still missing to activate on a real Mac:**
+
+1. **`ENABLE_APP_SANDBOX = NO` on the app target.** A sandboxed app cannot
    install a system extension, and cannot register a launch daemon with
    `SMAppService` either — the same blocker ticket 0003 recorded on issue #19.
    Flipping it is a distribution decision owned by tickets 0012 and 0016, so
    this ticket left the shared build settings alone rather than deciding it
-   silently.
+   silently. (A local verification build can override it per-build on the
+   `xcodebuild` command line without touching the project.)
+2. **A signed build.** Archive, embed the profiles, apply the suffixed
+   entitlements, re-sign inside-out with the Developer ID identity.
+3. **The project-controlled test domain** (for the enforcement checks below
+   and all of ticket 0007). Nothing exists yet; it needs an apex plus
+   `old.`, `new.`, and `deep.old.` subdomains so the sibling/subdomain matcher
+   behaviour is observable.
 
 CI never signs (`CODE_SIGNING_ALLOWED=NO`), so none of this affects the build.
 
