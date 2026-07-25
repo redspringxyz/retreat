@@ -6,6 +6,7 @@
 //
 
 import RetreatCore
+import RetreatIPC
 import RetreatStorage
 import SwiftUI
 
@@ -22,6 +23,20 @@ struct RetreatApp: App {
     /// this ticket stops at the request so 0012 has a real activation state to
     /// render rather than a mock.
     private let systemExtension = SystemExtensionActivator()
+
+    /// The Commitment authority, held for the app's lifetime rather than built
+    /// inside `body`: it carries state, and a fresh one on every re-evaluation
+    /// would be a fresh idea of what is running.
+    ///
+    /// Both this and the readiness checker are stubs until their tickets land —
+    /// 0014 installs the daemon and swaps in `XPCCommitmentAuthorityClient`,
+    /// 0007 replaces the checker with the real end-to-end enforcement
+    /// validation. The stub checker reports "not proven" by default, because
+    /// until that check exists that is the only truthful answer (ADR 0014).
+    @State private var authority: any CommitmentAuthorityClient =
+        StubCommitmentAuthorityClient()
+    private let readinessChecker: any EnforcementReadinessChecking =
+        StubEnforcementReadinessChecker()
 
     init() {
         let directory =
@@ -47,14 +62,8 @@ struct RetreatApp: App {
         WindowGroup("Retreat") {
             MainWindow(
                 viewModel: viewModel,
-                // Both seams are stubs until their tickets land: 0014 installs
-                // the daemon and swaps in `XPCCommitmentAuthorityClient`, and
-                // 0007 replaces the readiness checker with the real end-to-end
-                // enforcement validation. The stub checker reports "not proven"
-                // by default, because until that check exists that is the only
-                // truthful answer (ADR 0014).
-                authority: StubCommitmentAuthorityClient(),
-                readinessChecker: StubEnforcementReadinessChecker()
+                authority: authority,
+                readinessChecker: readinessChecker
             )
             .task { systemExtension.activateIfSupported() }
         }

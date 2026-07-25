@@ -13,7 +13,6 @@ struct ChooseDurationBeatView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            ActivationProgressRail(currentBeat: 2)
             ActivationBeatHeader(
                 title: ActivationCopy.durationTitle,
                 subtitle: ActivationCopy.durationSubtitle
@@ -72,29 +71,12 @@ struct ChooseDurationBeatView: View {
         isDashed: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        ActivationChoiceCard(isChosen: isChosen, isDashed: isDashed, action: action) {
             Text(title)
                 .font(.system(size: 15, weight: isChosen ? .bold : .semibold))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(isChosen ? Color.accentColor.opacity(0.12) : Color.clear)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(
-                            isChosen ? Color.accentColor : Color.secondary.opacity(0.30),
-                            style: StrokeStyle(
-                                lineWidth: isChosen ? 1.5 : 1,
-                                dash: isDashed && !isChosen ? [4, 3] : []
-                            )
-                        )
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 10))
+                .padding(.vertical, 3)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isChosen ? [.isSelected] : [])
     }
 
     private var customEntry: some View {

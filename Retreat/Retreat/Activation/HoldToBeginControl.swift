@@ -64,18 +64,25 @@ struct HoldToBeginControl: View {
         .accessibilityValue(Text("\(Int(progress * 100)) percent"))
     }
 
+    /// Ticks the fill from ``HoldToConfirm`` itself rather than from an
+    /// animation on a matching timer, so what the user watches and what decides
+    /// the outcome are the same measurement.
     private func beginHold() {
         guard isEnabled, !hold.isHolding else { return }
-        let started = Date.now
-        hold.begin(at: started)
-        withAnimation(.linear(duration: HoldToConfirm.requiredDuration)) { progress = 1 }
+        hold.begin(at: .now)
 
         holdTask = Task {
-            try? await Task.sleep(for: .seconds(HoldToConfirm.requiredDuration))
-            guard !Task.isCancelled, hold.isSatisfied(asOf: .now) else { return }
-            hold.release()
-            progress = 0
-            onComplete()
+            while !Task.isCancelled, hold.isHolding {
+                let instant = Date.now
+                progress = hold.progress(asOf: instant)
+                if hold.isSatisfied(asOf: instant) {
+                    hold.release()
+                    progress = 0
+                    onComplete()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
         }
     }
 

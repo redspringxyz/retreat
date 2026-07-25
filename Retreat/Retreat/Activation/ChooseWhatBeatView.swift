@@ -13,7 +13,6 @@ struct ChooseWhatBeatView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            ActivationProgressRail(currentBeat: 1)
             ActivationBeatHeader(
                 title: ActivationCopy.whatTitle,
                 subtitle: ActivationCopy.whatSubtitle
@@ -85,33 +84,23 @@ struct ChooseWhatBeatView: View {
         isEmphasized: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        ActivationChoiceCard(isChosen: isChosen, action: action) {
             HStack(spacing: 12) {
                 Image(systemName: isChosen ? "checkmark.square.fill" : "square")
                     .font(.system(size: 15))
                     .foregroundStyle(isChosen ? Color.accentColor : Color.secondary)
                 Text(title)
-                    .font(.system(size: isEmphasized ? 14 : 13.5, weight: isEmphasized ? .semibold : .regular))
+                    .font(
+                        .system(
+                            size: isEmphasized ? 14 : 13.5,
+                            weight: isEmphasized ? .semibold : .regular
+                        )
+                    )
                 Spacer(minLength: 8)
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
-            .padding(EdgeInsets(top: 13, leading: 16, bottom: 13, trailing: 16))
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(isChosen ? Color.accentColor.opacity(0.10) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(
-                        isChosen ? Color.accentColor : Color.secondary.opacity(0.30),
-                        lineWidth: isChosen ? 1.5 : 1
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isChosen ? [.isSelected] : [])
     }
 }

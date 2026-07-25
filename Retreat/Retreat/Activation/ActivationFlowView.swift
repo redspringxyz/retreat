@@ -18,7 +18,19 @@ struct ActivationFlowView: View {
             titleBar
             Divider()
 
-            Group {
+            VStack(spacing: 0) {
+                // One rail, driven by the step itself, so a beat cannot render
+                // a position the flow is not actually in. The refusal is not a
+                // beat and shows no rail.
+                if let beat = model.step.beatNumber {
+                    ActivationProgressRail(currentBeat: beat)
+                        .frame(
+                            maxWidth: .infinity,
+                            alignment: model.step == .confirm ? .center : .leading
+                        )
+                        .padding(.bottom, model.step == .confirm ? 26 : 20)
+                }
+
                 switch model.step {
                 case .chooseWhat:
                     ChooseWhatBeatView(model: model)
@@ -71,11 +83,17 @@ extension View {
     /// leaves the confirm screen open over lunch comes back to a re-established
     /// check or an honest refusal, never to a live control backed by a
     /// ten-minute-old answer.
+    ///
+    /// The tick is a second; the *check* still only runs when the last answer
+    /// has aged past ``ReadinessResult/maximumAge``, so the underlying probe
+    /// sees at most one call every two minutes. The short tick is what keeps
+    /// the window in which the beat says "checking again" honest rather than
+    /// leaving a dead control sitting there.
     func keepingEnforcementReadinessCurrent(_ model: ActivationFlowModel) -> some View {
         task {
             while !Task.isCancelled {
                 await model.refreshReadinessIfStale()
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: .seconds(1))
             }
         }
     }

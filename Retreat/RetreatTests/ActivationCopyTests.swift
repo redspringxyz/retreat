@@ -101,6 +101,30 @@ struct ActivationCopyTests {
         }
     }
 
+    /// The confirm beat's sentence is assembled from the shared copy, not
+    /// written out a second time.
+    @Test func theConfirmSentencesComeFromTheSharedCopy() {
+        let summary = ActivationSummary.describing(
+            proposal(websiteCount: 5, hours: 3),
+            asOf: date("2026-07-25T14:00:00Z"),
+            formatter: ProjectedEndTimeFormatter(calendar: calendar)
+        )
+
+        #expect(
+            summary.headline
+                == ActivationCopy.confirmHeadline(websites: "5 Websites", duration: "3 hours")
+        )
+        #expect(summary.consequence.hasSuffix(ActivationCopy.confirmConsequence))
+    }
+
+    /// Readiness has three things to say, and none of them is silence.
+    @Test func readinessHasCopyForEveryStateIncludingAnAgedOutOne() {
+        #expect(!ActivationCopy.readinessChecking.isEmpty)
+        #expect(!ActivationCopy.readinessReady.isEmpty)
+        #expect(!ActivationCopy.readinessExpired.isEmpty)
+        #expect(ActivationCopy.readinessExpired != ActivationCopy.readinessReady)
+    }
+
     /// The hold instruction has to say what the gesture is, or the control is
     /// just an unresponsive button.
     @Test func theHoldIsExplainedWhereItIsPerformed() {
