@@ -59,4 +59,14 @@ public protocol FilterConfiguring: Sendable {
     /// after a failure must not be a different operation from the first
     /// attempt.
     func apply(_ state: FilterArmingState) async throws
+
+    /// What the system says the filter configuration *is*, as opposed to what
+    /// the daemon last asked for.
+    ///
+    /// Ticket 0007's pre-flight reads this before it puts anything on the wire,
+    /// so "your privileged components aren't approved yet" and "the filter
+    /// isn't armed" are answered offline (ADR 0017) and named honestly
+    /// (ui-spec §6 step 3) rather than showing up as a mysterious connection
+    /// failure.
+    func inspect() async throws -> FilterPathReadiness
 }

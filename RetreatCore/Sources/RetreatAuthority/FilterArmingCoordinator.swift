@@ -161,26 +161,40 @@ public actor FilterArmingCoordinator {
         case failed
     }
 
-    /// The Scope last successfully handed to the provider.
+    /// What was last handed to the provider, and what the provider is being
+    /// asked to enforce beyond the Scope.
     ///
     /// A class, and locked, because the publish happens inside the authority's
     /// own synchronous observer callback where this actor's state is out of
-    /// reach.
+    /// reach. The lent validation entry lives here for the same reason: a
+    /// Commitment strengthened mid-check publishes from that callback, and it
+    /// must carry the entry forward rather than silently erase it.
     final class DeliveredScope: @unchecked Sendable {
         private let lock = NSLock()
         /// `nil` is a real value here — the idle directive — so "nothing has
         /// been delivered yet" needs its own flag rather than a second layer of
         /// optionality.
         private var scope: Scope?
+        private var probe: ValidationProbe?
         private var hasDelivered = false
 
-        func matches(_ scope: Scope?) -> Bool {
-            lock.withLock { hasDelivered && self.scope == scope }
+        /// Ticket 0007's ephemeral entry, while a check is running.
+        private var lentProbe: ValidationProbe?
+
+        var validationProbe: ValidationProbe? { lock.withLock { lentProbe } }
+
+        func lend(_ probe: ValidationProbe?) {
+            lock.withLock { lentProbe = probe }
         }
 
-        func record(_ scope: Scope?) {
+        func matches(scope: Scope?, probe: ValidationProbe?) -> Bool {
+            lock.withLock { hasDelivered && self.scope == scope && self.probe == probe }
+        }
+
+        func record(scope: Scope?, probe: ValidationProbe?) {
             lock.withLock {
                 self.scope = scope
+                self.probe = probe
                 hasDelivered = true
             }
         }
@@ -193,18 +207,19 @@ public actor FilterArmingCoordinator {
         at now: Date,
         tracking delivered: DeliveredScope
     ) -> PublishOutcome {
-        let directive = directive(for: status, at: now)
+        let probe = delivered.validationProbe
+        let directive = directive(for: status, probe: probe, at: now)
 
         // Most status changes are not Scope changes: a second of remaining
         // duration, a health verdict. Rewriting the file for those would be
         // pointless churn — and worse than pointless, because a health verdict
         // that rewrites the directive can fail, which produces another health
         // verdict, which rewrites the directive again.
-        guard !delivered.matches(directive.scope) else { return .unchanged }
+        guard !delivered.matches(scope: directive.scope, probe: probe) else { return .unchanged }
 
         do {
             try directives.publish(directive)
-            delivered.record(directive.scope)
+            delivered.record(scope: directive.scope, probe: probe)
             return .published
         } catch {
             return .failed
@@ -264,13 +279,76 @@ public actor FilterArmingCoordinator {
         }
     }
 
-    static func directive(for status: DaemonStatus, at now: Date) -> EnforcementDirective {
+    static func directive(
+        for status: DaemonStatus,
+        probe: ValidationProbe? = nil,
+        at now: Date
+    ) -> EnforcementDirective {
         guard case .active(let commitment) = status.commitment else {
-            return .idle(publishedAt: now)
+            return EnforcementDirective(scope: nil, validation: probe, publishedAt: now)
         }
         return EnforcementDirective(
             scope: Scope(generation: commitment.scopeGeneration, domains: commitment.scope),
+            validation: probe,
             publishedAt: now
         )
+    }
+}
+
+// MARK: - Ticket 0007's seams
+
+extension FilterArmingCoordinator: ValidationProbeLending, FilterPathReporting {
+    /// Puts an ephemeral validation entry in front of the provider, alongside
+    /// whatever Scope is in force.
+    ///
+    /// It goes through this actor because this actor is the only writer of the
+    /// enforcement directive. A validator with a publisher of its own would be
+    /// a second writer racing the first, with the Commitment's Scope as the
+    /// thing at stake.
+    ///
+    /// - Returns: whether the provider actually got the entry. `false` means
+    ///   the check cannot run — which the validator reports as inconclusive,
+    ///   never as a pass. It is deliberately *not* an enforcement fault: the
+    ///   failed write left the previous directive intact, so the Scope in front
+    ///   of the provider is exactly what it was.
+    public func lendValidationProbe(_ probe: ValidationProbe) async -> Bool {
+        delivered.lend(probe)
+        let outcome = Self.publish(
+            await authority.status(), to: directives, at: clock(), tracking: delivered)
+        guard outcome != .failed else {
+            delivered.lend(nil)
+            return false
+        }
+        return true
+    }
+
+    /// Removes the entry.
+    ///
+    /// Idempotent, and a no-op when nothing is lent, so it can be called on
+    /// every path out of a check without churning the directive file. If the
+    /// removal itself cannot be written the entry stays in the file — and stops
+    /// being enforced anyway, because ``ValidationProbe`` carries its own
+    /// expiry and the provider honours that without being told.
+    public func withdrawValidationProbe() async {
+        guard delivered.validationProbe != nil else { return }
+        delivered.lend(nil)
+        _ = Self.publish(
+            await authority.status(), to: directives, at: clock(), tracking: delivered)
+    }
+
+    /// What the system says about the filter, not what the daemon last asked
+    /// for.
+    ///
+    /// Read from the configuration every time rather than from ``armingState``:
+    /// the cached value is the daemon's intention, and a pre-activation check
+    /// that reported an intention as a fact is the kind of optimism ui-spec §2
+    /// rules out. A configuration that cannot even be read reports nothing
+    /// approved and nothing armed — the conservative direction, which refuses a
+    /// Commitment rather than permitting an unenforceable one.
+    public func filterPathReadiness() async -> FilterPathReadiness {
+        guard let inspected = try? await configuration.inspect() else {
+            return FilterPathReadiness(extensionIsApproved: false, filterIsArmed: false)
+        }
+        return inspected
     }
 }

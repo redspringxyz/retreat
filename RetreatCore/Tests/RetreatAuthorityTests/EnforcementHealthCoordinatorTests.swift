@@ -480,7 +480,7 @@ struct EnforcementHealthCoordinatorTests {
         let health = coordinator(authority: restarted, events: HealthEventLog())
         await health.restoreEnforcement()
 
-        #expect(try directives.load()?.isEnforcing == true)
+        #expect(try directives.load().map { $0.isEnforcing(at: $0.publishedAt) } == true)
         #expect(await restarted.status().enforcement == .healthy)
     }
 
@@ -595,7 +595,7 @@ struct EnforcementHealthCoordinatorTests {
             clock: { self.activation }
         )
         await filter.publishCurrentScope()
-        #expect(try directives.load()?.isEnforcing == false)
+        #expect(try directives.load().map { $0.isEnforcing(at: $0.publishedAt) } == false)
 
         let health = coordinator(authority: restarted, events: HealthEventLog())
         await health.restoreEnforcement()
@@ -603,7 +603,7 @@ struct EnforcementHealthCoordinatorTests {
         lastKnownGood.heal()
         _ = await health.attemptRecovery()
 
-        #expect(try directives.load()?.isEnforcing == true)
+        #expect(try directives.load().map { $0.isEnforcing(at: $0.publishedAt) } == true)
         #expect(try directives.load()?.generation == 2)
     }
 

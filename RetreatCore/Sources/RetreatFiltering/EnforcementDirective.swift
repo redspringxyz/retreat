@@ -15,13 +15,24 @@ public struct EnforcementDirective: Hashable, Sendable, Codable {
     /// reader deciding whether the daemon has an opinion at all.
     public let scope: Scope?
 
+    /// The ephemeral entry Retreat is enforcing to prove the path, or `nil` —
+    /// which it is essentially always (ticket 0007).
+    ///
+    /// Kept beside the Scope rather than inside it, and that separation is the
+    /// whole point: the Commitment's Scope is what the user chose and what
+    /// every surface renders (ui-spec §9), so a diagnostic domain must never
+    /// join it, generate a Scope generation, or survive the check that put it
+    /// here.
+    public let validation: ValidationProbe?
+
     /// When the daemon wrote this directive. Diagnostics only: staleness is a
     /// health question (ticket 0006), and nothing here may weaken a Scope
     /// because it looks old.
     public let publishedAt: Date
 
-    public init(scope: Scope?, publishedAt: Date) {
+    public init(scope: Scope?, validation: ValidationProbe? = nil, publishedAt: Date) {
         self.scope = scope
+        self.validation = validation
         self.publishedAt = publishedAt
     }
 
@@ -30,16 +41,65 @@ public struct EnforcementDirective: Hashable, Sendable, Codable {
         EnforcementDirective(scope: nil, publishedAt: publishedAt)
     }
 
-    /// Whether any domain is in Scope. Drives the provider's decision to hold
-    /// nameless flows for a peek window rather than release them.
-    public var isEnforcing: Bool {
-        guard let scope else { return false }
-        return !scope.domains.isEmpty
+    /// Every domain the provider must drop as of `now`: the Commitment's Scope,
+    /// plus a validation entry that has not expired.
+    public func enforcedDomains(at now: Date) -> Set<Domain> {
+        var domains = scope?.domains ?? []
+        if let validation, !validation.hasExpired(at: now) {
+            domains.insert(validation.domain)
+        }
+        return domains
     }
 
-    /// The Scope generation, or 0 when nothing is being enforced. Generations
-    /// only ever increase within a Commitment (ADR 0004).
+    /// Whether anything is being enforced as of `now`. Drives the provider's
+    /// decision to hold nameless flows for a peek window rather than release
+    /// them.
+    public func isEnforcing(at now: Date) -> Bool {
+        !enforcedDomains(at: now).isEmpty
+    }
+
+    /// The Scope generation, or 0 when no Commitment is active. A validation
+    /// entry deliberately does not mint one: generations belong to the
+    /// Commitment and only ever increase within it (ADR 0004).
     public var generation: Int { scope?.generation ?? 0 }
+}
+
+/// An ephemeral entry the daemon lends the provider so it can prove the real
+/// filter path drops a controlled domain (ADR 0014, ticket 0007).
+///
+/// **Self-expiring on purpose.** The daemon withdraws it as soon as the check
+/// finishes, but a daemon that is killed mid-check cannot withdraw anything,
+/// and a diagnostic domain the provider went on blocking forever would be an
+/// enforcement Retreat never agreed to. The expiry travels *in* the entry, so
+/// the provider stops honouring it on its own — no republication, no daemon,
+/// no timer.
+public struct ValidationProbe: Hashable, Sendable, Codable {
+    /// The longest an entry may be lent for. Deliberately short: the check is
+    /// two bounded connection attempts, and a window wider than that is a
+    /// window in which something else could go wrong.
+    public static let maximumDuration: TimeInterval = 20
+
+    /// The controlled domain being proven. Never a Website the user added.
+    public let domain: Domain
+
+    /// When the provider must stop honouring this entry, whatever else happens.
+    public let expiresAt: Date
+
+    public init(domain: Domain, expiresAt: Date) {
+        self.domain = domain
+        self.expiresAt = expiresAt
+    }
+
+    /// Lends `domain` for `duration`, clamped to ``maximumDuration`` so no
+    /// caller can widen the window by asking.
+    public init(domain: Domain, lentAt: Date, duration: TimeInterval = maximumDuration) {
+        self.init(
+            domain: domain,
+            expiresAt: lentAt.addingTimeInterval(min(max(0, duration), Self.maximumDuration))
+        )
+    }
+
+    public func hasExpired(at now: Date) -> Bool { now >= expiresAt }
 }
 
 /// Where the daemon publishes the directive.

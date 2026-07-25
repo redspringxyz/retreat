@@ -27,19 +27,53 @@ public struct DaemonStatus: Hashable, Sendable, Codable {
     /// hand.
     public let enforcement: EnforcementHealthStatus
 
+    /// Whether a Commitment *could* be started right now: the filter's arming
+    /// state and the last end-to-end validation verdict (ADR 0014, ticket
+    /// 0007).
+    ///
+    /// A different question from ``enforcement``, which is about a Commitment
+    /// already running. This one is what onboarding renders, what the
+    /// activation flow's preview shows, and what the daemon itself checks
+    /// before it will accept an `activate` — so that a client which skipped the
+    /// check cannot start a Commitment Retreat has not proven it can enforce.
+    ///
+    /// Defaulted, so a ``DaemonStatus`` written before this field existed
+    /// decodes as "never validated" — which refuses activation, the safe
+    /// direction.
+    public let readiness: EnforcementReadinessReport
+
     public init(
         observedAt: Date,
         commitment: CommitmentStatus,
-        enforcement: EnforcementHealthStatus = .healthy
+        enforcement: EnforcementHealthStatus = .healthy,
+        readiness: EnforcementReadinessReport = EnforcementReadinessReport()
     ) {
         self.observedAt = observedAt
         self.commitment = commitment
         self.enforcement = enforcement
+        self.readiness = readiness
     }
 
     public var isActive: Bool {
         if case .active = commitment { return true }
         return false
+    }
+
+    /// Decoded tolerantly for ``readiness`` alone.
+    ///
+    /// The daemon outlives the app across an update (ADR 0016 defers the
+    /// install, not the daemon), so a running daemon can be answering a client
+    /// built before this field existed, or the reverse. A missing field decodes
+    /// as "never validated", which refuses activation — the direction where
+    /// version skew costs a refusal rather than an unproven Commitment.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        observedAt = try container.decode(Date.self, forKey: .observedAt)
+        commitment = try container.decode(CommitmentStatus.self, forKey: .commitment)
+        enforcement = try container.decode(EnforcementHealthStatus.self, forKey: .enforcement)
+        readiness =
+            try container.decodeIfPresent(EnforcementReadinessReport.self, forKey: .readiness)
+            ?? EnforcementReadinessReport()
     }
 }
 

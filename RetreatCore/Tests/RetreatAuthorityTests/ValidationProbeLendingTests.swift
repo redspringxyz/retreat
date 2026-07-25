@@ -1,0 +1,172 @@
+import Foundation
+import RetreatCore
+import RetreatFiltering
+import RetreatIPC
+import Testing
+
+@testable import RetreatAuthority
+
+/// Lending the ephemeral validation entry through the one writer of the
+/// enforcement directive.
+///
+/// It goes through ``FilterArmingCoordinator`` rather than around it for the
+/// reason that type exists: "what is enforced" has exactly one source. A
+/// validator with its own publisher would be a second writer, and the two would
+/// race — with the Commitment's own Scope as the thing at stake.
+@Suite("Lending the ephemeral validation entry (ticket 0007)")
+struct ValidationProbeLendingTests {
+    let activation = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    func request(duration: Double = 2, _ names: String...) throws -> ActivationRequest {
+        ActivationRequest(
+            selection: .allWebsites,
+            collectionSnapshot: try names.map { Website(domain: try #require(Domain($0))) },
+            duration: try #require(CommitmentDuration.hours(duration))
+        )
+    }
+
+    func coordinator(
+        authority: CommitmentAuthority,
+        directives: InMemoryEnforcementDirectiveStore
+    ) -> FilterArmingCoordinator {
+        FilterArmingCoordinator(
+            authority: authority,
+            configuration: RecordingFilterConfiguration(),
+            directives: directives,
+            clock: { self.activation }
+        )
+    }
+
+    func probe(_ name: String) throws -> ValidationProbe {
+        ValidationProbe(domain: try #require(Domain(name)), lentAt: activation)
+    }
+
+    @Test("Lending puts the entry in front of the provider")
+    func lendingPublishesTheEntry() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(authority: authority, directives: directives)
+        await coordinator.start()
+
+        #expect(await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev")))
+
+        let published = try #require(try directives.load())
+        #expect(published.validation?.domain.name == "old.blocktest.redspring.dev")
+        #expect(published.isEnforcing(at: activation))
+    }
+
+    @Test("Withdrawing removes it, and the directive goes back to what it was")
+    func withdrawingRemovesTheEntry() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(authority: authority, directives: directives)
+        await coordinator.start()
+        _ = try await authority.activate(try request("reddit.com"))
+
+        let before = try #require(try directives.load())
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        await coordinator.withdrawValidationProbe()
+
+        let after = try #require(try directives.load())
+        #expect(after.validation == nil)
+        #expect(after.scope == before.scope)
+        #expect(after.generation == before.generation)
+    }
+
+    @Test("The Commitment's Scope is never touched by a lent entry")
+    func theCommitmentScopeIsUntouched() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(authority: authority, directives: directives)
+        await coordinator.start()
+        _ = try await authority.activate(try request("reddit.com"))
+
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+
+        // Both the published Scope and the Scope every surface renders stay
+        // exactly what the user committed to (ADR 0005, ui-spec §9).
+        let published = try #require(try directives.load())
+        #expect(published.scope?.domains == [try #require(Domain("reddit.com"))])
+        #expect(published.generation == 1)
+
+        guard case .active(let active) = await authority.status().commitment else {
+            Issue.record("Expected an active Commitment")
+            return
+        }
+        #expect(active.scope == [try #require(Domain("reddit.com"))])
+        #expect(active.scopeGeneration == 1)
+    }
+
+    @Test("Strengthening while an entry is lent keeps both")
+    func strengtheningKeepsTheLentEntry() async throws {
+        // The awkward interleaving: the health machine's revalidation is in
+        // flight when the user adds a Website. The new Scope must reach the
+        // provider — that is story 52 — and it must not erase the entry the
+        // check is standing on, or the check "passes" against nothing.
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(authority: authority, directives: directives)
+        await coordinator.start()
+        _ = try await authority.activate(try request("reddit.com"))
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+
+        _ = try await authority.strengthen(
+            .websites([try #require(Domain("youtube.com"))]))
+
+        let published = try #require(try directives.load())
+        #expect(published.generation == 2)
+        #expect(published.scope?.domains.count == 2)
+        #expect(published.validation?.domain.name == "old.blocktest.redspring.dev")
+    }
+
+    @Test("Withdrawing when nothing is lent changes nothing")
+    func withdrawingIsIdempotent() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(authority: authority, directives: directives)
+        await coordinator.start()
+        _ = try await authority.activate(try request("reddit.com"))
+
+        let published = directives.publishedDirectives.count
+        await coordinator.withdrawValidationProbe()
+        await coordinator.withdrawValidationProbe()
+
+        #expect(directives.publishedDirectives.count == published)
+    }
+
+    @Test("An entry that could not be published is not reported as lent")
+    func anUnpublishableEntryIsRefused() async {
+        // The provider never got it, so the check must not run against it. The
+        // validator turns this into `inconclusive` rather than a pass.
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let coordinator = FilterArmingCoordinator(
+            authority: authority,
+            configuration: RecordingFilterConfiguration(),
+            directives: UnwritableEnforcementDirectiveStore(),
+            clock: { self.activation }
+        )
+
+        let lent = await coordinator.lendValidationProbe(
+            ValidationProbe(domain: Domain("old.blocktest.redspring.dev")!, lentAt: activation)
+        )
+        #expect(!lent)
+    }
+
+    @Test("Only one entry is lent at a time")
+    func onlyOneEntryIsLent() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let coordinator = coordinator(authority: authority, directives: directives)
+        await coordinator.start()
+
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        _ = await coordinator.lendValidationProbe(try probe("deep.old.blocktest.redspring.dev"))
+        let published = try #require(try directives.load())
+        #expect(published.validation?.domain.name == "deep.old.blocktest.redspring.dev")
+
+        // One withdrawal clears whatever is lent: there is no depth counter to
+        // get wrong, because there is never more than one check in flight.
+        await coordinator.withdrawValidationProbe()
+        #expect(try directives.load()?.validation == nil)
+    }
+}
