@@ -122,7 +122,9 @@ final class RetreatAppDelegate: NSObject, NSApplicationDelegate {
     /// registered (`docs/design/menu-bar.md`).
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard Self.launchRuling() == .stayInTheMenuBar else { return }
-        for window in NSApp.windows where window.isVisible {
+        // Only windows a person would be looking at. The menu bar extra's
+        // popover is a panel and cannot become main, so it is left alone.
+        for window in NSApp.windows where window.isVisible && window.canBecomeMain {
             window.close()
         }
     }

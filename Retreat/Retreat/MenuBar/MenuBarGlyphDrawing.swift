@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 
 /// How the enclosure is drawn, at any size, in every state.
 ///
@@ -181,10 +182,11 @@ extension MenuBarGlyph {
         context.setLineWidth(geometry.hatchLineWidth)
         context.setLineDash(phase: 0, lengths: [])
 
-        // Runs from off the left edge so the stripes that slope in from outside
-        // the rect are drawn too and the texture has no bald corner — the same
-        // stride ``DiagonalHatch/stripeOffsets(in:)`` uses.
-        for offset in stride(from: -rect.height, to: rect.width, by: geometry.hatchSpacing) {
+        // The window's own stripe positions, asked for rather than reproduced,
+        // so "the same hatch in both places" is structural instead of a comment
+        // two files apart (App Map decision #6).
+        let stripes = DiagonalHatch(spacing: geometry.hatchSpacing).stripeOffsets(in: rect)
+        for offset in stripes {
             context.move(to: CGPoint(x: rect.minX + offset, y: rect.maxY))
             context.addLine(to: CGPoint(x: rect.minX + offset + rect.height, y: rect.minY))
         }
@@ -193,6 +195,8 @@ extension MenuBarGlyph {
 }
 
 // MARK: - Measuring the drawing
+// Debug-only; none of this ships. The shipping path is `image(pointSize:)`.
+#if DEBUG
 
 /// The glyph as pixels, so "legible at menu bar size" can be asserted rather
 /// than eyeballed (``MenuBarGlyphTests``).
@@ -281,3 +285,5 @@ extension MenuBarGlyph {
         )
     }
 }
+
+#endif
