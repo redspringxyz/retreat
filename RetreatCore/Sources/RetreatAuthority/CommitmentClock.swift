@@ -13,7 +13,8 @@ import RetreatIPC
 public actor CommitmentClock {
     /// The timing engine's tuning numbers, with the reasoning that picked them.
     public struct Cadence: Sendable {
-        /// How often the monotonic counter is sampled.
+        /// How often the monotonic counter is sampled. Named for the interval
+        /// rather than the event, so it never reads as ``CommitmentClock/tick()``.
         ///
         /// **Why one second.** It is the resolution the product promises — a
         /// remaining duration surfaces show to the second, and an expiry that
@@ -21,7 +22,7 @@ public actor CommitmentClock {
         /// nothing. It is deliberately *not* the durability cadence: writing a
         /// file every second would be real wear for no guarantee, so
         /// ``checkpointInterval`` is separate.
-        public var tick: Duration
+        public let tickInterval: Duration
 
         /// How much consumed running time may sit in memory before it is written
         /// down.
@@ -36,7 +37,7 @@ public actor CommitmentClock {
         /// used as a bypass, whereas a shorter interval buys precision the
         /// product does not need with writes it would repeat forever. Ticket
         /// 0006 owns the real durability protocol and may revisit this.
-        public var checkpointInterval: TimeInterval
+        public let checkpointInterval: TimeInterval
 
         /// How large a gap between two samples means the Mac was asleep (or the
         /// daemon was starved) rather than simply ticking.
@@ -47,7 +48,7 @@ public actor CommitmentClock {
         /// instead of waiting for the checkpoint cadence, because a sleeping Mac
         /// is exactly where power runs out, and it re-renders the projection at
         /// once so a waking surface never shows a stale End Time.
-        public var sleepGapThreshold: TimeInterval
+        public let sleepGapThreshold: TimeInterval
 
         /// How far the wall clock may disagree with the monotonic counter over
         /// one window before the disagreement counts as the clock having been
@@ -59,15 +60,15 @@ public actor CommitmentClock {
         /// set — by System Settings, by `date`, by a time-zone-driven jump — and
         /// the only correct response is to re-render the projection. Remaining
         /// duration is untouchable from here.
-        public var wallClockJumpTolerance: TimeInterval
+        public let wallClockJumpTolerance: TimeInterval
 
         public init(
-            tick: Duration = .seconds(1),
+            tickInterval: Duration = .seconds(1),
             checkpointInterval: TimeInterval = 60,
             sleepGapThreshold: TimeInterval = 10,
             wallClockJumpTolerance: TimeInterval = 2
         ) {
-            self.tick = tick
+            self.tickInterval = tickInterval
             self.checkpointInterval = checkpointInterval
             self.sleepGapThreshold = sleepGapThreshold
             self.wallClockJumpTolerance = wallClockJumpTolerance
@@ -133,7 +134,7 @@ public actor CommitmentClock {
         self.projectionInvalidations = projectionInvalidations
     }
 
-    /// Starts sampling on ``Cadence/tick``. Idempotent.
+    /// Starts sampling on ``Cadence/tickInterval``. Idempotent.
     ///
     /// The waits use `Task.sleep(for:)`, which measures on Swift's
     /// `ContinuousClock` — the same sleep-inclusive counter this engine samples —
@@ -141,7 +142,7 @@ public actor CommitmentClock {
     /// wakes, and the woken tick charges the whole gap.
     public func start() {
         guard tickTask == nil else { return }
-        let interval = cadence.tick
+        let interval = cadence.tickInterval
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
                 do {
@@ -230,7 +231,16 @@ public actor CommitmentClock {
         // only happens at boot. That is evidence the Mac was powered off, and
         // powered-off time is not consumed (ADR 0015, story 43) — so nothing is
         // charged and the next window measures against the new origin.
-        guard elapsed > 0 else { return }
+        //
+        // The projection still moved, though, and by more than anything else
+        // here: the End Time is remaining duration laid onto the calendar from
+        // *now*, and now is on the far side of however long the Mac was off. That
+        // is exactly the case story 46 names, so surfaces are told before this
+        // returns.
+        guard elapsed > 0 else {
+            if isActive { await authority.reprojectEndTime() }
+            return
+        }
 
         // The wall clock moved away from the counter it should keep pace with, so
         // it was *set*: a time-zone-driven jump, System Settings, `date`, or an
@@ -240,7 +250,9 @@ public actor CommitmentClock {
             previousOffset.map { abs(offset - $0) > cadence.wallClockJumpTolerance } ?? false
         let wokeFromAGap = elapsed >= cadence.sleepGapThreshold
 
-        var announced = false
+        // Set when consuming the running time already pushed a fresh status, so
+        // the re-render below does not repeat one surfaces have just had.
+        var alreadyReRendered = false
         if wasActive {
             unrecordedConsumption += elapsed
             let durable = wokeFromAGap || unrecordedConsumption >= cadence.checkpointInterval
@@ -252,11 +264,11 @@ public actor CommitmentClock {
             // cadence said, so nothing is left owing once the Commitment ends.
             if durable || !status.isActive {
                 unrecordedConsumption = 0
-                announced = true
+                alreadyReRendered = true
             }
         }
 
-        if isActive, clockWasSet || wokeFromAGap, !announced {
+        if isActive, clockWasSet || wokeFromAGap, !alreadyReRendered {
             await authority.reprojectEndTime()
         }
     }
