@@ -122,11 +122,12 @@ cmd_validate() {
 		exit 66
 	fi
 	# --validate asks the live daemon to run ticket 0007's end-to-end check: it
-	# lends the content filter a temporary entry for a controlled domain, tries
-	# to reach it, then tries the sibling that was never lent. Exits 0 when the
-	# check passed, 2 when it ran and failed, 1 when the daemon is unreachable.
+	# lends the content filter a temporary validation probe for a controlled
+	# domain, tries to reach it, then tries the sibling that was never lent.
+	# Exits 0 when the check passed, 2 when it ran and failed, 1 when the daemon
+	# is unreachable.
 	#
-	# It cannot weaken anything. The entry is not a Scope, it expires on its
+	# It cannot weaken anything. The probe is not a Scope, it expires on its
 	# own, and the only thing a verdict can change is whether the daemon will
 	# accept a *new* Commitment.
 	"$client" --validate

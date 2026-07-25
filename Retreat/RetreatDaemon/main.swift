@@ -62,10 +62,10 @@ func reportStatusThenExit() -> Never {
 /// `docs/enforcement/validation.md` asks for.
 ///
 /// Read-only in the sense that matters: the check lends the provider a
-/// temporary entry for a controlled domain and takes it away again. It cannot
-/// touch a Commitment's Scope, and its only effect on the daemon is to make it
-/// *more* or *less* willing to accept an activation — never to start, weaken,
-/// or end one.
+/// temporary validation probe for a controlled domain and takes it away again.
+/// It cannot touch a Commitment's Scope, and its only effect on the daemon is
+/// to make it *more* or *less* willing to accept an activation — never to
+/// start, weaken, or end one.
 func validateEnforcementThenExit() -> Never {
     final class Outcome: @unchecked Sendable {
         var code: Int32 = 0
@@ -121,15 +121,16 @@ let authority = CommitmentAuthority(durableState: .file())
 //
 // Constructed before the health coordinator because the daemon's parts form a
 // ring: health verifies through ticket 0007's validator, which borrows its
-// ephemeral entry from this coordinator. The fault reporter is wired back below.
+// ephemeral validation probe from this coordinator. The fault reporter is wired
+// back below.
 let filterCoordinator = FilterArmingCoordinator(
     authority: authority,
     configuration: NEFilterManagerConfiguration()
 )
 
 // The end-to-end enforcement validation (ADR 0014, ticket 0007): it lends the
-// provider a temporary entry for a controlled domain, tries to reach it through
-// the ordinary network stack, and then tries the sibling that was never lent, so
+// provider a temporary validation probe for a controlled domain, tries to reach
+// it through the ordinary network stack, then tries the sibling never lent, so
 // "the filter dropped it" is never confused with "the network is down". The same
 // component answers all three questions the product asks — onboarding's test,
 // the pre-activation check, and ADR 0018's revalidation after a path change.
