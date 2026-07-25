@@ -64,11 +64,16 @@ struct SetupGateTests {
         #expect(viewModel(.setupIncomplete).setupGate != nil)
     }
 
-    /// Fail-open is the other state where Retreat has evidence it is not
-    /// enforcing. It does not offer to take on a Commitment either (ADR 0018).
-    @Test func theStartEntryPointIsNotRenderedWhileEnforcementIsUnverified() {
+    /// Fail-open is a different kind of no. Retreat could take a Commitment on
+    /// once it can verify enforcement again, so the control stays and says why
+    /// it cannot be pressed rather than vanishing (ADR 0018, ui-spec §2).
+    @Test func failingOpenKeepsTheControlAndExplainsItself() throws {
         for reason in DegradedReason.allCases {
-            #expect(viewModel(.enforcementUnverified(reason)).offersStartEntryPoint == false)
+            let model = viewModel(.enforcementUnverified(reason))
+
+            #expect(model.offersStartEntryPoint)
+            let reason = try #require(model.startCommitmentUnavailableReason)
+            #expect(reason.contains("won’t take on a Commitment"))
         }
     }
 

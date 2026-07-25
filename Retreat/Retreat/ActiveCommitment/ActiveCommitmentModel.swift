@@ -304,10 +304,17 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// case where nothing is running and nothing is being blocked (ADR 0018).
     var degradedPresentation: DegradedPresentation? { status.degradedPresentation }
 
-    /// Why enforcement is unverified, when it is.
-    var degradedReason: DegradedReason? { degradedPresentation?.reason }
+    var isDegraded: Bool { status.isDegraded }
 
-    var isDegraded: Bool { degradedPresentation != nil }
+    /// What to call the Scope. A Commitment that has failed open is not making
+    /// those Websites unavailable, and the heading may not say it is
+    /// (ADR 0018).
+    var scopeHeading: String {
+        guard let degraded = degradedPresentation, !degraded.claimsEnforcementIsInEffect else {
+            return ActiveCommitmentCopy.scopeHeading
+        }
+        return DegradedCopy.scopeHeadingWhileNotBlocking
+    }
 
     var healthBadge: String {
         degradedPresentation?.headline ?? ActiveCommitmentCopy.healthyBadge

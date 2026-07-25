@@ -19,13 +19,15 @@ struct DegradedStatusTests {
     private func makeModel() -> (
         ActiveCommitmentModel, StubCommitmentAuthorityClient, RecordingNotificationPoster
     ) {
-        let authority = StubCommitmentAuthorityClient(clock: { Date(timeIntervalSince1970: 1_800_000_000) })
+        let start = start
+        let clock: @Sendable () -> Date = { start }
+        let authority = StubCommitmentAuthorityClient(clock: clock)
         let notifier = RecordingNotificationPoster()
         let model = ActiveCommitmentModel(
             authority: authority,
             collection: SampleCollection.populatedStore(),
             notifier: notifier,
-            clock: { Date(timeIntervalSince1970: 1_800_000_000) }
+            clock: clock
         )
         return (model, authority, notifier)
     }
@@ -53,7 +55,6 @@ struct DegradedStatusTests {
         model.apply(status(health: .degraded, reason: .recoveringFromCorruption))
 
         #expect(model.isDegraded)
-        #expect(model.degradedReason == .recoveringFromCorruption)
         let presentation = try #require(model.degradedPresentation)
         #expect(presentation.reason == .recoveringFromCorruption)
         #expect(presentation.subject == .commitment)
@@ -79,6 +80,19 @@ struct DegradedStatusTests {
         #expect(presentation.subject == .noCommitment)
         #expect(presentation.reason == .failedOpen)
         #expect(model.isDegraded)
+    }
+
+    /// A Commitment that has failed open is not making those Websites
+    /// unavailable, and the Scope heading may not say it is (ADR 0018).
+    @Test func theScopeHeadingStopsClaimingBlockingWhenThereIsNone() {
+        let (model, _, _) = makeModel()
+
+        model.apply(status(health: .degraded, reason: .pathUnverified))
+        #expect(model.scopeHeading == ActiveCommitmentCopy.scopeHeading)
+
+        model.apply(status(health: .degraded, reason: .failedOpen))
+        #expect(model.scopeHeading == DegradedCopy.scopeHeadingWhileNotBlocking)
+        #expect(!model.scopeHeading.contains("blocked"))
     }
 
     @Test func aHealthyCommitmentHasNoDegradedPresentation() {
@@ -141,7 +155,7 @@ struct DegradedStatusTests {
             )
         )
 
-        #expect(notifier.posted == [.becameDegraded(.pathUnverified, subject: .commitment)])
+        #expect(notifier.posted == [.becameDegraded(.pathUnverified)])
     }
 
     /// Reopening the window onto a Commitment that is already Degraded is not a

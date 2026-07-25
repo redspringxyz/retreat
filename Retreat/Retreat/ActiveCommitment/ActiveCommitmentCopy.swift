@@ -14,9 +14,9 @@ enum ActiveCommitmentCopy {
     static let healthyBadge = "Active"
     static let healthyDetail = "Enforcement verified."
 
-    /// The Degraded slot's words live in ``DegradedCopy``, because Degraded is
-    /// not only a state of a Commitment: the same treatment has to cover a Mac
-    /// that failed open with nothing running (ADR 0018, ticket 0011).
+    // The Degraded slot's words live in `DegradedCopy`, because Degraded is not
+    // only a state of a Commitment: the same treatment has to cover a Mac that
+    // failed open with nothing running (ADR 0018, ticket 0011).
 
     static let remainingHeading = "Remaining"
     static let endTimeHeading = "Projected End Time"

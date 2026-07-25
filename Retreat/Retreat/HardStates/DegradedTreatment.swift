@@ -89,7 +89,7 @@ struct DegradedBanner: View {
                 }
             }
 
-            Text(presentation.detail)
+            Text(presentation.reassurance ?? presentation.detail)
                 .font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -97,7 +97,8 @@ struct DegradedBanner: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "\(presentation.headline). \(presentation.detail) \(presentation.hint)"
+            "\(presentation.headline). \(presentation.reassurance ?? presentation.detail) "
+                + presentation.hint
         )
     }
 }
