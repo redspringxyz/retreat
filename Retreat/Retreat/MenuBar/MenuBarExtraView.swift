@@ -2,6 +2,19 @@ import AppKit
 import RetreatCore
 import SwiftUI
 
+/// Whether this process should have a menu bar at all.
+///
+/// Read once, at the entry point: a `MenuBarExtra` scene sets up the status bar
+/// machinery merely by being declared, so the choice cannot be made inside the
+/// scene body. `main.swift` explains what that costs and why.
+enum MenuBarVisibility {
+    /// XCTest hands every host process the path to its configuration; nothing
+    /// else sets this.
+    static var isTestHost: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+}
+
 /// The menu bar item itself, watching the one status source.
 ///
 /// A view rather than an expression in the scene body, and that distinction is
