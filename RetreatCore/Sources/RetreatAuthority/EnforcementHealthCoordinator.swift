@@ -132,8 +132,13 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     ///
     /// Public so path revalidation can be tested by handing over snapshots.
     public func observe(_ path: NetworkPathSnapshot) async {
-        defer { lastPath = path }
-        guard let previous = lastPath, path.isMaterialChange(from: previous) else { return }
+        let previous = lastPath
+        // Recorded before the first suspension, not after the probe: a second
+        // path arriving while this one is being verified must be compared
+        // against *this* path, or a flapping interface probes the network once
+        // per update instead of once per change.
+        lastPath = path
+        guard let previous, path.isMaterialChange(from: previous) else { return }
 
         // Only during a Commitment (story 75). With nothing to enforce there is
         // nothing to revalidate, and probing an idle Mac every time its Wi-Fi
