@@ -32,6 +32,11 @@ struct PendingGroupDeletion: Hashable, Sendable, Identifiable {
 /// Commitment state through ``EnforcementStatusSource``. It can never reach an
 /// active Scope — that lives with the daemon, which is exactly why collection
 /// edits affect future Commitments only (ADR 0005).
+///
+/// `@MainActor` is stated rather than inherited from the target's default
+/// isolation, because the toolchain that honours that setting is newer than the
+/// one CI builds with.
+@MainActor
 @Observable
 final class CollectionViewModel {
     private let store: CollectionStore

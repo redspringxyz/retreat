@@ -59,6 +59,7 @@ protocol EnforcementStatusSource: AnyObject, Observable {
 ///
 /// Deliberately settable so previews and tests can render every state in
 /// ui-spec §5 without a daemon.
+@MainActor
 @Observable
 final class StubEnforcementStatusSource: EnforcementStatusSource {
     var status: EnforcementStatus

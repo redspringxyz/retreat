@@ -9,6 +9,7 @@ import RetreatStorage
 ///
 /// Every store lives in its own temporary directory, so nothing here can touch
 /// the user's real collection.
+@MainActor
 enum SampleCollection {
     static func emptyStore() -> CollectionStore {
         CollectionStore(directory: temporaryDirectory())

@@ -157,6 +157,7 @@ private struct DialogFrame<Content: View>: View {
 }
 
 /// Staged confirmations for previews only.
+@MainActor
 enum PreviewDeletions {
     static func groupDeletion() -> PendingGroupDeletion {
         let store = SampleCollection.populatedStore()
