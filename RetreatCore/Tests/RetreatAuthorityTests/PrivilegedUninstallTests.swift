@@ -1,0 +1,214 @@
+import Foundation
+import RetreatCore
+import RetreatIPC
+import Testing
+
+@testable import RetreatAuthority
+
+/// Story 61 and ADR 0001: the supported uninstaller refuses to remove
+/// enforcement components during a Commitment — and the refusal lives in the
+/// privileged process, not in the user interface that can be walked around.
+@Suite("The privileged uninstaller refuses during a Commitment (ADR 0001)")
+struct PrivilegedUninstallTests {
+    /// Records what it was asked to unload, and can be told to fail.
+    final class RecordingJobs: PrivilegedJobUnloading, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _asked: [String] = []
+        let failure: String?
+
+        init(failure: String? = nil) { self.failure = failure }
+
+        var asked: [String] { lock.withLock { _asked } }
+
+        func unload(label: String) -> String? {
+            lock.withLock { _asked.append(label) }
+            return failure
+        }
+    }
+
+    /// A throwaway copy of everything the uninstaller removes.
+    struct Sandbox {
+        let root: URL
+        let locations: PrivilegedUninstall.Locations
+
+        init() throws {
+            root = URL(fileURLWithPath: NSTemporaryDirectory())
+                .appendingPathComponent("retreat-uninstall-\(UUID().uuidString)")
+            let state = root.appendingPathComponent("Application Support/Retreat")
+            try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+            try Data("{}".utf8).write(
+                to: state.appendingPathComponent("commitment-checkpoint.json")
+            )
+            try Data("{}".utf8).write(
+                to: state.appendingPathComponent("enforcement-directive.json")
+            )
+            let plist = root.appendingPathComponent("LaunchDaemons/retreat.plist")
+            try FileManager.default.createDirectory(
+                at: plist.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data("<plist/>".utf8).write(to: plist)
+
+            locations = PrivilegedUninstall.Locations(
+                stateDirectory: state,
+                developmentLaunchDaemonPlist: plist,
+                // Deliberately never created: the supported install has no file
+                // here, and "not present" must not read as a failure.
+                developmentHelperBinary: root.appendingPathComponent("PrivilegedHelperTools/x")
+            )
+        }
+
+        func cleanUp() { try? FileManager.default.removeItem(at: root) }
+
+        func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+    }
+
+    static func refusal(endingIn seconds: TimeInterval) -> UninstallRuling {
+        .refused(.commitmentActive(endsAt: ProjectedEndTime(date: .now.addingTimeInterval(seconds))))
+    }
+
+    // MARK: - The refusal
+
+    @Test("A refused uninstall removes nothing at all")
+    func refusedUninstallTouchesNothing() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let jobs = RecordingJobs()
+
+        let report = PrivilegedUninstall(locations: sandbox.locations, jobs: jobs)
+            .perform(given: Self.refusal(endingIn: 3600))
+
+        #expect(report.wasRefused)
+        #expect(report.steps.isEmpty)
+        #expect(report.exitCode == 3)
+        #expect(jobs.asked.isEmpty, "a refused uninstall must not even stop the daemon")
+        #expect(sandbox.exists(sandbox.locations.stateDirectory))
+        #expect(sandbox.exists(sandbox.locations.developmentLaunchDaemonPlist))
+    }
+
+    @Test("An unreadable enforcement state refuses rather than assuming idle")
+    func unknownStateRefuses() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+
+        let report = PrivilegedUninstall(locations: sandbox.locations, jobs: RecordingJobs())
+            .perform(given: .refused(.enforcementStateUnknown))
+
+        #expect(report.refusal == .enforcementStateUnknown)
+        #expect(sandbox.exists(sandbox.locations.stateDirectory))
+    }
+
+    // MARK: - The permitted path
+
+    @Test("A permitted uninstall stops the daemon and removes the root-owned state")
+    func permittedUninstallRemovesEverything() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let jobs = RecordingJobs()
+
+        let report = PrivilegedUninstall(locations: sandbox.locations, jobs: jobs)
+            .perform(given: .mayUninstall)
+
+        #expect(jobs.asked == [RetreatDaemonService.launchDaemonLabel])
+        #expect(!sandbox.exists(sandbox.locations.stateDirectory))
+        #expect(!sandbox.exists(sandbox.locations.developmentLaunchDaemonPlist))
+        #expect(report.isComplete)
+        #expect(report.exitCode == 0)
+    }
+
+    /// The daemon is stopped *before* the directory is emptied, so nothing is
+    /// rewriting the checkpoint as it goes.
+    @Test("The daemon is stopped before its state is removed")
+    func theDaemonIsStoppedFirst() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+
+        let report = PrivilegedUninstall(locations: sandbox.locations, jobs: RecordingJobs())
+            .perform(given: .mayUninstall)
+
+        #expect(report.steps.first?.item == RetreatDaemonService.launchDaemonLabel)
+    }
+
+    @Test("Something that was never installed is not a failure")
+    func absentItemsAreNotFailures() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+
+        let report = PrivilegedUninstall(locations: sandbox.locations, jobs: RecordingJobs())
+            .perform(given: .mayUninstall)
+
+        let helper = report.steps.first { $0.item == sandbox.locations.developmentHelperBinary.path }
+        #expect(helper?.outcome == .notPresent)
+        #expect(report.isComplete)
+    }
+
+    @Test("A job that will not stop is reported, not swallowed")
+    func aFailedUnloadIsReported() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let jobs = RecordingJobs(failure: "Operation not permitted")
+
+        let report = PrivilegedUninstall(locations: sandbox.locations, jobs: jobs)
+            .perform(given: .mayUninstall)
+
+        #expect(!report.isComplete)
+        #expect(report.exitCode == 4)
+        #expect(report.steps.first?.outcome == .failed(reason: "Operation not permitted"))
+    }
+
+    // MARK: - Reading the ruling out of the durable record
+
+    @Test("A recovered active Commitment refuses, however old the record is")
+    func aRecoveredCommitmentRefuses() throws {
+        let store = DurableCommitmentStore.inMemory()
+        let commitment = Commitment(
+            activatedAt: .now.addingTimeInterval(-7200),
+            duration: CommitmentDuration.hours(2)!,
+            scope: try Scope(domains: [Domain("reddit.com")!])
+        )
+        try store.record(
+            CommitmentCheckpoint(
+                state: .active(commitment),
+                writtenAt: .now.addingTimeInterval(-7200)
+            )
+        )
+
+        let ruling = PrivilegedUninstall.rulingFromDurableState(store)
+
+        #expect(ruling.isRefused)
+    }
+
+    @Test("An idle record permits")
+    func anIdleRecordPermits() throws {
+        let store = DurableCommitmentStore.inMemory()
+        try store.record(CommitmentCheckpoint(state: .idle, writtenAt: .now))
+
+        #expect(PrivilegedUninstall.rulingFromDurableState(store) == .mayUninstall)
+    }
+
+    @Test("A Mac that has never run a Commitment permits")
+    func noRecordPermits() {
+        #expect(PrivilegedUninstall.rulingFromDurableState(.inMemory()) == .mayUninstall)
+    }
+
+    /// The opposite of the daemon's start-up ladder, and deliberately so.
+    @Test("Records that cannot be read refuse")
+    func unreadableRecordsRefuse() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("retreat-corrupt-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        for name in [
+            FileCommitmentCheckpointStore.currentFileName,
+            FileCommitmentCheckpointStore.lastKnownGoodFileName,
+        ] {
+            try Data("not a checkpoint".utf8)
+                .write(to: directory.appendingPathComponent(name))
+        }
+
+        let ruling = PrivilegedUninstall.rulingFromDurableState(.file(directory: directory))
+
+        #expect(ruling == .refused(.enforcementStateUnknown))
+    }
+}

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Developer ID signing, with the `-systemextension`-SUFFIXED value.
+
+	     The plain `content-filter-provider` in Entitlements/ is the value for
+	     development and App Store signing. A Network Extension that ships as a
+	     *system extension* under Developer ID must carry the suffixed value,
+	     and the Developer ID provisioning profile minted for
+	     com.redspring.Retreat.filter carries it too — the two have to agree or
+	     the extension will not activate. See docs/distribution.md and Apple DTS
+	     forum thread 737894. -->
+	<key>com.apple.developer.networking.networkextension</key>
+	<array>
+		<string>content-filter-provider-systemextension</string>
+	</array>
+</dict>
+</plist>

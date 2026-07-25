@@ -55,18 +55,22 @@ Two signing facts for whoever builds the distributable (tickets 0012/0016):
 
 **What is still missing to activate on a real Mac:**
 
-1. **`ENABLE_APP_SANDBOX = NO` on the app target.** A sandboxed app cannot
-   install a system extension, and cannot register a launch daemon with
-   `SMAppService` either — the same blocker ticket 0003 recorded on issue #19.
-   Flipping it is a distribution decision owned by tickets 0012 and 0016, so
-   this ticket left the shared build settings alone rather than deciding it
-   silently. (A local verification build can override it per-build on the
-   `xcodebuild` command line without touching the project.)
-2. **A signed build.** Archive, embed the profiles, apply the suffixed
-   entitlements, re-sign inside-out with the Developer ID identity.
+1. ~~`ENABLE_APP_SANDBOX = NO` on the app target.~~ **Decided by ticket 0016**:
+   the app target is not sandboxed, because a sandboxed app can neither install
+   a system extension nor register a launch daemon. See `docs/distribution.md`
+   § "The app sandbox is off".
+2. ~~A signed build.~~ **Scripted by ticket 0016**: `Scripts/release.sh`
+   archives, embeds the profiles, applies the suffixed entitlements from
+   `Retreat/Entitlements/DeveloperID/`, re-signs inside-out, notarizes and
+   staples. It has not been *run* — it needs the certificate and the profiles,
+   and its checklist is in `docs/distribution.md`.
 3. ~~The project-controlled test domain.~~ **Done** — `blocktest.redspring.dev`
    with `old.`, `new.` and `deep.old.` subdomains, all answering
    `ok <hostname>` over HTTPS. See `docs/enforcement/validation.md`.
+
+The daemon's restricted entitlement is still an open question, with an
+experiment attached to it: `docs/distribution.md` § "The daemon's restricted
+entitlement".
 
 CI never signs (`CODE_SIGNING_ALLOWED=NO`), so none of this affects the build.
 

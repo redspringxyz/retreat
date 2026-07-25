@@ -54,6 +54,11 @@ final class SettingsModel {
     /// cannot be told to install — see ``AutomaticUpdateChecking``.
     private let updateChecks: any AutomaticUpdateChecking
 
+    /// The supported uninstall (ticket 0016, ADR 0001), or `nil` in a preview
+    /// or a test — the only two places Retreat exists without a daemon to ask.
+    /// About hides the row rather than offering one that cannot ask permission.
+    private let uninstaller: UninstallCoordinator?
+
     /// Why the launch-at-login switch did not take, or `nil` when it did.
     ///
     /// macOS can refuse: an unsigned development build, or a login item the
@@ -66,11 +71,13 @@ final class SettingsModel {
     init(
         store: CollectionStore,
         loginItem: any LoginItemRegistering = SMAppServiceLoginItem(),
-        updateChecks: any AutomaticUpdateChecking = NoUpdater()
+        updateChecks: any AutomaticUpdateChecking = NoUpdater(),
+        uninstaller: UninstallCoordinator? = nil
     ) {
         self.store = store
         self.loginItem = loginItem
         self.updateChecks = updateChecks
+        self.uninstaller = uninstaller
     }
 
     // MARK: - Menu bar
@@ -132,6 +139,17 @@ final class SettingsModel {
     // MARK: - About
 
     var about: AboutInfo { .current() }
+
+    /// Whether the uninstall row has something behind it.
+    var canUninstall: Bool { uninstaller != nil }
+
+    /// Starts the supported uninstall. It asks the daemon first and refuses
+    /// while a Commitment is running — here, and again inside the privileged
+    /// half nobody has to go through this button to reach (ADR 0001, story 61).
+    func beginUninstall() {
+        guard let uninstaller else { return }
+        Task { await uninstaller.uninstall() }
+    }
 }
 
 /// Version, licence and source (ui-spec §13, ADR 0019).

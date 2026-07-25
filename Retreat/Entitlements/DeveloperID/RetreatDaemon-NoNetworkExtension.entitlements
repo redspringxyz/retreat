@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The other half of ticket 0016's experiment: the daemon signed with no
+	     restricted entitlement at all.
+
+	     Empty on purpose. If `NEFilterManager` configuration works from a root
+	     daemon without the Network Extension entitlement, this is the file
+	     Retreat should ship with — an entitlement nothing vouches for is worse
+	     than none, because it invites the belief that something does.
+
+	     Selected by RETREAT_DAEMON_NETWORK_EXTENSION=0 in Scripts/release.sh.
+	     Record which one worked in docs/distribution.md. -->
+</dict>
+</plist>

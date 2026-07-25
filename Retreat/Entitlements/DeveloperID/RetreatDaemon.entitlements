@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Developer ID signing, with the `-systemextension`-SUFFIXED value, to
+	     match the extension it enables.
+
+	     **This file is the open question of ticket 0016.** `RetreatDaemon` is a
+	     bare Mach-O, and only a bundle can embed a provisioning profile, so
+	     nothing on this Mac vouches for the restricted entitlement below. What
+	     that costs is an empirical question with three candidate answers, in
+	     the order worth trying — see docs/distribution.md
+	     § "The daemon's restricted entitlement":
+
+	       1. NEFilterManager configuration from a root daemon may not need the
+	          entitlement at all, in which case
+	          RetreatDaemon-NoNetworkExtension.entitlements is the right file
+	          and this one is dead weight.
+	       2. The entitlement may be honoured because the daemon is signed by
+	          the same team as the app whose profile authorizes it.
+	       3. If neither holds, the daemon is repackaged as a nested bundle
+	          (Contents/Library/Helpers/RetreatDaemon.app), which *can* embed a
+	          profile, and the launchd plist's BundleProgram points inside it.
+
+	     Scripts/release.sh signs with this file by default and takes
+	     RETREAT_DAEMON_NETWORK_EXTENSION=0 to sign with the other one, so the
+	     experiment is one environment variable rather than a code change. -->
+	<key>com.apple.developer.networking.networkextension</key>
+	<array>
+		<string>content-filter-provider-systemextension</string>
+	</array>
+</dict>
+</plist>

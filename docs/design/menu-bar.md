@@ -141,7 +141,9 @@ Every row is an expectation derived from the code and its automated tests.
 Replace the Expected column with observations — dated — once someone has run it,
 and attach the screenshots issue #29 asks for.
 
-Cases 6–8 need the signed build and a real login item (issue #21 / ticket 0016).
+Cases 6–8 need the signed build and a real login item. `Scripts/release.sh`
+(ticket 0016) produces that build; its own checklist is in
+`docs/distribution.md`, and running it comes first.
 
 | # | Case | Steps | Expected |
 |---|---|---|---|

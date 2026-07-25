@@ -97,8 +97,110 @@ func validateEnforcementThenExit() -> Never {
     exit(outcome.code)
 }
 
+/// The privileged half of the supported uninstall (ADR 0001, story 61) —
+/// `Scripts/uninstall.sh`, and the command the in-app uninstall hands over.
+///
+/// **This is where the refusal is enforced.** The in-app flow refuses too, but
+/// a refusal a person can walk around by not opening the app is not a refusal.
+/// Here the answer comes from the running authority over XPC and, when the
+/// daemon is not running, from the root-owned durable record it left behind —
+/// so stopping the daemon first is not a way to get permission.
+///
+/// Exit codes: `0` removed, `3` refused, `4` permitted but something is still
+/// there, `77` not run as root.
+func uninstallThenExit() -> Never {
+    guard geteuid() == 0 else {
+        FileHandle.standardError.write(
+            Data("Retreat's uninstaller needs root — re-run it with sudo.\n".utf8)
+        )
+        exit(77)
+    }
+
+    final class Outcome: @unchecked Sendable {
+        var code: Int32 = 0
+    }
+
+    let outcome = Outcome()
+    let finished = DispatchSemaphore(value: 0)
+    let client = XPCCommitmentAuthorityClient(codeSigningRequirement: clientRequirement)
+
+    Task {
+        defer { finished.signal() }
+
+        // The live daemon first: it is the authority, and it knows about a
+        // Commitment that started a moment ago. Only when it does not answer
+        // does the record on disk decide — and an unreadable record refuses.
+        let ruling: UninstallRuling
+        if let status = try? await client.status() {
+            ruling = UninstallGate.ruling(for: status)
+        } else {
+            ruling = PrivilegedUninstall.rulingFromDurableState()
+        }
+
+        let report = PrivilegedUninstall().perform(given: ruling)
+
+        switch report.refusal {
+        case .commitmentActive(let endsAt):
+            let formatted = endsAt.date.formatted(date: .abbreviated, time: .shortened)
+            print(
+                """
+                Retreat can’t be uninstalled while a Commitment is active. Nothing has been \
+                removed. Removal becomes available when the Commitment ends — projected \
+                ~\(formatted). Time while this Mac is shut down doesn’t count, so that can \
+                move later.
+                """
+            )
+        case .enforcementStateUnknown:
+            print(
+                """
+                Retreat can’t tell whether a Commitment is active, so it has removed nothing. \
+                Start Retreat, let it reach the daemon, and try again.
+                """
+            )
+        case nil:
+            // Best effort, and said out loud either way: removing the filter
+            // configuration needs the Network Extension entitlement, which a
+            // bare executable cannot carry a provisioning profile for. See
+            // docs/distribution.md § "The daemon's restricted entitlement".
+            do {
+                try await NEFilterManagerConfiguration().removeFromPreferences()
+                print("Removed Retreat’s content filter configuration.")
+            } catch {
+                print(
+                    """
+                    Could not remove the content filter configuration (\(error.localizedDescription)). \
+                    If System Settings ▸ Network ▸ Filters still lists Retreat, remove it there.
+                    """
+                )
+            }
+
+            for step in report.steps {
+                switch step.outcome {
+                case .removed: print("Removed \(step.item)")
+                case .notPresent: print("Not present: \(step.item)")
+                case .failed(let reason): print("Still there: \(step.item) — \(reason)")
+                }
+            }
+            print(
+                report.isComplete
+                    ? "Retreat’s privileged components are off this Mac. Move Retreat.app to the Trash to finish."
+                    : "Some pieces are still here; see above."
+            )
+        }
+
+        outcome.code = report.exitCode
+    }
+
+    finished.wait()
+    exit(outcome.code)
+}
+
 if CommandLine.arguments.dropFirst().contains("--report-status") {
     reportStatusThenExit()
+}
+
+if CommandLine.arguments.dropFirst().contains("--uninstall") {
+    uninstallThenExit()
 }
 
 if CommandLine.arguments.dropFirst().contains("--validate") {

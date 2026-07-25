@@ -70,6 +70,27 @@ public struct NEFilterManagerConfiguration: FilterConfiguring {
         try await manager.saveToPreferences()
     }
 
+    /// Takes Retreat's filter configuration out of macOS altogether — the last
+    /// privileged step of the supported uninstall (ADR 0001, story 61).
+    ///
+    /// Deliberately **not** on ``FilterConfiguring``. ``FilterArmingCoordinator``
+    /// holds that protocol and must never be able to do this: arming and
+    /// disarming are a running Commitment's business, and removing the
+    /// configuration is the end of Retreat's presence on the Mac. The only
+    /// caller is ``PrivilegedUninstall``, which refuses while a Commitment is
+    /// active before it gets here.
+    ///
+    /// Ordinarily there is nothing left to do by the time this runs: the app
+    /// deactivates the system extension first, and macOS takes the
+    /// configuration with it. This is the sweep for the case where it did not,
+    /// so System Settings is not left listing a filter with no provider behind
+    /// it.
+    public func removeFromPreferences() async throws {
+        let manager = NEFilterManager.shared()
+        try await manager.loadFromPreferences()
+        try await manager.removeFromPreferences()
+    }
+
     /// What macOS currently holds for Retreat's filter.
     ///
     /// **`extensionIsApproved` is inferred, and the inference is stated here

@@ -148,7 +148,23 @@ struct RetreatApp: App {
         )
         self.updates = updates
 
-        let settings = SettingsModel(store: store, updateChecks: updates)
+        // The supported uninstall (ADR 0001, ticket 0016). It asks the same
+        // daemon everything else asks, and its refusal during a Commitment is
+        // repeated by the privileged half — `RetreatDaemon --uninstall` — which
+        // nobody has to come through this app to reach.
+        let uninstaller = UninstallCoordinator(
+            authority: authority,
+            systemExtension: SystemExtensionDeactivator(),
+            daemon: SMAppServiceDaemonUnregistration(),
+            collection: CollectionDirectoryRemoval(),
+            presenter: UninstallDialogs()
+        )
+
+        let settings = SettingsModel(
+            store: store,
+            updateChecks: updates,
+            uninstaller: uninstaller
+        )
         _settings = State(initialValue: settings)
 
         // Both fed from the one subscription, so the updater's idea of whether

@@ -1,0 +1,255 @@
+import Foundation
+import RetreatCore
+import RetreatIPC
+
+/// What happened to one thing the uninstaller was asked to take off this Mac.
+public struct UninstallStepResult: Hashable, Sendable {
+    public enum Outcome: Hashable, Sendable {
+        /// It was there, and it is gone.
+        case removed
+
+        /// It was not there to begin with — an ordinary result, not a failure.
+        /// A Mac that used the supported in-app uninstall has already had its
+        /// launchd job unregistered by then, and a Mac that never ran the
+        /// development loop never had one.
+        case notPresent
+
+        /// It is still there. The reason is kept verbatim so the report can say
+        /// something true rather than "uninstall failed".
+        case failed(reason: String)
+    }
+
+    /// What was being removed, as a path or a launchd label.
+    public let item: String
+    public let outcome: Outcome
+
+    public init(item: String, outcome: Outcome) {
+        self.item = item
+        self.outcome = outcome
+    }
+
+    public var isFailure: Bool {
+        if case .failed = outcome { return true }
+        return false
+    }
+}
+
+/// The privileged uninstaller's whole answer.
+public struct UninstallReport: Hashable, Sendable {
+    /// Why nothing was removed, or `nil` when the uninstall was permitted.
+    public let refusal: UninstallRefusalCause?
+
+    public let steps: [UninstallStepResult]
+
+    public init(refusal: UninstallRefusalCause?, steps: [UninstallStepResult]) {
+        self.refusal = refusal
+        self.steps = steps
+    }
+
+    public var wasRefused: Bool { refusal != nil }
+
+    /// Whether every privileged item is off this Mac.
+    public var isComplete: Bool { refusal == nil && !steps.contains(where: \.isFailure) }
+
+    /// The shell answer, so a checklist step can be scripted: `0` done, `3`
+    /// refused, `4` permitted but something could not be removed.
+    public var exitCode: Int32 {
+        if wasRefused { return 3 }
+        return isComplete ? 0 : 4
+    }
+}
+
+/// Takes a running launchd job out of the system domain.
+///
+/// A seam because it is a process spawn: `launchctl` is the supported way to
+/// stop a system daemon, and a spawn is not something a test can observe
+/// without one.
+public protocol PrivilegedJobUnloading: Sendable {
+    /// - Returns: `nil` when the job is gone (including when it was never
+    ///   loaded), or a reason it could not be.
+    func unload(label: String) -> String?
+}
+
+/// The privileged half of the supported uninstall (ADR 0001, story 61).
+///
+/// This is where the refusal is *enforced*, as opposed to displayed. It runs as
+/// root, out of `RetreatDaemon --uninstall`, and it asks
+/// ``UninstallGate`` before it touches anything. A person who never opens
+/// Retreat's user interface — who finds the uninstaller and runs it directly
+/// during a Commitment — is refused here, by the same component that holds the
+/// Commitment, over state only root can read.
+///
+/// **What it deliberately cannot do.** It does not deactivate the system
+/// extension and does not unregister the launchd job with `SMAppService`:
+/// macOS only accepts either from the app bundle that owns them, so those are
+/// the app's steps (`UninstallCoordinator`). It removes what only root can
+/// remove — the daemon's durable Commitment records, the enforcement directive,
+/// and any job the development loop hand-installed — and it stops the running
+/// daemon so nothing is rewriting the directory as it empties.
+public struct PrivilegedUninstall: Sendable {
+    /// Everything root-owned that Retreat puts on a Mac.
+    public struct Locations: Hashable, Sendable {
+        /// `/Library/Application Support/Retreat` — the checkpoints and the
+        /// enforcement directive (ADR 0011: nothing else is ever written here).
+        public let stateDirectory: URL
+
+        /// The launchd property list `Scripts/dev-daemon.sh` installs. The
+        /// supported install has no file here: `SMAppService` keeps its
+        /// registration inside the app bundle.
+        public let developmentLaunchDaemonPlist: URL
+
+        /// The daemon binary `Scripts/dev-daemon.sh` installs.
+        public let developmentHelperBinary: URL
+
+        public init(
+            stateDirectory: URL,
+            developmentLaunchDaemonPlist: URL,
+            developmentHelperBinary: URL
+        ) {
+            self.stateDirectory = stateDirectory
+            self.developmentLaunchDaemonPlist = developmentLaunchDaemonPlist
+            self.developmentHelperBinary = developmentHelperBinary
+        }
+
+        public static let production = Locations(
+            stateDirectory: FileCommitmentCheckpointStore.defaultDirectory,
+            developmentLaunchDaemonPlist: URL(
+                fileURLWithPath:
+                    "/Library/LaunchDaemons/\(RetreatDaemonService.launchDaemonLabel).plist"
+            ),
+            developmentHelperBinary: URL(
+                fileURLWithPath:
+                    "/Library/PrivilegedHelperTools/\(RetreatDaemonService.launchDaemonLabel)"
+            )
+        )
+    }
+
+    let locations: Locations
+    let jobs: any PrivilegedJobUnloading
+
+    public init(
+        locations: Locations = .production,
+        jobs: any PrivilegedJobUnloading = LaunchctlJobUnloader()
+    ) {
+        self.locations = locations
+        self.jobs = jobs
+    }
+
+    /// Removes the privileged pieces, or refuses.
+    ///
+    /// - Parameter ruling: the answer ``UninstallGate`` gave for the state the
+    ///   caller could see. Passed in rather than fetched here so the *source*
+    ///   of the state — a live daemon over XPC, or the durable record when the
+    ///   daemon is not running — is decided in one place and this stays
+    ///   testable without either.
+    public func perform(given ruling: UninstallRuling) -> UninstallReport {
+        if case .refused(let cause) = ruling {
+            // Nothing has been touched, and the report says which of the two
+            // refusals it was so the caller can print something true.
+            return UninstallReport(refusal: cause, steps: [])
+        }
+
+        var steps: [UninstallStepResult] = []
+
+        // Stopped first, so the daemon is not rewriting the checkpoint as the
+        // directory is emptied. A daemon that has already been unregistered by
+        // the app is simply not loaded, which is a `notPresent`, not a failure.
+        let label = RetreatDaemonService.launchDaemonLabel
+        if let reason = jobs.unload(label: label) {
+            steps.append(UninstallStepResult(item: label, outcome: .failed(reason: reason)))
+        } else {
+            steps.append(UninstallStepResult(item: label, outcome: .removed))
+        }
+
+        for url in [
+            locations.stateDirectory,
+            locations.developmentLaunchDaemonPlist,
+            locations.developmentHelperBinary,
+        ] {
+            steps.append(remove(url))
+        }
+
+        return UninstallReport(refusal: nil, steps: steps)
+    }
+
+    /// The ruling read from the daemon's own durable records — the answer for
+    /// when the Mach service does not respond.
+    ///
+    /// Reached when the daemon is not running, which during a Commitment is
+    /// itself a suspicious state: an uninstall attempt that first stops the
+    /// authority and then asks it for permission must not get a free pass. So
+    /// the record is read directly, and it is read the way ADR 0015 says time
+    /// works — a Commitment recovered from disk has *not* been consuming its
+    /// remaining duration while nothing was running, so an unexpired record is
+    /// still an active Commitment however long ago it was written.
+    ///
+    /// Unreadable records refuse. That is the opposite of the daemon's own
+    /// start-up ladder, which fails open to keep a Mac usable (ADR 0018), and
+    /// deliberately so: failing open costs enforcement Retreat cannot deliver
+    /// anyway, while permitting an uninstall it cannot justify would hand a
+    /// bypass to anyone able to damage a file.
+    public static func rulingFromDurableState(
+        _ store: DurableCommitmentStore = .file(),
+        asOf now: Date = Date()
+    ) -> UninstallRuling {
+        let recovery = store.recover()
+
+        guard recovery.source != .failedOpen else {
+            return .refused(.enforcementStateUnknown)
+        }
+        guard let commitment = recovery.checkpoint?.state.activeCommitment else {
+            return .mayUninstall
+        }
+        guard commitment.remainingDuration > 0 else { return .mayUninstall }
+
+        return .refused(.commitmentActive(endsAt: commitment.projectedEndTime(asOf: now)))
+    }
+
+    private func remove(_ url: URL) -> UninstallStepResult {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return UninstallStepResult(item: url.path, outcome: .notPresent)
+        }
+        do {
+            try FileManager.default.removeItem(at: url)
+            return UninstallStepResult(item: url.path, outcome: .removed)
+        } catch {
+            return UninstallStepResult(
+                item: url.path,
+                outcome: .failed(reason: (error as NSError).localizedDescription)
+            )
+        }
+    }
+}
+
+/// `launchctl bootout system/<label>`.
+public struct LaunchctlJobUnloader: PrivilegedJobUnloading {
+    public init() {}
+
+    public func unload(label: String) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        process.arguments = ["bootout", "system/\(label)"]
+        let errors = Pipe()
+        process.standardError = errors
+        process.standardOutput = Pipe()
+
+        do {
+            try process.run()
+        } catch {
+            return (error as NSError).localizedDescription
+        }
+        process.waitUntilExit()
+
+        // 3 is `launchctl`'s "no such process" — the job was not loaded, which
+        // is the ordinary result after the app has unregistered it.
+        if process.terminationStatus == 0 || process.terminationStatus == 3 { return nil }
+
+        let detail = String(
+            decoding: (try? errors.fileHandleForReading.readToEnd()) ?? Data(),
+            as: UTF8.self
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        return detail.isEmpty
+            ? "launchctl bootout exited \(process.terminationStatus)"
+            : detail
+    }
+}

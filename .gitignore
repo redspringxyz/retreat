@@ -20,3 +20,7 @@ default.profraw
 # Developer ID provisioning profiles (re-download from the developer portal;
 # expected here by the signing scripts)
 Signing/*.provisionprofile
+
+# Release artifacts: signed disk images and the appcast entry for them
+# (Scripts/release.sh). Published as GitHub release assets, never committed.
+dist/
