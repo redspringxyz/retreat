@@ -53,6 +53,8 @@ struct UpdateControllerTests {
 
         await harness.driver.stageUpdate(update)
 
+        // Downloaded and staged; nothing replaced.
+        #expect(harness.driver.stagedOnDisk == update)
         #expect(harness.driver.didInstall == false)
         #expect(harness.controller.stagedUpdate == update)
         let ruling = try #require(harness.driver.rulings.last)
@@ -135,7 +137,7 @@ struct UpdateControllerTests {
         await harness.driver.stageUpdate(update)
 
         #expect(harness.driver.didInstall == false)
-        #expect(harness.driver.rulings.last == .deferred(.enforcementStateUnknown))
+        #expect(try #require(harness.driver.rulings.last) == .deferred(.enforcementStateUnknown))
         #expect(harness.controller.deferralCause == .enforcementStateUnknown)
     }
 
@@ -189,7 +191,7 @@ struct UpdateControllerTests {
 
         await harness.driver.stageUpdate(update)
 
-        #expect(harness.driver.rulings.last == .mayInstall)
+        #expect(try #require(harness.driver.rulings.last) == .mayInstall)
         #expect(harness.driver.didInstall)
         #expect(harness.notices.notices.isEmpty)
         #expect(harness.controller.deferralCause == nil)
@@ -229,7 +231,55 @@ struct UpdateControllerTests {
         await harness.driver.stageUpdate(StagedUpdate(version: "1.3"))
 
         #expect(harness.notices.notices.count == 2)
-        #expect(harness.controller.stagedUpdate?.version == "1.3")
+        #expect(try #require(harness.controller.stagedUpdate).version == "1.3")
+    }
+
+    /// The same version, deferred for a different reason, is worth saying
+    /// again: the first notice could not name an End Time and the second can.
+    @Test("A version first deferred blindly is explained again once the daemon answers")
+    func aVersionDeferredBlindlyIsExplainedAgainWhenTheReasonChanges() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+        harness.authority.statusFailure = .daemonUnavailable(detail: "not installed")
+        await harness.driver.stageUpdate(update)
+
+        harness.authority.statusFailure = nil
+        await harness.driver.stageUpdate(update)
+
+        #expect(harness.notices.notices.count == 2)
+        let second = try #require(harness.notices.notices.last)
+        #expect(second.body.contains("~"))
+    }
+
+    /// A decline is spent on the offer it answered. When the updater raises the
+    /// update again — a later check, a later launch — Retreat asks again rather
+    /// than sitting on an installable update in silence.
+    @Test("A later offer asks again after a decline")
+    func aLaterOfferAsksAgainAfterADecline() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+        harness.notices.confirms = false
+        await harness.driver.stageUpdate(update)
+
+        let ended = Date.now
+        let expired = DaemonStatus(observedAt: ended, commitment: .expired(endedAt: ended))
+        harness.authority.publish(expired)
+        harness.controller.apply(expired)
+        try await pollUntil { harness.notices.prompts.count == 1 }
+
+        // A new Commitment starts, and the updater raises the same staged
+        // update again on a later check.
+        harness.authority.publish(SampleCollection.activeStatus())
+        harness.notices.confirms = true
+        await harness.driver.stageUpdate(update)
+        #expect(harness.driver.didInstall == false)
+
+        let endedAgain = Date.now
+        let expiredAgain = DaemonStatus(
+            observedAt: endedAgain, commitment: .expired(endedAt: endedAgain))
+        harness.authority.publish(expiredAgain)
+        harness.controller.apply(expiredAgain)
+
+        try await pollUntil { harness.driver.didInstall }
+        #expect(harness.notices.prompts.count == 2)
     }
 
     /// When Retreat cannot see the enforcement state it must not promise an End
@@ -278,6 +328,10 @@ final class FakeUpdater: UpdateDriving {
 
     private(set) var checksAutomatically = false
 
+    /// What the stubbed feed offered and the updater wrote to disk. Staging
+    /// happens before anything is asked, and survives a refusal.
+    private(set) var stagedOnDisk: StagedUpdate?
+
     /// Whether the resume the updater handed over was ever invoked.
     private(set) var didInstall = false
 
@@ -290,6 +344,12 @@ final class FakeUpdater: UpdateDriving {
 
     func stageUpdate(_ update: StagedUpdate) async {
         guard let decider = installationDecider else { return }
+
+        // The feed offered a newer version and it has been fetched and written
+        // to disk. None of that consults anything: ADR 0016 defers replacement,
+        // not discovery or download.
+        stagedOnDisk = update
+
         let install: @MainActor () -> Void = { [weak self] in self?.didInstall = true }
 
         let ruling = await decider.mayInstall(update, resuming: install)
