@@ -52,12 +52,19 @@ For each open ticket PR (branch `ticket/*`), in order:
   CI command below, fix, push. Count a fix attempt per iteration; after **2
   failed fix attempts on the same PR**, apply `needs-human`, comment what you
   tried, and move on.
-- **Unresolved review comments** → address each: implement the fix, or push
-  back **once** per finding with a technical reason if you believe it's wrong.
-  After 2 full review rounds on a PR, stop iterating and apply `needs-human`.
-- **CI green + no unresolved review** → comment on the PR: "Ready to merge:
-  CI green, review clean.<manual checklist status if any>" and leave it. Do not
-  merge.
+- **Unresolved review comments** → address each in a fix subagent (model
+  `opus`, same worktree): implement the fix, or push back **once** per finding
+  with a technical reason if it's wrong. After 2 full review rounds on a PR,
+  stop iterating and apply `needs-human`.
+- **CI green + not yet independently reviewed** → run the independent review
+  **in this session** (the loop session runs on Fable 5 precisely for this —
+  do not delegate the review to an implementation-model subagent): use
+  /code-review against the PR's merge-base with `main`, judging both axes plus
+  the ticket's acceptance criteria. Post findings as a PR review comment.
+  Anything important → treat as unresolved review (above). Clean → next bullet.
+- **CI green + review clean** → comment on the PR: "Ready to merge: CI green,
+  independent review clean.<manual checklist status if any>" and leave it. Do
+  not merge.
 
 ## Step 2 — Frontier query
 
@@ -80,9 +87,11 @@ label. **Work at most one new ticket per iteration.**
 
 Claim: `gh issue edit <N> --add-assignee @me` and comment "Loop starting work."
 
-Then implement in a **fresh-context subagent with worktree isolation** (do not
-implement in this conversation — the loop's context stays thin; state lives in
-the issues). Give the subagent this brief, filling in `<N>`:
+Then implement in a **fresh-context subagent with worktree isolation, pinned
+to model `opus`** (Opus 5 authors; the Fable 5 loop session reviews — keep that
+split, and do not implement in this conversation: the loop's context stays
+thin; state lives in the issues). Give the subagent this brief, filling in
+`<N>`:
 
 > Work GitHub issue #<N> in redspringxyz/retreat. Read its body
 > (`gh api repos/redspringxyz/retreat/issues/<N> --jq .body`), then index issue
