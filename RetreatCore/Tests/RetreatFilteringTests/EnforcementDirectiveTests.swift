@@ -1,0 +1,162 @@
+import Foundation
+import RetreatCore
+import Testing
+
+@testable import RetreatFiltering
+
+/// A temporary stand-in for `/Library/Application Support/Retreat`, removed
+/// when the test ends.
+struct DirectiveDirectory: ~Copyable {
+    let url: URL
+
+    init() throws {
+        url = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("RetreatFilteringTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+@Suite("Scope delivery from the daemon to the provider")
+struct EnforcementDirectiveTests {
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    func directive(generation: Int, _ names: String...) throws -> EnforcementDirective {
+        EnforcementDirective(
+            scope: Scope(
+                generation: generation,
+                domains: Set(try names.map { try #require(Domain($0)) })
+            ),
+            publishedAt: now
+        )
+    }
+
+    @Test("An idle directive enforces nothing and has generation 0")
+    func idleDirectiveEnforcesNothing() {
+        let idle = EnforcementDirective.idle(publishedAt: now)
+        #expect(!idle.isEnforcing)
+        #expect(idle.generation == 0)
+    }
+
+    @Test("An empty Scope enforces nothing")
+    func emptyScopeEnforcesNothing() {
+        let empty = EnforcementDirective(
+            scope: Scope(generation: 7, domains: []), publishedAt: now)
+        #expect(!empty.isEnforcing)
+        #expect(empty.generation == 7)
+    }
+
+    @Test("A published directive round-trips through the file")
+    func fileRoundTrip() throws {
+        let directory = try DirectiveDirectory()
+        let store = FileEnforcementDirectiveStore(directory: directory.url)
+
+        #expect(try store.load() == nil)
+        let published = try directive(generation: 3, "reddit.com", "old.news.example")
+        try store.publish(published)
+        #expect(try store.load() == published)
+    }
+
+    @Test("Republishing replaces the directive rather than accumulating")
+    func republishingReplaces() throws {
+        let directory = try DirectiveDirectory()
+        let store = FileEnforcementDirectiveStore(directory: directory.url)
+
+        try store.publish(try directive(generation: 1, "reddit.com"))
+        try store.publish(try directive(generation: 2, "reddit.com", "youtube.com"))
+
+        #expect(try store.load()?.generation == 2)
+        #expect(try store.load()?.scope?.domains.count == 2)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: directory.url.path)
+                == [FileEnforcementDirectiveStore.fileName])
+    }
+
+    @Test("The directive file is readable only by its owner")
+    func directiveFileIsOwnerOnly() throws {
+        let directory = try DirectiveDirectory()
+        let store = FileEnforcementDirectiveStore(directory: directory.url)
+        try store.publish(try directive(generation: 1, "reddit.com"))
+
+        let attributes = try FileManager.default.attributesOfItem(atPath: store.url.path)
+        let permissions = try #require(attributes[.posixPermissions] as? NSNumber)
+        #expect(permissions.int16Value == 0o600)
+    }
+
+    /// ADR 0011 and story 81: the directive carries the user's own Scope and
+    /// nothing else. Not one address, hostname observed on the wire, attempt,
+    /// or count may ride along.
+    @Test("The directive carries only the Scope and its publication instant")
+    func directiveCarriesOnlyTheScope() throws {
+        let encoded = try JSONEncoder().encode(try directive(generation: 3, "reddit.com"))
+        let decoded = try #require(
+            try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        #expect(Set(decoded.keys) == ["scope", "publishedAt"])
+        let scope = try #require(decoded["scope"] as? [String: Any])
+        #expect(Set(scope.keys) == ["generation", "domains"])
+    }
+
+    @Test("The default directory is the daemon's root-owned state directory, not a home")
+    func defaultDirectoryIsRootOwned() {
+        let path = FileEnforcementDirectiveStore().url.path
+        #expect(path == "/Library/Application Support/Retreat/enforcement-directive.json")
+        #expect(!path.contains("/Users/"))
+    }
+
+    @Test("The watcher delivers what is already on disk before any change")
+    func watcherDeliversTheCurrentDirectiveAtStart() async throws {
+        let directory = try DirectiveDirectory()
+        let store = FileEnforcementDirectiveStore(directory: directory.url)
+        try store.publish(try directive(generation: 5, "reddit.com"))
+
+        let received = Received()
+        let watcher = EnforcementDirectiveWatcher(store: store) { received.append($0) }
+        watcher.start()
+        defer { watcher.stop() }
+
+        #expect(received.values.map(\.generation) == [5])
+    }
+
+    @Test("The watcher notices a directive replaced by an atomic write")
+    func watcherNoticesAtomicReplacement() async throws {
+        let directory = try DirectiveDirectory()
+        let store = FileEnforcementDirectiveStore(directory: directory.url)
+        try store.publish(try directive(generation: 1, "reddit.com"))
+
+        let received = Received()
+        let watcher = EnforcementDirectiveWatcher(store: store) { received.append($0) }
+        watcher.start()
+        defer { watcher.stop() }
+
+        try store.publish(try directive(generation: 2, "reddit.com", "youtube.com"))
+
+        try await waitUntil { received.values.contains { $0.generation == 2 } }
+        #expect(received.values.last?.scope?.domains.count == 2)
+    }
+
+    /// Collects directives from the watcher's queue.
+    final class Received: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [EnforcementDirective] = []
+
+        func append(_ directive: EnforcementDirective) {
+            lock.withLock { storage.append(directive) }
+        }
+
+        var values: [EnforcementDirective] { lock.withLock { storage } }
+    }
+
+    func waitUntil(
+        timeout: Duration = .seconds(5),
+        _ condition: @Sendable () -> Bool
+    ) async throws {
+        let giveUpAt = ContinuousClock.now.advanced(by: timeout)
+        while ContinuousClock.now < giveUpAt {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record("Timed out waiting for the watcher")
+    }
+}

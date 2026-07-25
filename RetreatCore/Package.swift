@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "RetreatStorage", targets: ["RetreatStorage"]),
         .library(name: "RetreatIPC", targets: ["RetreatIPC"]),
         .library(name: "RetreatAuthority", targets: ["RetreatAuthority"]),
+        .library(name: "RetreatFiltering", targets: ["RetreatFiltering"]),
     ],
     targets: [
         .target(
@@ -44,12 +45,26 @@ let package = Package(
             name: "RetreatIPCTests",
             dependencies: ["RetreatIPC"]
         ),
+        // The enforcement mechanism's decidable half (ticket 0005): the
+        // evidence-bounded flow-attribution rules, the bounded in-memory name
+        // associations, and the daemon→provider Scope delivery. Kept out of
+        // the RetreatFilter system-extension target so the rules that decide
+        // whether a Commitment holds can be tested by `swift test` instead of
+        // only by a signed, approved, human-installed extension.
+        .target(
+            name: "RetreatFiltering",
+            dependencies: ["RetreatCore"]
+        ),
+        .testTarget(
+            name: "RetreatFilteringTests",
+            dependencies: ["RetreatFiltering"]
+        ),
         // The privileged side: the Commitment authority state machine, its
-        // durable checkpoint, and the XPC service. Linked only by the
-        // RetreatDaemon executable (ADR 0013).
+        // durable checkpoint, the XPC service, and filter arming. Linked only
+        // by the RetreatDaemon executable (ADR 0013).
         .target(
             name: "RetreatAuthority",
-            dependencies: ["RetreatCore", "RetreatIPC"]
+            dependencies: ["RetreatCore", "RetreatIPC", "RetreatFiltering"]
         ),
         .testTarget(
             name: "RetreatAuthorityTests",
