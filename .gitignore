@@ -16,3 +16,7 @@ xcodebuild.log
 
 # Coverage artifacts from `swift test`
 default.profraw
+
+# Developer ID provisioning profiles (re-download from the developer portal;
+# expected here by the signing scripts)
+Signing/*.provisionprofile
