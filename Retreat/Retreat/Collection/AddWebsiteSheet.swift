@@ -69,19 +69,8 @@ struct AddWebsiteSheet: View {
         savedDomainCard(addition.resolvedDomain)
             .padding(.top, 6)
 
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(addition.summary.sentences, id: \.self) { sentence in
-                Text(.init(sentence))
-            }
-            Text(.init(addition.matchingSentence))
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
-        .padding(.top, 12)
+        explanation
+            .padding(.top, 12)
     }
 
     // MARK: - Shape 2: a choice to make
@@ -108,11 +97,27 @@ struct AddWebsiteSheet: View {
             }
         }
 
-        Text(.init(addition.matchingSentence))
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        // A subdomain input can also carry URL trappings. Those removals are
+        // part of the same transformation and must be shown here too, not only
+        // in the no-choice shape (ADR 0002).
+        explanation
             .padding(.top, 12)
+    }
+
+    /// What normalization did, and what the result covers.
+    private var explanation: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(addition.summary.sentences, id: \.self) { sentence in
+                Text(.init(sentence))
+            }
+            Text(.init(addition.matchingSentence))
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func candidateRow(_ choice: SubdomainChoice, domain: Domain) -> some View {
@@ -184,6 +189,9 @@ struct AddWebsiteSheet: View {
     }
 }
 
+// Previews and their sample data are debug-only; none of this ships.
+#if DEBUG
+
 #Preview("Visible normalization") {
     @Previewable @State var addition = PreviewAdditions.pastedURL
     AddWebsiteSheet(addition: $addition, onCancel: {}, onAdd: {})
@@ -208,3 +216,5 @@ enum PreviewAdditions {
         )
     }
 }
+
+#endif

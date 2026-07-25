@@ -2,7 +2,7 @@ import Foundation
 import RetreatCore
 
 /// Renders an End Time as the projection it is: a leading tilde, and the
-/// weekday whenever the projection is not today (design decision #3, ADR 0015).
+/// weekday whenever the projection is not today (App Map decision #3, ADR 0015).
 ///
 /// The tilde is not decoration. Powered-off time does not consume a
 /// Commitment's remaining duration, so the clock time can move later; the

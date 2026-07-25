@@ -34,7 +34,7 @@ struct PendingGroupDeletion: Hashable, Sendable, Identifiable {
 /// edits affect future Commitments only (ADR 0005).
 @Observable
 final class CollectionViewModel {
-    let store: CollectionStore
+    private let store: CollectionStore
     let enforcement: any EnforcementStatusSource
 
     private let normalizer: DomainNormalizer
@@ -90,13 +90,20 @@ final class CollectionViewModel {
 
     var groups: [Group] { store.groups }
 
+    var isCollectionEmpty: Bool { store.websites.isEmpty }
+
+    /// The Websites a sidebar choice covers. All Websites includes ungrouped
+    /// Websites, because they are first-class members of it (ADR 0003).
+    func websites(for selection: SidebarSelection) -> [Website] {
+        switch selection {
+        case .allWebsites: store.websites
+        case .group(let id): store.websites(inGroup: id)
+        }
+    }
+
     /// The Websites the list shows: the sidebar choice, narrowed by the filter.
     var visibleWebsites: [Website] {
-        let scoped: [Website] =
-            switch sidebarSelection {
-            case .allWebsites: store.websites
-            case .group(let id): store.websites(inGroup: id)
-            }
+        let scoped = websites(for: sidebarSelection)
         let query = filterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return scoped }
         return scoped.filter { $0.domain.name.contains(query) }
@@ -110,18 +117,13 @@ final class CollectionViewModel {
     }
 
     func websiteCount(for selection: SidebarSelection) -> Int {
-        switch selection {
-        case .allWebsites: store.websites.count
-        case .group(let id): store.websites(inGroup: id).count
-        }
+        websites(for: selection).count
     }
 
     /// The footer tally, e.g. `"14 Websites · 3 Groups"`.
     var collectionSummary: String {
-        let websites = store.websites.count
-        let groups = store.groups.count
-        return "\(websites) \(websites == 1 ? "Website" : "Websites") · "
-            + "\(groups) \(groups == 1 ? "Group" : "Groups")"
+        counted(store.websites.count, "Website", "Websites") + " · "
+            + counted(store.groups.count, "Group", "Groups")
     }
 
     /// While a Commitment is active there is no second-Commitment path: the
@@ -270,7 +272,7 @@ final class CollectionViewModel {
     }
 
     /// Handles a row dragged onto a sidebar Group — the secondary assignment
-    /// path (design decision #5). Returns whether anything was assigned.
+    /// path (App Map decision #5). Returns whether anything was assigned.
     @discardableResult
     func assignDroppedDomainNames(_ names: [String], toGroup id: Group.ID) -> Bool {
         var assigned = false

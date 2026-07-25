@@ -14,7 +14,7 @@ struct WebsiteListView: View {
                         .id(website.domain)
                         .tag(website.domain)
                         // The secondary Group-assignment path drags a row onto
-                        // a sidebar Group (design decision #5).
+                        // a sidebar Group (App Map decision #5).
                         .draggable(website.domain.name)
                         .contextMenu {
                             Button("Remove Website…") {
@@ -27,6 +27,13 @@ struct WebsiteListView: View {
             .onChange(of: viewModel.highlightedDomain) { _, domain in
                 guard let domain else { return }
                 withAnimation { proxy.scrollTo(domain, anchor: .center) }
+            }
+            // The flash points the row out; the selection is what persists.
+            .task(id: viewModel.highlightedDomain) {
+                guard viewModel.highlightedDomain != nil else { return }
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                withAnimation { viewModel.clearHighlight() }
             }
             .onDeleteCommand {
                 // One Website at a time: the confirmation names the domain and
@@ -47,7 +54,7 @@ struct WebsiteListView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if viewModel.store.websites.isEmpty {
+        if viewModel.isCollectionEmpty {
             ContentUnavailableView {
                 Label("No Websites yet", systemImage: "globe")
             } description: {
@@ -139,7 +146,7 @@ private struct WebsiteRow: View {
 }
 
 /// The fast many-to-many assignment: a checklist of every Group, plus a way to
-/// make a new one (design decision #5).
+/// make a new one (App Map decision #5).
 private struct GroupMembershipPopover: View {
     let viewModel: CollectionViewModel
     let website: Website

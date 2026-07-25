@@ -13,13 +13,24 @@ struct EnforcementRibbon: Hashable, Sendable {
         case ready
         case active
         /// Amber, never red: enforcement may still be working; Retreat just
-        /// can't verify it (design decision #2).
+        /// can't verify it (App Map decision #2).
         case degraded
     }
 
     let tone: Tone
     let label: String
     let detail: String
+
+    /// True when `detail` prints a projected End Time, so the surface can offer
+    /// the powered-off explanation beside it (App Map decision #3).
+    let namesAnEndTime: Bool
+
+    init(tone: Tone, label: String, detail: String, namesAnEndTime: Bool = false) {
+        self.tone = tone
+        self.label = label
+        self.detail = detail
+        self.namesAnEndTime = namesAnEndTime
+    }
 
     static func describing(
         _ status: EnforcementStatus,
@@ -47,7 +58,8 @@ struct EnforcementRibbon: Hashable, Sendable {
                     label: "Commitment active",
                     detail: "Enforcement verified. Ends "
                         + formatter.text(for: commitment.projectedEndTime(asOf: now), asOf: now)
-                        + " (\(ProjectedEndTimeFormatter.projectedQualifier))."
+                        + " (\(ProjectedEndTimeFormatter.projectedQualifier)).",
+                    namesAnEndTime: true
                 )
             case .degraded:
                 EnforcementRibbon(

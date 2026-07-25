@@ -21,10 +21,12 @@ struct RetreatApp: App {
         _viewModel = State(
             initialValue: CollectionViewModel(
                 store: CollectionStore(directory: directory),
-                // Ticket 0003's daemon is not wired yet. Until it is, the app
-                // reports Idle rather than claiming a Commitment it cannot see;
-                // ticket 0014 replaces this with the XPC-backed source.
-                enforcement: StubEnforcementStatusSource(status: .idle)
+                // No privileged components exist yet (tickets 0003/0005) and
+                // onboarding has not been built (0012), so the only truthful
+                // state to report is setup-incomplete: Retreat must never claim
+                // enforcement it has not verified (ui-spec §2, ADR 0014).
+                // Ticket 0014 replaces this with the XPC-backed source.
+                enforcement: StubEnforcementStatusSource(status: .setupIncomplete)
             )
         )
     }

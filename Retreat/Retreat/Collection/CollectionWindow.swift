@@ -41,7 +41,7 @@ struct CollectionWindow: View {
             .navigationSplitViewStyle(.balanced)
         }
         .frame(minWidth: 820, minHeight: 520)
-        .sheet(isPresented: presenting($viewModel.pendingAddition)) {
+        .sheet(isPresented: $viewModel.pendingAddition.isPresent()) {
             if let addition = Binding($viewModel.pendingAddition) {
                 AddWebsiteSheet(
                     addition: addition,
@@ -50,7 +50,7 @@ struct CollectionWindow: View {
                 )
             }
         }
-        .sheet(isPresented: presenting($viewModel.pendingGroupDeletion)) {
+        .sheet(isPresented: $viewModel.pendingGroupDeletion.isPresent()) {
             if let deletion = Binding($viewModel.pendingGroupDeletion) {
                 DeleteGroupSheet(
                     deletion: deletion,
@@ -66,17 +66,6 @@ struct CollectionWindow: View {
                 onDelete: viewModel.confirmWebsiteDeletion
             )
         }
-    }
-
-    /// Presents a sheet for as long as an optional confirmation is staged;
-    /// dismissing clears it.
-    private func presenting<Value>(_ staged: Binding<Value?>) -> Binding<Bool> {
-        Binding(
-            get: { staged.wrappedValue != nil },
-            set: { isPresented in
-                if !isPresented { staged.wrappedValue = nil }
-            }
-        )
     }
 
     // MARK: - Add a Website
@@ -174,6 +163,8 @@ struct CollectionWindow: View {
 }
 
 // MARK: - Previews
+// Debug-only; none of this ships.
+#if DEBUG
 
 #Preview("Empty collection") {
     CollectionWindow(viewModel: SampleCollection.viewModel(store: SampleCollection.emptyStore()))
@@ -236,3 +227,5 @@ struct CollectionWindow: View {
             }
         }
 }
+
+#endif

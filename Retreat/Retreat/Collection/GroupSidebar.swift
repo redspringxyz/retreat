@@ -35,7 +35,7 @@ struct GroupSidebar: View {
                         isPinned: false
                     )
                     .tag(SidebarSelection.group(group.id))
-                    // The secondary assignment path (design decision #5).
+                    // The secondary assignment path (App Map decision #5).
                     .dropDestination(for: String.self) { names, _ in
                         viewModel.assignDroppedDomainNames(names, toGroup: group.id)
                     }
@@ -80,10 +80,7 @@ struct GroupSidebar: View {
         } message: {
             Text("A Group is a label over your one collection of Websites.")
         }
-        .alert("Rename Group", isPresented: .init(
-            get: { renamingGroup != nil },
-            set: { if !$0 { renamingGroup = nil } }
-        )) {
+        .alert("Rename Group", isPresented: $renamingGroup.isPresent()) {
             TextField("Name", text: $renamedGroupName)
             Button("Cancel", role: .cancel) { renamingGroup = nil }
             Button("Rename") {
