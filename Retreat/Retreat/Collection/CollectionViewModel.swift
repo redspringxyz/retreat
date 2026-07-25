@@ -150,11 +150,11 @@ final class CollectionViewModel {
     /// Why the primary action is unavailable, or `nil` when it is available.
     /// Shown rather than left mysterious (ui-spec §2).
     var startCommitmentUnavailableReason: String? {
-        // While active the action strengthens the running Commitment instead.
+        // While active the action strengthens the running Commitment instead,
+        // and strengthening is never gated (the one-way rule outranks the
+        // readiness check).
         if status.activeCommitment != nil { return nil }
-        guard status.canStartCommitment else {
-            return "Finish setting up Retreat to start a Commitment."
-        }
+        if let reason = EnforcementRibbon.startUnavailableReason(for: status) { return reason }
         if store.websites.isEmpty {
             return "Add a Website first — a Commitment needs at least one."
         }

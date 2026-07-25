@@ -127,18 +127,7 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         let remaining = remainingDuration(of: active, asOf: now)
         return publish(
             commitment: .active(
-                ActiveCommitmentStatus(
-                    activatedAt: active.activatedAt,
-                    scopeGeneration: strengthened.generation,
-                    scope: strengthened.domains,
-                    remainingDuration: remaining,
-                    projectedEndTime: ProjectedEndTime(
-                        projectingFrom: now,
-                        remainingDuration: remaining
-                    ),
-                    latestPermittedEndTime: active.latestPermittedEndTime,
-                    health: active.health
-                )
+                active.with(scope: strengthened, remainingDuration: remaining, asOf: now)
             ),
             at: now
         )
@@ -170,17 +159,7 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         case .permitted:
             let extended = newEndTime.date.timeIntervalSince(now)
             return publish(
-                commitment: .active(
-                    ActiveCommitmentStatus(
-                        activatedAt: active.activatedAt,
-                        scopeGeneration: active.scopeGeneration,
-                        scope: active.scope,
-                        remainingDuration: extended,
-                        projectedEndTime: newEndTime,
-                        latestPermittedEndTime: active.latestPermittedEndTime,
-                        health: active.health
-                    )
-                ),
+                commitment: .active(active.with(remainingDuration: extended, asOf: now)),
                 at: now
             )
         }
@@ -243,17 +222,7 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     func recordEnforcementHealth(_ enforcement: EnforcementHealthStatus) {
         var commitment = currentStatus.commitment
         if case .active(let active) = commitment {
-            commitment = .active(
-                ActiveCommitmentStatus(
-                    activatedAt: active.activatedAt,
-                    scopeGeneration: active.scopeGeneration,
-                    scope: active.scope,
-                    remainingDuration: active.remainingDuration,
-                    projectedEndTime: active.projectedEndTime,
-                    latestPermittedEndTime: active.latestPermittedEndTime,
-                    health: enforcement.health
-                )
-            )
+            commitment = .active(active.with(health: enforcement.health))
         }
         publish(
             DaemonStatus(
@@ -282,7 +251,35 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     /// that has already been consumed.
     private func remainingDuration(of active: ActiveCommitmentStatus, asOf now: Date) -> TimeInterval
     {
-        let elapsed = max(0, now.timeIntervalSince(currentStatus.observedAt))
-        return max(0, active.remainingDuration - elapsed)
+        ObservedCommitment(status: active, observedAt: currentStatus.observedAt)
+            .remainingDuration(asOf: now)
+    }
+}
+
+extension ActiveCommitmentStatus {
+    /// A copy with one or two things changed.
+    ///
+    /// Only the fields a *strengthening* may touch are offered — the Scope, the
+    /// remaining duration, the health verdict. There is no way through here to
+    /// move `activatedAt`, and so no way to move the 24-hour boundary anchored
+    /// to it (ADR 0004).
+    func with(
+        scope: Scope? = nil,
+        remainingDuration: TimeInterval? = nil,
+        health: CommitmentHealth? = nil,
+        asOf now: Date? = nil
+    ) -> ActiveCommitmentStatus {
+        let remaining = remainingDuration ?? self.remainingDuration
+        return ActiveCommitmentStatus(
+            activatedAt: activatedAt,
+            scopeGeneration: scope?.generation ?? scopeGeneration,
+            scope: scope?.domains ?? self.scope,
+            remainingDuration: remaining,
+            projectedEndTime: now.map {
+                ProjectedEndTime(projectingFrom: $0, remainingDuration: remaining)
+            } ?? projectedEndTime,
+            latestPermittedEndTime: latestPermittedEndTime,
+            health: health ?? self.health
+        )
     }
 }

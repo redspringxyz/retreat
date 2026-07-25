@@ -26,8 +26,6 @@ struct ScopeAdditionPreview: Hashable, Sendable {
     /// (mirrors ``RetreatCore/ScopeStrengtheningError/noAdditionalDomains``).
     var addsNothing: Bool { newToScope.isEmpty }
 
-    var resolvedCount: Int { newToScope.count + alreadyInScope.count }
-
     /// Splits `resolved` against the Scope that is running.
     ///
     /// Coverage is hierarchical: a Scope holding `reddit.com` already covers

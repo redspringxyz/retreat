@@ -41,15 +41,18 @@ enum EnforcementStatus: Hashable, Sendable {
         }
     }
 
-    /// True only when a Commitment could actually be started: not before setup
-    /// passes (ADR 0014), and not while one is active — every start entry point
-    /// becomes a strengthen entry point instead (ADR 0006).
+    /// True only in Idle: an armed, validated Mac with no Commitment on it.
+    ///
+    /// Not before setup passes (ADR 0014); not while enforcement is unverified,
+    /// because Retreat would be offering protection it has evidence it is not
+    /// providing; not while one is active, because every start entry point
+    /// becomes a strengthen entry point instead (ADR 0006); and not during the
+    /// end-of-Commitment beat, which lasts seconds and then resolves into
+    /// whichever of the above is true.
     var canStartCommitment: Bool {
         switch self {
-        // An ended Commitment leaves the authority ready to accept the next one;
-        // the acknowledgment is a beat in the UI, not a state that blocks.
-        case .idle, .expired: true
-        case .setupIncomplete, .enforcementUnverified, .active: false
+        case .idle: true
+        case .setupIncomplete, .enforcementUnverified, .active, .expired: false
         }
     }
 

@@ -205,7 +205,10 @@ struct CanonicalLanguageTests {
         return statuses.flatMap { status -> [String] in
             let ribbon = EnforcementRibbon.describing(status)
             return [ribbon.label, ribbon.detail]
-                + [EnforcementRibbon.collectionEditHint(for: status)].compactMap { $0 }
+                + [
+                    EnforcementRibbon.collectionEditHint(for: status),
+                    EnforcementRibbon.startUnavailableReason(for: status),
+                ].compactMap { $0 }
         }
     }
 

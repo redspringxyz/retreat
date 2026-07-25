@@ -169,12 +169,23 @@ struct ActiveCommitmentModelTests {
         #expect(model.endTimeText == atPush)
     }
 
-    @Test func theEndTimeIsShownAsAProjectionAndTheRemainingDurationIsNot() {
+    /// The tilde and the qualifier belong to the projection. The remaining
+    /// duration is the firm number, and the two facts beside it — when the
+    /// Commitment started, and where the 24-hour boundary sits — cannot move
+    /// either, so none of the three hedges (App Map decision #3, ADR 0004).
+    @Test func onlyTheEndTimeIsHedged() throws {
         let (model, _, _) = makeModel()
         model.apply(activeStatus(remaining: 90 * 60))
 
-        #expect(model.endTimeText?.hasPrefix("~") == true)
+        let endTime = try #require(model.endTimeText)
+        #expect(endTime.hasPrefix("~"))
         #expect(model.remainingText.contains("~") == false)
+
+        let started = try #require(model.startedText)
+        #expect(started.contains("~") == false)
+
+        let boundary = try #require(model.boundaryText)
+        #expect(boundary.contains("~") == false)
     }
 
     // MARK: - A projection that moved later (ADR 0015, story 46)
@@ -535,6 +546,24 @@ struct ActiveCommitmentModelTests {
 
         #expect(model.isShowingExpiryAcknowledgment == false)
         #expect(model.status == .idle)
+    }
+
+    /// The ending beat is not an opening. Until it resolves, the window has not
+    /// yet re-read whether this Mac can take on a Commitment at all, so it does
+    /// not offer to start one (ADR 0014).
+    @Test func theEndingBeatDoesNotOfferToStartAnother() {
+        let (model, _, _) = makeModel()
+        model.apply(
+            DaemonStatus(
+                observedAt: start,
+                commitment: .expired(endedAt: start),
+                enforcement: .degraded(.failedOpen)
+            )
+        )
+
+        #expect(model.status.canStartCommitment == false)
+        // And it says why, rather than leaving a dead control (ui-spec §2).
+        #expect(EnforcementRibbon.startUnavailableReason(for: model.status) != nil)
     }
 
     /// Once acknowledged, the window shows whatever the daemon says about a Mac

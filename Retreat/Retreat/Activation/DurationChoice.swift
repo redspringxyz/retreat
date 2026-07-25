@@ -96,16 +96,10 @@ struct DurationChoice: Hashable, Sendable {
             : "Choose at least one minute."
     }
 
-    /// `"2 hours"`, `"1 hour 30 minutes"` — the one place a duration becomes
-    /// prose, so preview and confirm cannot phrase the same number differently.
+    /// `"2 hours"`, `"1 hour 30 minutes"` — through ``durationProse(minutes:)``,
+    /// so preview, confirm and the running Commitment's spoken remaining time
+    /// cannot phrase the same number differently.
     static func text(for duration: CommitmentDuration) -> String {
-        let totalMinutes = Int((duration.seconds / 60).rounded())
-        let hours = totalMinutes / 60
-        let minutes = totalMinutes % 60
-        let parts = [
-            hours > 0 ? counted(hours, "hour", "hours") : nil,
-            minutes > 0 ? counted(minutes, "minute", "minutes") : nil,
-        ].compactMap { $0 }
-        return parts.isEmpty ? counted(0, "minute", "minutes") : parts.joined(separator: " ")
+        durationProse(minutes: Int((duration.seconds / 60).rounded()))
     }
 }

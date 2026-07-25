@@ -60,13 +60,15 @@ struct EnforcementRibbon: Hashable, Sendable {
                 label: "Degraded",
                 detail: Self.unverifiedDetail(reason)
             )
-        case .expired(_):
-            // A quiet, stateless beat; the window shows the acknowledgment card
-            // instead of this line (ADR 0011, App Map decision #7).
+        case .expired:
+            // A quiet, stateless beat (ADR 0011, App Map decision #7). The main
+            // window shows ``ExpiredCommitmentView`` in place of this ribbon;
+            // this line is what a surface *without* that card — the collection
+            // window on its own, and the menu bar in ticket 0013 — says instead.
             EnforcementRibbon(
                 tone: .ready,
                 label: "Commitment ended",
-                detail: "Those Websites are available again."
+                detail: ActiveCommitmentCopy.expiredBody
             )
         case .active(let commitment):
             switch commitment.health {
@@ -93,6 +95,11 @@ struct EnforcementRibbon: Hashable, Sendable {
     /// What to say when Retreat cannot verify enforcement and no Commitment is
     /// running. Each cause reads differently to a person, so each says its own
     /// sentence rather than all three sharing a vague one (ADR 0018).
+    ///
+    /// Placeholder wording, deliberately: **ticket 0011 owns the Degraded
+    /// language and its treatment.** These sentences exist only so this ribbon
+    /// cannot report a fail-open Mac as "Ready" in the meantime, and 0011 should
+    /// feel free to replace all three.
     private static func unverifiedDetail(_ reason: DegradedReason) -> String {
         switch reason {
         case .recoveringFromCorruption:
@@ -102,6 +109,27 @@ struct EnforcementRibbon: Hashable, Sendable {
         case .failedOpen:
             "Retreat has no verified Scope to enforce, so it isn’t blocking anything. "
                 + "It will keep trying."
+        }
+    }
+
+    /// Why the Start entry point is unavailable, or `nil` when it is available
+    /// — or when it is a *strengthen* entry point instead, which is never
+    /// unavailable (ADR 0006).
+    ///
+    /// Every unavailable state says why. A control that is simply dead is the
+    /// one thing ui-spec §2 forbids, and "Retreat won't start a Commitment right
+    /// now" has a different reason behind it in each state.
+    static func startUnavailableReason(for status: EnforcementStatus) -> String? {
+        switch status {
+        case .idle, .active:
+            nil
+        case .setupIncomplete:
+            "Finish setting up Retreat to start a Commitment."
+        case .enforcementUnverified:
+            "Retreat can’t verify that it is enforcing anything right now, so it won’t take on "
+                + "a Commitment. It will keep trying."
+        case .expired:
+            "Your Commitment has just ended."
         }
     }
 

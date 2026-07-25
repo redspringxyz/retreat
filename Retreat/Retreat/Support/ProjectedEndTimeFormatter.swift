@@ -20,12 +20,25 @@ struct ProjectedEndTimeFormatter: Sendable {
 
     /// `"~4:30 PM"` today, `"~Fri 3:00 PM"` on another day.
     func text(for endTime: ProjectedEndTime, asOf now: Date = .now) -> String {
-        let time = formatter(template: "jmm").string(from: endTime.date)
-        guard calendar.isDate(endTime.date, inSameDayAs: now) else {
-            let weekday = formatter(template: "E").string(from: endTime.date)
-            return "~\(weekday) \(time)"
+        "~" + text(forInstant: endTime.date, asOf: now)
+    }
+
+    /// The same clock time **without** the tilde, for instants that are facts
+    /// rather than projections.
+    ///
+    /// Two of them appear beside a projected End Time and must not borrow its
+    /// hedge: when a Commitment originally started, and the 24-hour boundary
+    /// anchored to that instant. Neither can move — the boundary in particular
+    /// is fixed at activation and every extension is measured against it
+    /// (ADR 0004) — so printing them with a tilde would suggest a Commitment
+    /// could outlast a limit it cannot.
+    func text(forInstant instant: Date, asOf now: Date = .now) -> String {
+        let time = formatter(template: "jmm").string(from: instant)
+        guard calendar.isDate(instant, inSameDayAs: now) else {
+            let weekday = formatter(template: "E").string(from: instant)
+            return "\(weekday) \(time)"
         }
-        return "~\(time)"
+        return time
     }
 
     /// The quiet qualifier that accompanies an End Time.
