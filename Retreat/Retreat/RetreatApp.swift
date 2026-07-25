@@ -110,8 +110,10 @@ struct RetreatApp: App {
             )
             .task { systemExtension.activateIfSupported() }
             // Opening Retreat arms and validates the filter, and keeps doing so
-            // across a daemon that goes away and comes back (ADR 0014).
-            .task { await session.run() }
+            // across a daemon that goes away and comes back (ADR 0014). Started
+            // rather than awaited: the session belongs to the process, so
+            // closing this window does not end it.
+            .onAppear { session.start() }
             // The termination policy reads the same status the window renders,
             // so the dialog can never disagree with the status card about
             // whether a Commitment is running.

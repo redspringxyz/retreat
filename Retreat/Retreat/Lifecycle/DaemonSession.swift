@@ -45,6 +45,9 @@ final class DaemonSession {
     private let adopt: @MainActor (DaemonStatus) -> Void
     private let reconnectionInterval: Duration
 
+    /// The running loop, held so ``start()`` cannot begin a second one.
+    private var running: Task<Void, Never>?
+
     init(
         authority: any CommitmentAuthorityClient,
         adopt: @escaping @MainActor (DaemonStatus) -> Void,
@@ -55,7 +58,29 @@ final class DaemonSession {
         self.reconnectionInterval = reconnectionInterval
     }
 
-    /// Runs until cancelled — the window's `.task` owns the lifetime.
+    /// Starts the session, once, for the life of the *process*.
+    ///
+    /// Deliberately unstructured, and deliberately not a window's `.task`.
+    /// Presence is what arms the filter, and ADR 0014 disarms on *quitting* an
+    /// idle Retreat — not on closing its window. A session scoped to a window
+    /// would take the filter down when someone pressed ⌘W with the app still
+    /// running, then put it back when they reopened: a flap, and a Retreat that
+    /// was briefly not what its own menu bar said it was.
+    ///
+    /// Idempotent, so a second window is not a second announcement.
+    func start() {
+        guard running == nil else { return }
+        running = Task { [weak self] in await self?.run() }
+    }
+
+    /// Ends the session. Only tests need this — the shipping app's session ends
+    /// when the process does, which is the same thing the daemon sees.
+    func stop() {
+        running?.cancel()
+        running = nil
+    }
+
+    /// Runs until cancelled.
     func run() async {
         while !Task.isCancelled {
             if await connect() {

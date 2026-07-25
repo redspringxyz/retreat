@@ -96,6 +96,23 @@ struct DaemonSessionTests {
         try await pollUntil { adopted.contains { $0.commitment == .expired(endedAt: start) } }
     }
 
+    /// ADR 0014 disarms on quitting an idle Retreat, not on closing its window.
+    /// A session that a window owned would take the filter down on ⌘W and put
+    /// it back on reopening — so the session is started, not awaited, and a
+    /// second window is not a second announcement.
+    @Test func startingTheSessionTwiceIsOneSession() async throws {
+        let authority = StubCommitmentAuthorityClient()
+        let session = session(authority: authority)
+        defer { session.stop() }
+
+        session.start()
+        session.start()
+
+        try await pollUntil { authority.userInterfaceAnnouncements == 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(authority.userInterfaceAnnouncements == 1)
+    }
+
     /// No daemon is installed yet, or it is not running. The session must keep
     /// trying rather than give up on the first refusal — but it must not
     /// pretend anything about enforcement in the meantime, which it cannot,
