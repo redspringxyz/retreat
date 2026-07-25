@@ -40,18 +40,35 @@ struct NameAddressAssociationsTests {
         #expect(associations.names(for: address, now: now.addingTimeInterval(31)).isEmpty)
     }
 
-    @Test("Expired entries are evicted, not merely hidden")
-    func expiredEntriesAreEvicted() {
+    /// Reclaiming memory is deliberately lazy — sweeping on every flow would
+    /// put an O(entries) scan on the provider's hot path — so what has to hold
+    /// is that an expired association can never *attribute* anything, and that
+    /// a sweep reclaims it when one is asked for.
+    @Test("An expired entry is unreachable before it is reclaimed, and reclaimable on demand")
+    func expiredEntriesAreUnreachableThenReclaimed() {
         var associations = NameAddressAssociations(limits: .init(lifetime: 30))
-        associations.record(hostname: "reddit.com", address: FlowAddress("1.2.3.4"), now: now)
-        #expect(associations.addressCount == 1)
+        let address = FlowAddress("1.2.3.4")
+        associations.record(hostname: "reddit.com", address: address, now: now)
 
-        associations.record(
-            hostname: "example.com",
-            address: FlowAddress("5.6.7.8"),
-            now: now.addingTimeInterval(31)
-        )
-        #expect(associations.addressCount == 1)
+        let later = now.addingTimeInterval(31)
+        #expect(associations.names(for: address, now: later).isEmpty)
+
+        associations.evictExpired(now: later)
+        #expect(associations.addressCount == 0)
+    }
+
+    @Test("A table under capacity does no sweeping, and still answers correctly")
+    func tableUnderCapacityHoldsWhatItWasTold() {
+        var associations = NameAddressAssociations(limits: .init(maximumAddresses: 100))
+        for index in 0..<50 {
+            associations.record(
+                hostname: "host\(index).example",
+                address: FlowAddress("10.0.0.\(index)"),
+                now: now
+            )
+        }
+        #expect(associations.addressCount == 50)
+        #expect(associations.names(for: FlowAddress("10.0.0.7"), now: now) == ["host7.example"])
     }
 
     @Test("The address table is bounded, evicting the least recently observed")

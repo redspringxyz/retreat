@@ -8,11 +8,18 @@ import Foundation
 public struct FlowAddress: Hashable, Sendable, CustomStringConvertible {
     public let literal: String
 
+    /// - Parameter literal: a textual IPv4 or IPv6 address. An IPv6 zone
+    ///   identifier (`fe80::1%en0`) is stripped: two flows to the same host
+    ///   over different interfaces are the same host, and keying them apart
+    ///   would split one host's associations in two.
+    ///
+    /// Anything else is stored as given. This initializer does not validate,
+    /// because an unparseable address is not dangerous here — it becomes a key
+    /// nothing else matches, and the flow stays unattributed, which is the
+    /// direction the evidence-bounded policy already errs in.
     public init(_ literal: String) {
-        // IPv6 zone identifiers ("fe80::1%en0") and any port suffix are noise
-        // for association keying; two flows to the same host over different
-        // interfaces are the same host.
-        self.literal = String(literal.split(separator: "%", maxSplits: 1)[0]).lowercased()
+        let withoutZone = literal.prefix { $0 != "%" }
+        self.literal = withoutZone.lowercased()
     }
 
     public var description: String { literal }

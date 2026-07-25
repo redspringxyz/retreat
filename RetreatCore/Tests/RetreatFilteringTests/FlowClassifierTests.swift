@@ -64,8 +64,11 @@ struct FlowClassifierTests {
         #expect(classifier.diagnosticCounters.ambiguousFlowsAllowed == 1)
     }
 
-    /// Story 52's best-effort half: a flow still under inspection is judged
-    /// against the Scope in force *now*, not the one in force when it started.
+    /// A flow still under inspection is judged against the Scope in force
+    /// *now*, not the one in force when it started. This is what "deny on the
+    /// next read or write" buys — note that it reaches flows opened *during* a
+    /// Commitment, not connections that predate one, which were released the
+    /// moment they were classified against an empty Scope.
     @Test("A strengthened Scope drops a flow that is still under inspection")
     func strengtheningReachesFlowsStillUnderInspection() throws {
         let classifier = FlowClassifier(directive: try scope(1, "example.com"))
@@ -134,6 +137,51 @@ struct FlowClassifierTests {
         #expect(counters.flowsReleased == 1)
         #expect(counters.flowsHeldForInspection == 1)
         #expect(counters.unattributedFlowsAllowed == 1)
+    }
+
+    /// `ambiguousFlowsAllowed` is what issue #15's architecture-rejection case
+    /// is read from, so a chatty connection must not be able to inflate it.
+    @Test("Re-judging a held flow does not re-count it")
+    func reJudgingDoesNotInflateCounters() throws {
+        let classifier = FlowClassifier(directive: try scope(1, "reddit.com"))
+        let evidence = FlowEvidence(remoteAddress: FlowAddress("203.0.113.7"))
+
+        _ = classifier.classifyNewFlow(evidence, now: now)
+        for offset in stride(from: 0, to: 4096, by: 512) {
+            _ = classifier.classifyInspectedFlow(evidence, bytesInspected: offset, now: now)
+        }
+
+        let counters = classifier.diagnosticCounters
+        #expect(counters.flowsClassified == 1)
+        #expect(counters.unattributedFlowsAllowed == 1)
+        #expect(counters.flowsHeldForInspection == 1)
+        #expect(counters.flowsReleased == 0)
+    }
+
+    @Test("A held flow that becomes attributable moves from held to dropped")
+    func heldFlowMovesToDropped() throws {
+        let classifier = FlowClassifier(directive: try scope(1, "reddit.com"))
+        let address = FlowAddress("151.101.1.140")
+        let nameless = FlowEvidence(remoteAddress: address)
+
+        _ = classifier.classifyNewFlow(nameless, now: now)
+        #expect(classifier.diagnosticCounters.flowsHeldForInspection == 1)
+
+        _ = classifier.classifyNewFlow(
+            FlowEvidence(remoteHostname: "reddit.com", remoteAddress: address), now: now)
+        _ = classifier.classifyInspectedFlow(nameless, bytesInspected: 128, now: now)
+
+        let counters = classifier.diagnosticCounters
+        #expect(counters.flowsHeldForInspection == 0)
+        #expect(counters.flowsDropped == 2)
+    }
+
+    @Test("The held gauge never goes negative")
+    func heldGaugeNeverGoesNegative() throws {
+        let classifier = FlowClassifier(directive: try scope(1, "reddit.com"))
+        _ = classifier.classifyInspectedFlow(
+            FlowEvidence(remoteHostname: "example.com"), bytesInspected: 8, now: now)
+        #expect(classifier.diagnosticCounters.flowsHeldForInspection == 0)
     }
 
     @Test("Concurrent classification is safe")

@@ -24,6 +24,19 @@
         ///
         /// Nothing here reads flow *contents*. The provider looks at who a
         /// connection is to, never at what is being said.
+        ///
+        /// **Narrower than ticket 0005's wording**, which offers "observed DNS
+        /// answers / `NEFilterFlow` metadata" as association sources. Only the
+        /// metadata half is available: a `NEFilterDataProvider` is not on the
+        /// resolver path and never sees a DNS answer. Reading answers would
+        /// need a second provider — a `NEDNSProxyProvider` — which is a much
+        /// larger surface, a second thing for a human to approve, and a
+        /// component that would see every name this Mac looks up whether or not
+        /// it is in Scope. That is a poor trade against ADR 0011, so
+        /// associations come only from Retreat's own observation of this Mac's
+        /// flows: a flow that carries both a hostname and an address teaches
+        /// the pair. A flow whose endpoint is a `.name` teaches nothing,
+        /// because it supplies no address to associate.
         public init(flow: NEFilterFlow) {
             var hostname = flow.url?.host
             var address: FlowAddress?

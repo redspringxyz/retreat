@@ -12,18 +12,18 @@ final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable
     struct Refusal: Error {}
 
     private let lock = NSLock()
-    private var storage: [Bool] = []
+    private var storage: [FilterArmingState] = []
     private var failuresRemaining = 0
 
     init(failingFirst failures: Int = 0) {
         self.failuresRemaining = failures
     }
 
-    var calls: [Bool] { lock.withLock { storage } }
+    var calls: [FilterArmingState] { lock.withLock { storage } }
 
-    func setEnabled(_ enabled: Bool) async throws {
+    func apply(_ state: FilterArmingState) async throws {
         try lock.withLock {
-            storage.append(enabled)
+            storage.append(state)
             if failuresRemaining > 0 {
                 failuresRemaining -= 1
                 throw Refusal()
@@ -108,7 +108,7 @@ struct FilterArmingCoordinatorTests {
         await coordinator.start()
 
         #expect(directives.publishedDirectives.map(\.generation) == [0])
-        #expect(configuration.calls == [false])
+        #expect(configuration.calls == [.disarmed])
         #expect(await coordinator.armingState == .disarmed)
     }
 
@@ -129,7 +129,7 @@ struct FilterArmingCoordinatorTests {
         #expect(published.isEnforcing)
 
         await waitUntil { await coordinator.armingState == .armed }
-        #expect(configuration.calls == [false, true])
+        #expect(configuration.calls == [.disarmed, .armed])
     }
 
     /// Story 52's ordering requirement, from the daemon's side: the Scope must
@@ -196,7 +196,7 @@ struct FilterArmingCoordinatorTests {
 
         await waitUntil { await coordinator.armingState == .disarmed }
         #expect(try directives.load()?.isEnforcing == false)
-        #expect(configuration.calls == [false, true, false])
+        #expect(configuration.calls == [.disarmed, .armed, .disarmed])
     }
 
     @Test("An open user interface arms an idle daemon, and quitting disarms it")
@@ -215,7 +215,7 @@ struct FilterArmingCoordinatorTests {
 
         await coordinator.setUserInterfaceIsRunning(false)
         #expect(await coordinator.armingState == .disarmed)
-        #expect(configuration.calls == [false, true, false])
+        #expect(configuration.calls == [.disarmed, .armed, .disarmed])
     }
 
     @Test("Quitting the user interface during a Commitment keeps the filter armed")
@@ -234,7 +234,7 @@ struct FilterArmingCoordinatorTests {
         await coordinator.setUserInterfaceIsRunning(false)
 
         #expect(await coordinator.armingState == .armed)
-        #expect(configuration.calls == [false, true])
+        #expect(configuration.calls == [.disarmed, .armed])
     }
 
     @Test("A daemon that restarts mid-Commitment publishes the live Scope, not an idle one")
@@ -255,7 +255,7 @@ struct FilterArmingCoordinatorTests {
 
         #expect(try directives.load()?.isEnforcing == true)
         #expect(await coordinator.armingState == .armed)
-        #expect(configuration.calls == [true])
+        #expect(configuration.calls == [.armed])
     }
 
     /// A Scope that could not be delivered must not look delivered. What that
@@ -296,7 +296,7 @@ struct FilterArmingCoordinatorTests {
 
         await coordinator.setUserInterfaceIsRunning(true)
         #expect(await coordinator.armingState == .armed)
-        #expect(configuration.calls == [false, true])
+        #expect(configuration.calls == [.disarmed, .armed])
     }
 
     func waitUntil(

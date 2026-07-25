@@ -28,7 +28,7 @@ public enum FilterArmingState: Hashable, Sendable {
 /// own — it removes the Commitment as a reason, and the ordinary rule then
 /// decides — which is how "the enforcement service **may** disarm the filter
 /// after the Commitment expires" is honoured without a special case.
-public struct FilterArmingPolicy: Sendable {
+public enum FilterArmingPolicy: Sendable {
     /// Everything the decision depends on.
     public struct Conditions: Hashable, Sendable {
         /// Whether at least one Retreat presentation process is running.
@@ -54,9 +54,9 @@ public struct FilterArmingPolicy: Sendable {
 /// which cannot run in a test — it needs a signed, approved system extension
 /// and a human at System Settings.
 public protocol FilterConfiguring: Sendable {
-    /// Enables or disables the filter configuration. Must be idempotent: the
+    /// Brings the filter configuration to `state`. Must be idempotent: the
     /// coordinator calls it whenever the desired state changes, and a retry
     /// after a failure must not be a different operation from the first
     /// attempt.
-    func setEnabled(_ enabled: Bool) async throws
+    func apply(_ state: FilterArmingState) async throws
 }

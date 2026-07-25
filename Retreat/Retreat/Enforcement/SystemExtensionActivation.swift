@@ -23,26 +23,27 @@ enum SystemExtensionActivationState: Hashable, Sendable {
     /// Installed and running. Enforcement is possible — though whether it
     /// actually *works* is a separate question that only the end-to-end
     /// validation of ticket 0007 can answer (ADR 0014, stories 25–28).
-    case active
+    case installed
 
     /// Installed, but the replacement takes effect on the next restart.
-    case activatesAfterRestart
+    case installsAfterRestart
 
-    case failed(SystemExtensionActivationFailure)
+    case blocked(SystemExtensionActivationBlocker)
 
     /// Whether Retreat is still waiting on something rather than done or
     /// stuck. Useful to 0012's checklist; deliberately not called "ready",
-    /// because an active extension is not by itself proof of enforcement.
+    /// because an installed extension is not by itself proof of enforcement.
     nonisolated var isSettled: Bool {
         switch self {
-        case .active, .activatesAfterRestart, .failed: true
+        case .installed, .installsAfterRestart, .blocked: true
         case .notRequested, .requesting, .awaitingApproval: false
         }
     }
 }
 
-/// Why activation did not succeed, in terms a person can be told about.
-enum SystemExtensionActivationFailure: Hashable, Sendable {
+/// What is standing between Retreat and an installed extension, in terms a
+/// person can be told about.
+enum SystemExtensionActivationBlocker: Hashable, Sendable {
     /// The approval was refused, or the extension is not authorized. The only
     /// recovery is a trip to System Settings, so this must never be presented
     /// as something Retreat can retry its way out of.
@@ -60,7 +61,7 @@ enum SystemExtensionActivationFailure: Hashable, Sendable {
     /// without this enum having to enumerate every `OSSystemExtensionError`.
     case other(code: Int)
 
-    nonisolated static func classifying(_ error: any Error) -> SystemExtensionActivationFailure {
+    nonisolated static func classifying(_ error: any Error) -> SystemExtensionActivationBlocker {
         let code = (error as NSError).code
         guard (error as NSError).domain == OSSystemExtensionErrorDomain,
             let known = OSSystemExtensionError.Code(rawValue: code)
@@ -91,7 +92,10 @@ enum SystemExtensionActivationFailure: Hashable, Sendable {
 final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate,
     @unchecked Sendable
 {
-    /// The RetreatFilter bundle identifier, as embedded in the app.
+    /// The RetreatFilter bundle identifier, as embedded in the app. Must match
+    /// the RetreatFilter target's `PRODUCT_BUNDLE_IDENTIFIER` and
+    /// `NEFilterManagerConfiguration.providerBundleIdentifier`, which the
+    /// daemon names when it arms the filter.
     nonisolated static let providerBundleIdentifier = "com.redspring.Retreat.filter"
 
     private let bundleIdentifier: String
@@ -146,7 +150,7 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
     @discardableResult
     nonisolated func activateIfSupported(bundleURL: URL = Bundle.main.bundleURL) -> Bool {
         guard Self.supportsActivation(fromBundleAt: bundleURL) else {
-            transition(to: .failed(.appNotInApplications))
+            transition(to: .blocked(.appNotInApplications))
             return false
         }
         activate()
@@ -192,16 +196,16 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
         _ request: OSSystemExtensionRequest,
         didFinishWithResult result: OSSystemExtensionRequest.Result
     ) {
-        transition(to: result == .willCompleteAfterReboot ? .activatesAfterRestart : .active)
+        transition(to: result == .willCompleteAfterReboot ? .installsAfterRestart : .installed)
     }
 
     nonisolated func request(
         _ request: OSSystemExtensionRequest,
         didFailWithError error: any Error
     ) {
-        let failure = SystemExtensionActivationFailure.classifying(error)
-        log.error("system extension activation failed: \(String(describing: failure))")
-        transition(to: .failed(failure))
+        let blocker = SystemExtensionActivationBlocker.classifying(error)
+        log.error("system extension activation blocked: \(String(describing: blocker))")
+        transition(to: .blocked(blocker))
     }
 
     // MARK: - Plumbing

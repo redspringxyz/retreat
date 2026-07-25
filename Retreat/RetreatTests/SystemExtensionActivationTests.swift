@@ -24,35 +24,35 @@ struct SystemExtensionActivationTests {
     @Test("A refused approval is reported as refused, not as a retryable failure")
     func refusedApprovalIsDistinct() {
         #expect(
-            SystemExtensionActivationFailure.classifying(error(.authorizationRequired))
+            SystemExtensionActivationBlocker.classifying(error(.authorizationRequired))
                 == .approvalRefused)
     }
 
     @Test("A superseded request is its own case, so nobody is told about a duplicate")
     func supersededRequest() {
         #expect(
-            SystemExtensionActivationFailure.classifying(error(.requestSuperseded))
+            SystemExtensionActivationBlocker.classifying(error(.requestSuperseded))
                 == .superseded)
     }
 
     @Test("An app outside /Applications is reported as such, not as a mystery")
     func unsupportedLocation() {
         #expect(
-            SystemExtensionActivationFailure.classifying(error(.unsupportedParentBundleLocation))
+            SystemExtensionActivationBlocker.classifying(error(.unsupportedParentBundleLocation))
                 == .appNotInApplications)
         #expect(
-            SystemExtensionActivationFailure.classifying(error(.extensionNotFound))
+            SystemExtensionActivationBlocker.classifying(error(.extensionNotFound))
                 == .appNotInApplications)
     }
 
-    @Test("An unrecognised failure keeps its code rather than being flattened")
-    func unrecognisedFailureKeepsItsCode() {
+    @Test("An unrecognised blocker keeps its code rather than being flattened")
+    func unrecognisedBlockerKeepsItsCode() {
         #expect(
-            SystemExtensionActivationFailure.classifying(error(.validationFailed))
+            SystemExtensionActivationBlocker.classifying(error(.validationFailed))
                 == .other(code: OSSystemExtensionError.Code.validationFailed.rawValue))
 
         let foreign = NSError(domain: "com.example.other", code: 42)
-        #expect(SystemExtensionActivationFailure.classifying(foreign) == .other(code: 42))
+        #expect(SystemExtensionActivationBlocker.classifying(foreign) == .other(code: 42))
     }
 
     @Test("Only /Applications supports activation")
@@ -83,7 +83,7 @@ struct SystemExtensionActivationTests {
             bundleURL: URL(fileURLWithPath: "/Users/someone/Downloads/Retreat.app"))
 
         #expect(!submitted)
-        #expect(activator.state == .failed(.appNotInApplications))
+        #expect(activator.state == .blocked(.appNotInApplications))
     }
 
     @Test("Observers hear the current state immediately, then every change")
@@ -95,7 +95,7 @@ struct SystemExtensionActivationTests {
         _ = activator.activateIfSupported(
             bundleURL: URL(fileURLWithPath: "/Users/someone/Downloads/Retreat.app"))
 
-        #expect(seen.values == [.notRequested, .failed(.appNotInApplications)])
+        #expect(seen.values == [.notRequested, .blocked(.appNotInApplications)])
     }
 
     @Test("Only settled states end the wait")
@@ -103,9 +103,9 @@ struct SystemExtensionActivationTests {
         #expect(!SystemExtensionActivationState.notRequested.isSettled)
         #expect(!SystemExtensionActivationState.requesting.isSettled)
         #expect(!SystemExtensionActivationState.awaitingApproval.isSettled)
-        #expect(SystemExtensionActivationState.active.isSettled)
-        #expect(SystemExtensionActivationState.activatesAfterRestart.isSettled)
-        #expect(SystemExtensionActivationState.failed(.superseded).isSettled)
+        #expect(SystemExtensionActivationState.installed.isSettled)
+        #expect(SystemExtensionActivationState.installsAfterRestart.isSettled)
+        #expect(SystemExtensionActivationState.blocked(.superseded).isSettled)
     }
 
     final class Recorder: @unchecked Sendable {

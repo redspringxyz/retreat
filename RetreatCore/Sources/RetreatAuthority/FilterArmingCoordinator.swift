@@ -64,17 +64,12 @@ public actor FilterArmingCoordinator {
             // Synchronous, inside the authority's own state change: the Scope
             // reaches the filter's side of the seam before the client that
             // asked for it is told anything.
-            let published: Bool
-            do {
-                try directives.publish(Self.directive(for: status, at: clock()))
-                published = true
-            } catch {
-                published = false
-            }
+            let published = Self.publish(status, to: directives, at: clock())
             Task { await self?.directivePublished(published) }
         }
 
-        publishSynchronously(for: await authority.status())
+        hasUnpublishedDirective = !Self.publish(
+            await authority.status(), to: directives, at: clock())
         await applyArming()
     }
 
@@ -107,24 +102,32 @@ public actor FilterArmingCoordinator {
 
     // MARK: - Plumbing
 
-    /// Writes the directive for `status` without awaiting anything.
+    /// Writes the directive for `status`, synchronously and without touching
+    /// actor state, so it can be called from the authority's own observer
+    /// callback as well as from `start()`.
     ///
     /// **The residual story-52 gap.** This puts the Scope in place before the
-    /// daemon acknowledges activation, and the provider drops every new flow
-    /// and every flow still under inspection that the Scope covers. What it
-    /// cannot reach is a flow the provider already released from inspection
-    /// under an earlier Scope: macOS gives a socket-flow content filter no way
-    /// to reclaim or terminate a released flow. Established connections to a
-    /// Website added at activation can therefore survive until they are next
+    /// daemon acknowledges activation, and the provider drops every *new* flow
+    /// the Scope covers. What it cannot reach is a connection that was already
+    /// open: those were classified under an earlier Scope, released from
+    /// inspection, and macOS gives a socket-flow content filter no way to
+    /// reclaim or terminate a released flow. Established connections to a
+    /// Website added at activation therefore survive until they are next
     /// re-established. That is a real gap in story 52 and it is flagged here
     /// rather than hidden — it belongs to the physical-Mac enforcement proofs
     /// in issues #10–#13, which are the only place it can actually be measured.
-    private func publishSynchronously(for status: DaemonStatus) {
+    ///
+    /// - Returns: whether the write succeeded.
+    private static func publish(
+        _ status: DaemonStatus,
+        to directives: any EnforcementDirectivePublishing,
+        at now: Date
+    ) -> Bool {
         do {
-            try directives.publish(Self.directive(for: status, at: clock()))
-            hasUnpublishedDirective = false
+            try directives.publish(directive(for: status, at: now))
+            return true
         } catch {
-            hasUnpublishedDirective = true
+            return false
         }
     }
 
@@ -160,7 +163,7 @@ public actor FilterArmingCoordinator {
             let desired = FilterArmingPolicy.state(for: conditions)
             guard desired != appliedState else { continue }
             do {
-                try await configuration.setEnabled(desired == .armed)
+                try await configuration.apply(desired)
                 appliedState = desired
             } catch {
                 // Forget the applied state so the next change retries rather
