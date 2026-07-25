@@ -116,17 +116,15 @@ func uninstallThenExit() -> Never {
         exit(77)
     }
 
-    final class Outcome: @unchecked Sendable {
-        var code: Int32 = 0
-    }
-
-    let outcome = Outcome()
-    let finished = DispatchSemaphore(value: 0)
     let client = XPCCommitmentAuthorityClient(codeSigningRequirement: clientRequirement)
 
+    // Unlike the two diagnostics above, this mode cannot park the main thread
+    // on a semaphore: `NEFilterManager` delivers its completions on the main
+    // queue, so a blocked main thread would wait for a reply that can only
+    // arrive once main is free — a deadlock, and the same one the daemon's
+    // start-up ordering below is careful to avoid. `dispatchMain()` keeps the
+    // main queue serviced instead, and the exit happens inside the task.
     Task {
-        defer { finished.signal() }
-
         // The live daemon first: it is the authority, and it knows about a
         // Commitment that started a moment ago. Only when it does not answer
         // does the record on disk decide — and an unreadable record refuses.
@@ -188,11 +186,10 @@ func uninstallThenExit() -> Never {
             )
         }
 
-        outcome.code = report.exitCode
+        exit(report.exitCode)
     }
 
-    finished.wait()
-    exit(outcome.code)
+    dispatchMain()
 }
 
 if CommandLine.arguments.dropFirst().contains("--report-status") {
