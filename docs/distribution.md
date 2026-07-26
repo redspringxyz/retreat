@@ -67,8 +67,7 @@ The same DTS thread requires the Network Extension entitlement on **the app that
 hosts the extension** as well as on the extension itself. Retreat's app runs no
 provider, and the entitlements file reasoned from that — "there is nothing to
 suffix" — which shipped a build whose extension could never activate (issue #60).
-`sysextd` refused every request by policy, logging `no policy, cannot allow apps
-outside /Applications` about an app that was in `/Applications`, and the app saw
+`sysextd` refused every request without logging why, and the app saw
 `extensionNotFound` (4). The App ID and the app's Developer ID provisioning
 profile already authorize `content-filter-provider-systemextension` — checked
 against the profile in `Signing/` — so the fix was the entitlements file alone.
@@ -77,7 +76,8 @@ against the profile in `Signing/` — so the fix was the entitlements file alone
 signed for development or not signed at all, and never activate the real
 extension, so nothing there has been observed to need it. That is reasoning, not
 an observation: if a development-signed build in developer mode
-(`systemextensionsctl developer on`) ever meets the same refusal, the answer is
+(`systemextensionsctl developer on`, which needs SIP off — see Troubleshooting
+below) ever meets the same refusal, the answer is
 the plain `content-filter-provider` value in `Retreat/Entitlements/Retreat.entitlements`,
 and this paragraph should be replaced by what was seen.
 
@@ -246,20 +246,56 @@ Forks generate their own — of all three (ADR 0019, story 95). Retreat's signin
 identity and update key do not extend to modified distributions, and nothing in
 the build tries to make them.
 
-## Troubleshooting: `sysextd` says the app is outside /Applications
+## Troubleshooting: an activation `sysextd` refuses without logging a reason
+
+A failed activation looks like this from the outside: `sysextd` logs
+
+```
+sysextd: attempting to realize extension with identifier com.redspring.Retreat.filter
+```
+
+the request is refused, and the app sees
+`OSSystemExtensionErrorExtensionNotFound` (4). **The refusal can log no reason at
+all.** Observed 2026-07-26: about 2.5 ms from that line to the client error, with
+nothing between them naming a cause. Start from the causes below because they are
+cheap to check, not because anything in the log pointed at them.
+
+### The `no policy` lines are not about the app's location
 
 ```
 sysextd: … no policy, cannot allow apps outside /Applications
 ```
 
-**Do not read that message literally.** It is what `sysextd` logs when it refuses
-an activation *by policy*, whatever the policy was actually about, and it says it
-about apps sitting in `/Applications`. The app side sees
-`OSSystemExtensionErrorExtensionNotFound` (4) — also not about folders. Both
-messages point away from the cause, which is what made issue #60 take two rounds
-to find.
+An earlier version of this section (PR #61) read that line as a policy refusal
+aimed at where the app was installed. **That reading was wrong, and this section
+is the correction.** `no policy, …` lines are informational notes that **no MDM
+configuration profile exists**, printed while `sysextd` answers its own policy
+questions — this one being the default answer to `allowAppsOutsideDefaultLocation`,
+printed whether or not any app's location is in question.
 
-The causes seen so far, in the order worth checking:
+The evidence, from the same Mac on 2026-07-26: a plain `systemextensionsctl list`
+— no activation, nothing refused — logged
+
+```
+sysextd: no policy, the extension should be removalbe with an auth      (×3)
+```
+
+quoted with Apple's typo, on a Mac whose only installed extension is
+`[activated enabled]` and working. So the line is routine MDM-absence logging. It
+is not evidence for or against any of the causes below, and it says nothing about
+whether the app is in `/Applications`.
+
+### Developer mode is not available with SIP engaged
+
+`sudo systemextensionsctl developer on` refuses outright while SIP is at its
+standard setting (observed 2026-07-26), and turning SIP off on a primary machine
+is not a casual step. No diagnosis here should be planned around developer mode
+being available.
+
+### Causes seen so far
+
+Both of these were observed, and both are worth checking first because each takes
+one command. Neither is indicated by the location line above.
 
 1. **The container app is missing the Network Extension entitlement** (issue
    #60). Check it directly:
@@ -269,9 +305,9 @@ The causes seen so far, in the order worth checking:
    build when it does not, so a DMG built by the current script cannot reach a
    Mac in this state.
 2. **The installed app is not notarized.** `spctl -a -vv /Applications/Retreat.app`
-   saying `rejected, Unnotarized Developer ID` produces the *same* refusal and
-   the *same* log line. A Developer ID system extension host takes the strictest
-   policy path there is, and notarization is part of it.
+   saying `rejected, Unnotarized Developer ID` produces the *same* refusal, and
+   the log does not distinguish it from cause 1. A Developer ID system extension
+   host takes the strictest policy path there is, and notarization is part of it.
 
    **Never re-sign the installed app in place** to add an entitlement. It works,
    and it un-notarizes the app, so the gate simply refuses for the other reason
@@ -318,10 +354,40 @@ rm -rf .build/dev-daemon
 "$LSREGISTER" -f /Applications/Retreat.app            # re-register the real one
 ```
 
-**This cleanup did not fix issue #60** — the missing entitlement was the gate,
-and the refusal survived a clean LaunchServices database. It is here because it
-removes a real ambiguity while you are diagnosing one, not because it is a
-remedy.
+**What was actually there, 2026-07-26:** LaunchServices held roughly thirty
+registered copies of `Retreat.app` — agent-worktree DerivedData, `release.sh`
+staging, disk images mounted over and over, and the Trash. After the cleanup
+above, Spotlight and LaunchServices know exactly one copy.
+
+**This cleanup did not fix issue #60, and it did not fix the refusal in issue
+#65** — the missing entitlement was the gate in #60, and the refusal survived a
+clean LaunchServices database in both. It is here because it removes a real
+ambiguity while you are diagnosing one, not because it is a remedy.
+
+### Still open: a refusal with none of the above explaining it (issue #65)
+
+On the walkthrough Mac, all of the above was checked and none of it held: the app
+in `/Applications` is `accepted, Notarized Developer ID`, both entitlements are
+present on the app and the extension, the embedded extension verifies clean, the
+system-extension database holds no Retreat record, and LaunchServices knows one
+copy. Activation still ends at `extensionNotFound` (4) with no reason logged.
+
+**The leading hypothesis — a hypothesis, not a finding — is an SDK newer than the
+OS that has to load the extension.** The release toolchain builds against the
+macOS 26.2 SDK (Xcode 26.3, the only SDK installed on the build machine), while
+the walkthrough Mac runs macOS 15.7.7; the extension's `LC_BUILD_VERSION` reads
+`minos 15.7 sdk 26.2`. A newer SDK over an older deployment target is ordinarily
+unremarkable for an app, and a system extension takes the strictest validation
+path in the OS — which is what makes this the asymmetry left standing, not what
+makes it the cause.
+
+What would settle it is two clean-VM installs of the same DMG: **macOS 26**
+(SDK-matched) and **macOS 15.7**. Activating on 26 and failing on 15.7 implicates
+the mismatch; failing on both implicates the build; activating on both implicates
+this Mac's state. If the mismatch is confirmed it puts pressure on the macOS 15+
+floor (ADR 0009), because holding that floor would then require building with an
+SDK that matches it — which means an older Xcode on the build machine. Nothing
+above is decided; issue #65 carries it.
 
 ## Uninstalling
 
