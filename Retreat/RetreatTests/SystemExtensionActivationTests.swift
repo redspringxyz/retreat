@@ -166,7 +166,12 @@ struct SystemExtensionActivationTests {
         #expect(SystemExtensionActivationState.blocked(.superseded).isSettled)
     }
 
-    final class Recorder: @unchecked Sendable {
+    /// What an observer heard, in order.
+    ///
+    /// `nonisolated` is stated rather than inherited: the activator calls
+    /// observers back outside any actor, and the target's default isolation must
+    /// not decide whether that compiles.
+    nonisolated final class Recorder: @unchecked Sendable {
         private let lock = NSLock()
         private var storage: [SystemExtensionActivationState] = []
 

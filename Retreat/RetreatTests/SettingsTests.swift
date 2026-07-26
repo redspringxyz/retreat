@@ -273,6 +273,9 @@ final class StubUpdateChecks: AutomaticUpdateChecking {
 
 /// Whether an observation fired, reachable from the `@Sendable` callback
 /// `withObservationTracking` hands the change to.
-private final class Announcement: @unchecked Sendable {
+///
+/// `nonisolated` is stated rather than inherited, so that callback compiles the
+/// same way under either default isolation.
+private nonisolated final class Announcement: @unchecked Sendable {
     var happened = false
 }

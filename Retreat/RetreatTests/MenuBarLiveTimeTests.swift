@@ -23,7 +23,11 @@ struct MenuBarLiveTimeTests {
     /// millisecond interval would race past any particular minute between two
     /// polls, so the clock is given a last instant to settle on and the test
     /// waits for the display to reach it.
-    private final class SteppingClock: @unchecked Sendable {
+    ///
+    /// `nonisolated` is stated rather than inherited: the model reads it through
+    /// a `@Sendable` clock closure, and the target's default isolation must not
+    /// decide whether that compiles.
+    private nonisolated final class SteppingClock: @unchecked Sendable {
         private let lock = NSLock()
         private var reads = 0
 
