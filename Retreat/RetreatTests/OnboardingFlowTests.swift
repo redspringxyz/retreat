@@ -73,6 +73,25 @@ struct OnboardingFlowTests {
         )
     }
 
+    /// A flow whose system extension answers the way the real activator does —
+    /// on a turn after the request, through the observer rather than inside the
+    /// call.
+    func deferredFlow(
+        systemExtension: DeferredSystemExtensionApproval,
+        backgroundItem: PrivilegedComponentApproval = .approved,
+        recheckLinger: Duration = .seconds(60)
+    ) -> OnboardingModel {
+        OnboardingModel(
+            systemExtension: systemExtension,
+            backgroundItem: StubBackgroundItemApproval(approval: backgroundItem),
+            enforcementTest: StubEnforcementTest(outcome: .passed),
+            enforcement: StubEnforcementStatusSource(status: .setupIncomplete),
+            settings: RecordedSystemSettings(),
+            launchAtLogin: StubLaunchAtLogin(),
+            recheckLinger: recheckLinger
+        )
+    }
+
     /// A flow standing on the test step with both approvals granted.
     func approvedFlow(outcome: EnforcementTestOutcome = .passed) -> Flow {
         let flow = flow(systemExtension: .approved, backgroundItem: .approved, outcome: outcome)
@@ -432,12 +451,26 @@ struct OnboardingFlowTests {
         try await pollUntil { flow.model.recheck == nil }
     }
 
-    /// Live detection is what moves the rows, and when it does the beat has said
-    /// its piece — a "checked just now" left over a panel that changed underneath
-    /// it would be describing a screen nobody is looking at any more.
-    @Test("A row moving on its own clears the acknowledgment")
-    func detectionClearsTheAcknowledgment() {
+    /// The beat belongs to the panel it was left on. A *different* panel taking
+    /// that place means it is describing a screen nobody is looking at any more.
+    @Test("A different obstacle taking the panel clears the acknowledgment")
+    func aDifferentPanelClearsTheAcknowledgment() {
         let flow = flow(systemExtension: .needsRecovery(.notAllowed), backgroundItem: .waiting)
+        flow.model.begin()
+        flow.model.tryApprovalsAgain()
+        #expect(flow.model.recheck == .answerUnchanged)
+
+        flow.systemExtension.approval = .needsRecovery(.restartRequired)
+        flow.model.refreshApprovals()
+
+        #expect(flow.model.recheck == nil)
+    }
+
+    /// And the approval landing ends it too: there is no panel left for it to be
+    /// about.
+    @Test("The approval it was about being granted clears the acknowledgment")
+    func aGrantedApprovalClearsTheAcknowledgment() {
+        let flow = flow(systemExtension: .needsRecovery(.notAllowed), backgroundItem: .approved)
         flow.model.begin()
         flow.model.tryApprovalsAgain()
         #expect(flow.model.recheck == .answerUnchanged)
@@ -446,6 +479,44 @@ struct OnboardingFlowTests {
         flow.model.refreshApprovals()
 
         #expect(flow.model.recheck == nil)
+        #expect(flow.model.recovery == nil)
+    }
+
+    /// The regression from issue #59, in the shape macOS actually produces it.
+    ///
+    /// `activate()` does not answer inside the press: the row goes to `waiting`
+    /// on a later turn and the refusal puts *the same* panel back after that. The
+    /// old rule — a row moving clears the beat — fired on the first half of that
+    /// round trip, so the acknowledgment lasted about one runloop pass however
+    /// long its linger was. The stubs elsewhere in this suite answer
+    /// synchronously and cannot see it.
+    @Test("The acknowledgment survives macOS answering later with the same obstacle")
+    func theAcknowledgmentSurvivesTheRoundTripToTheSameObstacle() async throws {
+        let obstacle = PrivilegedComponentObstacle.extensionNotFound(code: 4)
+        let macOS = DeferredSystemExtensionApproval(approval: .needsRecovery(obstacle))
+        let model = deferredFlow(systemExtension: macOS)
+
+        model.begin()
+        #expect(try #require(model.recovery).obstacle == obstacle)
+
+        model.tryApprovalsAgain()
+        #expect(model.recheck == .answerUnchanged)
+
+        // Half one: macOS acknowledges the request, the row leaves the panel for
+        // `waiting`, and the panel is briefly gone. This is where the beat died.
+        macOS.answer(.waiting)
+        try await pollUntil { model.approvals[.systemExtension] == .waiting }
+        #expect(model.recheck == .answerUnchanged)
+
+        // Half two: the refusal lands and the same panel comes back.
+        macOS.answer(.needsRecovery(obstacle))
+        try await pollUntil { model.recovery?.obstacle == obstacle }
+        #expect(model.recheck == .answerUnchanged)
+
+        // Still a report, after all that: nothing was approved and the step has
+        // not moved.
+        #expect(!model.approvals.allAreApproved)
+        #expect(model.step == .installAndAuthorize)
     }
 
     // MARK: - The test step
@@ -547,6 +618,47 @@ struct OnboardingFlowTests {
     }
 
     // MARK: - Doubles
+
+    /// A system-extension source with the real activator's *timing*: a request is
+    /// taken and answered by nobody, and each of macOS's answers arrives when
+    /// ``answer(_:)`` says so, reaching the flow through the observer.
+    ///
+    /// ``StubSystemExtensionApproval`` answers inside the call that asks, which
+    /// no real activation does — `OSSystemExtensionRequest` reports `.requesting`
+    /// and then its outcome on the delegate's queue, and the flow's observer hops
+    /// to the main actor on top of that. Issue #59 lived entirely in the gap
+    /// between those turns.
+    @MainActor
+    final class DeferredSystemExtensionApproval: SystemExtensionApproving {
+        private(set) var approval: PrivilegedComponentApproval
+        private(set) var requests = 0
+
+        private var observers: [@Sendable (PrivilegedComponentApproval) -> Void] = []
+
+        init(approval: PrivilegedComponentApproval = .notRequested) {
+            self.approval = approval
+        }
+
+        func observeApproval(
+            _ observer: @escaping @Sendable (PrivilegedComponentApproval) -> Void
+        ) {
+            observers.append(observer)
+            observer(approval)
+        }
+
+        /// Takes the request and reports nothing. macOS answers on its own
+        /// schedule, which is what ``answer(_:)`` stands in for.
+        func requestApproval() {
+            requests += 1
+        }
+
+        /// One answer from macOS. The flow's observer queues a hop, so the row
+        /// moves on a turn after this one rather than inside it.
+        func answer(_ approval: PrivilegedComponentApproval) {
+            self.approval = approval
+            for observer in observers { observer(approval) }
+        }
+    }
 
     /// A test that counts its runs, for the retry assertions.
     final class CountingEnforcementTest: EnforcementTesting, @unchecked Sendable {

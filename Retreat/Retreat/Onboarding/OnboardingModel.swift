@@ -112,6 +112,16 @@ final class OnboardingModel {
     /// clear a later one's beat.
     private var recheckGeneration = 0
 
+    /// The recovery the beat was left on: the panel whose Try again was pressed.
+    ///
+    /// The beat's lifetime is tied to *this*, not to the rows moving. A row
+    /// moving is what the button itself causes — `activate()` goes to
+    /// `.requesting`, the row leaves the panel for `waiting`, and macOS's answer
+    /// puts the same panel back a moment later — so clearing on any movement
+    /// erased the beat milliseconds in and no linger could survive it (issue
+    /// #59).
+    private var recheckSubject: PrivilegedComponentRecovery?
+
     init(
         systemExtension: any SystemExtensionApproving,
         backgroundItem: any BackgroundItemApproving,
@@ -204,9 +214,7 @@ final class OnboardingModel {
     private func apply(_ approval: PrivilegedComponentApproval, to component: PrivilegedComponent) {
         guard approvals[component] != approval else { return }
         approvals[component] = approval
-
-        // The panel just changed under the beat, so the beat has said its piece.
-        recheck = nil
+        retireRecheckIfItsPanelIsGone()
 
         if approvals.allAreApproved {
             if step == .installAndAuthorize { step = .enforcementTest }
@@ -282,13 +290,18 @@ final class OnboardingModel {
     /// approval — nothing here can flip a row.
     func tryApprovalsAgain() {
         let before = approvals
+        // The panel the press belongs to, read before the re-request can move
+        // anything: it is what the beat is about, and what decides how long the
+        // beat has left.
+        let panel = recovery
         hasRequestedApprovals = false
         requestApprovals()
-        acknowledgeRecheck(changed: approvals != before)
+        acknowledgeRecheck(changed: approvals != before, on: panel)
     }
 
-    private func acknowledgeRecheck(changed: Bool) {
+    private func acknowledgeRecheck(changed: Bool, on panel: PrivilegedComponentRecovery?) {
         recheck = changed ? .answerChanged : .answerUnchanged
+        recheckSubject = panel
         recheckGeneration += 1
         let generation = recheckGeneration
         let linger = recheckLinger
@@ -297,6 +310,35 @@ final class OnboardingModel {
             try? await Task.sleep(for: linger)
             guard let self, self.recheckGeneration == generation else { return }
             self.recheck = nil
+            self.recheckSubject = nil
+        }
+    }
+
+    /// Drops the beat once the panel it was left on is not the panel on screen.
+    ///
+    /// Three things end it, and a row merely moving is not among them: the
+    /// component it was about becoming approved, a *different* recovery taking
+    /// the panel's place, and the linger running out. Anything else — including
+    /// the trip through ``PrivilegedComponentApproval/waiting`` that asking macOS
+    /// again causes, which ends where it started — leaves the beat where a person
+    /// can still read it (issue #59).
+    ///
+    /// It stays a report throughout. Nothing here can flip a row, and a beat
+    /// whose panel is gone says nothing to anybody: the view draws it inside the
+    /// recovery panel or not at all.
+    private func retireRecheckIfItsPanelIsGone() {
+        guard recheck != nil else { return }
+        guard let subject = recheckSubject else {
+            // Asked with nothing stuck. There is no panel for it to belong to.
+            recheck = nil
+            return
+        }
+
+        let componentIsApproved = approvals[subject.component].isApproved
+        let anotherPanelIsShowing = recovery.map { $0 != subject } ?? false
+        if componentIsApproved || anotherPanelIsShowing {
+            recheck = nil
+            recheckSubject = nil
         }
     }
 
