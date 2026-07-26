@@ -48,7 +48,7 @@
 		2ADCD0030000000000000004 /* RetreatIPC in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCD0030000000000000002 /* RetreatIPC */; };
 		2ADCD0030000000000000006 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADCD0030000000000000005 /* main.swift */; };
 		2ADCD0030000000000000008 /* com.redspring.Retreat.daemon.plist in Embed Daemon launchd plist */ = {isa = PBXBuildFile; fileRef = 2ADCD0030000000000000007 /* com.redspring.Retreat.daemon.plist */; };
-		2ADCD003000000000000000A /* RetreatDaemon in Embed Daemon */ = {isa = PBXBuildFile; fileRef = 2ADCD0030000000000000009 /* RetreatDaemon */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		2ADCD003000000000000000A /* RetreatDaemon.app in Embed Daemon */ = {isa = PBXBuildFile; fileRef = 2ADCD0030000000000000009 /* RetreatDaemon.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		2ADCF0050000000000000004 /* FilterDataProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADCF0050000000000000002 /* FilterDataProvider.swift */; };
 		2ADCF005000000000000001B /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADCF005000000000000001A /* main.swift */; };
 		2ADCF0050000000000000005 /* RetreatFiltering in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCF0050000000000000006 /* RetreatFiltering */; };
@@ -61,7 +61,7 @@
 		2ADC0F2E3013A30F004BE07C /* RetreatUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RetreatUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2ADCD0030000000000000005 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		2ADCD0030000000000000007 /* com.redspring.Retreat.daemon.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = com.redspring.Retreat.daemon.plist; sourceTree = "<group>"; };
-		2ADCD0030000000000000009 /* RetreatDaemon */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = RetreatDaemon; sourceTree = BUILT_PRODUCTS_DIR; };
+		2ADCD0030000000000000009 /* RetreatDaemon.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RetreatDaemon.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2ADCF0050000000000000001 /* com.redspring.Retreat.filter.systemextension */ = {isa = PBXFileReference; explicitFileType = "wrapper.system-extension"; includeInIndex = 0; path = com.redspring.Retreat.filter.systemextension; sourceTree = BUILT_PRODUCTS_DIR; };
 		2ADCF0050000000000000002 /* FilterDataProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterDataProvider.swift; sourceTree = "<group>"; };
 		2ADCF0050000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -154,7 +154,7 @@
 			isa = PBXGroup;
 			children = (
 				2ADC0F173013A30D004BE07C /* Retreat.app */,
-				2ADCD0030000000000000009 /* RetreatDaemon */,
+				2ADCD0030000000000000009 /* RetreatDaemon.app */,
 				2ADCF0050000000000000001 /* com.redspring.Retreat.filter.systemextension */,
 				2ADC0F243013A30F004BE07C /* RetreatTests.xctest */,
 				2ADC0F2E3013A30F004BE07C /* RetreatUITests.xctest */,
@@ -290,8 +290,8 @@
 				2ADCD0030000000000000002 /* RetreatIPC */,
 			);
 			productName = RetreatDaemon;
-			productReference = 2ADCD0030000000000000009 /* RetreatDaemon */;
-			productType = "com.apple.product-type.tool";
+			productReference = 2ADCD0030000000000000009 /* RetreatDaemon.app */;
+			productType = "com.apple.product-type.application";
 		};
 		2ADCF0050000000000000012 /* RetreatFilter */ = {
 			isa = PBXNativeTarget;
@@ -372,10 +372,10 @@
 		2ADCD0030000000000000012 /* Embed Daemon */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/MacOS;
+			dstPath = Contents/Library/Helpers;
 			dstSubfolderSpec = 1;
 			files = (
-				2ADCD003000000000000000A /* RetreatDaemon in Embed Daemon */,
+				2ADCD003000000000000000A /* RetreatDaemon.app in Embed Daemon */,
 			);
 			name = "Embed Daemon";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -769,9 +769,9 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = Entitlements/RetreatDaemon.entitlements;
-				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = TJ3XUYKKCF;
+				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Retreat Commitment Authority";
@@ -792,9 +792,9 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = Entitlements/RetreatDaemon.entitlements;
-				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = TJ3XUYKKCF;
+				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Retreat Commitment Authority";

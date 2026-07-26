@@ -109,11 +109,12 @@ struct DistributionTests {
     /// `Scripts/release.sh`'s post-sign check is the only thing standing between
     /// a wrong entitlements file and a shipped build that can activate nothing —
     /// and until issue #60 it looked for the suffixed value on the extension
-    /// alone. This asserts it now looks for it twice: on the extension and on
-    /// the container app. A reformatting of the script that trips this test is
-    /// meant to be re-read, not deleted.
-    @Test("The release script checks the suffixed value on the app and the extension")
-    func theReleaseScriptVerifiesBothSignedComponents() throws {
+    /// alone. This asserts it now looks for it three times: on the extension, on
+    /// the container app (issue #60), and on the wrapped daemon executable
+    /// (issue #82). A reformatting of the script that trips this test is meant
+    /// to be re-read, not deleted.
+    @Test("The release script checks the suffixed value on all three signed components")
+    func theReleaseScriptVerifiesEverySignedComponent() throws {
         let script = try String(
             contentsOf: Self.root.appending(path: "Scripts/release.sh"),
             encoding: .utf8
@@ -122,11 +123,18 @@ struct DistributionTests {
         let checks = script.components(separatedBy: pattern).count - 1
 
         #expect(script.contains("com.apple.developer.system-extension.install"))
-        #expect(checks == 2, "release.sh must check the suffixed value on both (issue #60)")
+        #expect(
+            checks == 3,
+            """
+            release.sh must check the suffixed value on the app, the extension \
+            (issue #60) and the wrapped daemon (issue #82)
+            """
+        )
     }
 
-    /// The alternative half of ticket 0016's open question. An empty file is
-    /// the point — see `Entitlements/DeveloperID/RetreatDaemon*`.
+    /// The shape the daemon shipped in between issues #73 and #82, kept
+    /// reachable so the observation behind both can be reproduced. An empty file
+    /// is the point — see `Entitlements/DeveloperID/RetreatDaemon*`.
     @Test("The daemon's no-entitlement alternative exists and is empty")
     func theDaemonFallbackEntitlementsAreEmpty() throws {
         let fallback = try Self.entitlements("DeveloperID/RetreatDaemon-NoNetworkExtension.entitlements")
@@ -288,6 +296,162 @@ struct DistributionTests {
         #expect(!usage.isEmpty)
     }
 
+    // MARK: - The daemon's wrapper bundle
+
+    /// Where the daemon's executable lives inside `Retreat.app`, stated once
+    /// here and pinned everywhere it is repeated below.
+    static let daemonWrapperPath = "Contents/Library/Helpers/RetreatDaemon.app"
+    static let daemonExecutablePath =
+        "Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon"
+
+    /// Issue #82, and the reason Retreat's filter armed on no Mac at all.
+    ///
+    /// The daemon arms and disarms the content filter through `NEFilterManager`
+    /// (ADR 0014), which needs `content-filter-provider-systemextension` — a
+    /// **restricted** entitlement, meaningless unless a provisioning profile
+    /// authorizes it. A bare Mach-O cannot embed one, and both halves of that
+    /// were observed on 2026-07-26 (issue #73): signed with the entitlement, AMFI
+    /// killed the daemon at exec; signed without it, the daemon ran and reported
+    /// `filterIsArmed: false`.
+    ///
+    /// Apple's [Signing a daemon with a restricted
+    /// entitlement](https://developer.apple.com/documentation/xcode/signing-a-daemon-with-a-restricted-entitlement)
+    /// gives the one supported shape: an *app* target whose product is a bundle,
+    /// so it can carry `Contents/embedded.provisionprofile`. That makes the
+    /// product type this test pins the load-bearing setting — a target rebuilt
+    /// from the command-line-tool template looks tidier and enforces nothing.
+    @Test("The daemon's product is an app-like wrapper bundle, embedded in Contents/Library/Helpers")
+    func theDaemonShipsWrappedInAnAppLikeBundle() throws {
+        let project = try String(contentsOf: Self.projectFile, encoding: .utf8)
+
+        #expect(
+            project.contains("path = RetreatDaemon.app;"),
+            "the daemon's product reference must be the wrapper bundle, not a bare executable"
+        )
+        #expect(
+            project.contains("productType = \"com.apple.product-type.application\";"),
+            "only a bundle-producing product type can embed a provisioning profile (issue #82)"
+        )
+        #expect(
+            !project.contains("productType = \"com.apple.product-type.tool\";"),
+            "no target may build the daemon as a bare Mach-O tool again (issue #82)"
+        )
+        #expect(
+            project.contains("dstPath = Contents/Library/Helpers;"),
+            "the Embed Daemon copy phase must put the wrapper at \(Self.daemonWrapperPath)"
+        )
+    }
+
+    /// `SMAppService` resolves `BundleProgram` relative to the containing app
+    /// bundle, so this one string is what launchd execs. It has to travel
+    /// through the wrapper: a path back to `Contents/MacOS/RetreatDaemon` is a
+    /// daemon that either does not exist or carries no profile.
+    @Test("The launchd job's BundleProgram points at the executable inside the wrapper")
+    func theLaunchdJobPointsInsideTheWrapper() throws {
+        let url = Self.root.appending(
+            path: "Retreat/RetreatDaemon/\(RetreatDaemonService.launchDaemonLabel).plist"
+        )
+        let plist = try PropertyListSerialization.propertyList(
+            from: try Data(contentsOf: url),
+            format: nil
+        ) as? [String: Any] ?? [:]
+
+        let bundleProgram = try #require(
+            plist["BundleProgram"] as? String,
+            "the launchd job states no BundleProgram"
+        )
+        #expect(
+            bundleProgram == Self.daemonExecutablePath,
+            "BundleProgram must name the wrapped executable (issue #82); found \(bundleProgram)"
+        )
+        #expect(plist["Program"] == nil, "an absolute Program breaks the bundle-relative identity")
+    }
+
+    /// The wrapper is packaging, not an app. Apple's instructions name the
+    /// Info.plist keys to delete, and each one asks macOS to treat the process
+    /// as a UI application — a principal class to instantiate, a storyboard to
+    /// load, termination behaviour only AppKit implements. The daemon links no
+    /// AppKit and runs as root outside any login session (ADR 0013), so any of
+    /// these arriving through an `INFOPLIST_KEY_…` setting would be a promise
+    /// nothing keeps.
+    @Test("The daemon's wrapper declares no app-specific Info.plist keys")
+    func theWrapperCarriesNoAppSpecificInfoPlistKeys() throws {
+        let project = try String(contentsOf: Self.projectFile, encoding: .utf8)
+        let configurations = Self.configurations(
+            building: RetreatDaemonService.launchDaemonLabel,
+            in: project
+        )
+
+        try #require(
+            configurations.count == 2,
+            "expected the daemon's Debug and Release configurations; found \(configurations.count)"
+        )
+
+        for configuration in configurations {
+            for key in [
+                "NSPrincipalClass", "NSMainStoryboardFile", "NSSupportsSuddenTermination",
+                "NSSupportsAutomaticTermination", "CFBundleIconFile",
+            ] {
+                #expect(
+                    !configuration.contains("INFOPLIST_KEY_\(key)"),
+                    "the daemon wrapper must not declare \(key) (issue #82)"
+                )
+            }
+
+            #expect(
+                Self.setting("ENABLE_APP_SANDBOX", in: configuration) == "NO",
+                "the App Sandbox is not appropriate for a daemon, and Apple says to remove it"
+            )
+            #expect(
+                Self.setting("ENABLE_HARDENED_RUNTIME", in: configuration) == "YES",
+                "notarization requires it, and so does the restricted entitlement"
+            )
+            #expect(
+                Self.setting("PRODUCT_BUNDLE_IDENTIFIER", in: configuration)
+                    == RetreatDaemonService.launchDaemonLabel,
+                "the wrapper's identifier must match the App ID its profile is minted for"
+            )
+        }
+    }
+
+    /// The wrapper is worth nothing without the profile inside it, and the
+    /// profile is the one thing `release.sh` cannot produce. This holds the
+    /// script to naming the file, putting it where Apple's structure says, and
+    /// reading the entitlement back off the executable that actually runs.
+    @Test("The release script embeds the daemon profile and verifies the wrapped executable")
+    func theReleaseScriptEmbedsTheDaemonProfile() throws {
+        let script = try String(
+            contentsOf: Self.root.appending(path: "Scripts/release.sh"),
+            encoding: .utf8
+        )
+
+        #expect(script.contains("Retreat_Daemon_Developer_ID.provisionprofile"))
+        #expect(script.contains("DAEMON_WRAPPER_PATH=\"\(Self.daemonWrapperPath)\""))
+        #expect(script.contains("$DAEMON_WRAPPER/Contents/embedded.provisionprofile"))
+        #expect(script.contains("issue #82"), "the failure it guards must name the ticket")
+    }
+
+    /// Four files spell the same path out, and a build where they disagree is a
+    /// daemon that never launches or an uninstall command that does nothing. The
+    /// Swift side is pinned by `UninstallTests`; these are the shell halves.
+    @Test("Nothing still reaches for the daemon at the pre-wrapper path")
+    func nothingNamesTheUnwrappedPath() throws {
+        for path in ["Scripts/uninstall.sh", "Scripts/dev-daemon.sh", "Scripts/release.sh"] {
+            let script = try String(
+                contentsOf: Self.root.appending(path: path),
+                encoding: .utf8
+            )
+            #expect(
+                !script.contains("$APP/Contents/MacOS/RetreatDaemon"),
+                "\(path) still reaches for the unwrapped daemon (issue #82)"
+            )
+            #expect(
+                script.contains(Self.daemonWrapperPath),
+                "\(path) must name the wrapper it works through"
+            )
+        }
+    }
+
     // MARK: - The macOS floor
 
     /// Issue #67. ADR 0009 promises macOS 15 or later, the README says `macOS
@@ -379,6 +543,8 @@ struct DistributionTests {
             "com.apple.developer.system-extension.install",
             "com.apple.developer.networking.networkextension",
             "content-filter-provider-systemextension",
+            Self.daemonWrapperPath,
+            "Retreat_Daemon_Developer_ID.provisionprofile",
         ] {
             #expect(document.contains(name), "docs/distribution.md never mentions \(name)")
         }

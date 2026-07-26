@@ -168,15 +168,23 @@ final class UninstallCoordinator {
         return nil
     }
 
-    /// `sudo "/Applications/Retreat.app/Contents/MacOS/RetreatDaemon" --uninstall`
+    /// `sudo "/Applications/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon" --uninstall`
     ///
     /// Built from the running bundle rather than hard-coded, so a Retreat that
     /// lives somewhere unusual still prints a command that works. The path is
     /// quoted and its quotes escaped: a bundle can be anywhere, including a
     /// folder with a space or an apostrophe in its name.
+    ///
+    /// It goes through the daemon's app-like wrapper because that is where the
+    /// executable lives — the wrapper is what can embed the provisioning profile
+    /// authorizing the daemon's restricted entitlement (issue #82). The path is
+    /// long, and it is the one that works; a person copying it into Terminal
+    /// copies the whole line.
     static func privilegedCommand(forBundleAt bundleURL: URL) -> String {
         let executable = bundleURL
-            .appendingPathComponent("Contents/MacOS/RetreatDaemon")
+            .appendingPathComponent(
+                "Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon"
+            )
             .standardizedFileURL
             .path
         let escaped = executable.replacingOccurrences(of: "\"", with: "\\\"")

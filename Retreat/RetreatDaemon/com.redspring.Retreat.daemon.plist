@@ -9,9 +9,17 @@
 	<string>com.redspring.Retreat.daemon</string>
 
 	<!-- Path inside the app bundle. Registering by BundleProgram is what keeps
-	     the daemon's identity tied to the signed app bundle. -->
+	     the daemon's identity tied to the signed app bundle.
+
+	     The daemon is wrapped in an app-like bundle so it can embed a
+	     provisioning profile — the only structure Apple supports for a daemon
+	     that carries a restricted entitlement, and the one Retreat needs for
+	     `content-filter-provider-systemextension` (issue #82,
+	     docs/distribution.md § "The daemon's restricted entitlement"). So this
+	     path goes through the wrapper to the executable inside it. Unwrapping it
+	     puts back the daemon AMFI kills at exec. -->
 	<key>BundleProgram</key>
-	<string>Contents/MacOS/RetreatDaemon</string>
+	<string>Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon</string>
 
 	<!-- The privileged Mach service the app and menu bar connect to. -->
 	<key>MachServices</key>

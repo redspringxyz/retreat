@@ -98,17 +98,28 @@ public struct PrivilegedUninstall: Sendable {
         /// registration inside the app bundle.
         public let developmentLaunchDaemonPlist: URL
 
-        /// The daemon binary `Scripts/dev-daemon.sh` installs.
-        public let developmentHelperBinary: URL
+        /// The daemon `Scripts/dev-daemon.sh` installs. Since issue #82 the
+        /// daemon travels as an app-like wrapper bundle — the structure that can
+        /// embed the provisioning profile authorizing its restricted entitlement
+        /// — so the dev loop installs a `.app`, not a bare executable.
+        public let developmentHelperBundle: URL
+
+        /// The bare executable the dev loop installed before issue #82. Still
+        /// removed, because a Mac that ran the old loop still has it, and a
+        /// leftover root-owned copy of the daemon is exactly what ADR 0001's
+        /// "nothing of Retreat's is left running" claim must not gloss over.
+        public let legacyDevelopmentHelperBinary: URL
 
         public init(
             stateDirectory: URL,
             developmentLaunchDaemonPlist: URL,
-            developmentHelperBinary: URL
+            developmentHelperBundle: URL,
+            legacyDevelopmentHelperBinary: URL
         ) {
             self.stateDirectory = stateDirectory
             self.developmentLaunchDaemonPlist = developmentLaunchDaemonPlist
-            self.developmentHelperBinary = developmentHelperBinary
+            self.developmentHelperBundle = developmentHelperBundle
+            self.legacyDevelopmentHelperBinary = legacyDevelopmentHelperBinary
         }
 
         public static let production = Locations(
@@ -117,7 +128,11 @@ public struct PrivilegedUninstall: Sendable {
                 fileURLWithPath:
                     "/Library/LaunchDaemons/\(RetreatDaemonService.launchDaemonLabel).plist"
             ),
-            developmentHelperBinary: URL(
+            developmentHelperBundle: URL(
+                fileURLWithPath:
+                    "/Library/PrivilegedHelperTools/\(RetreatDaemonService.launchDaemonLabel).app"
+            ),
+            legacyDevelopmentHelperBinary: URL(
                 fileURLWithPath:
                     "/Library/PrivilegedHelperTools/\(RetreatDaemonService.launchDaemonLabel)"
             )
@@ -164,7 +179,8 @@ public struct PrivilegedUninstall: Sendable {
         for url in [
             locations.stateDirectory,
             locations.developmentLaunchDaemonPlist,
-            locations.developmentHelperBinary,
+            locations.developmentHelperBundle,
+            locations.legacyDevelopmentHelperBinary,
         ] {
             steps.append(remove(url))
         }

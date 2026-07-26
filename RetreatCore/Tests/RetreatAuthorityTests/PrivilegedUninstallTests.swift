@@ -52,9 +52,14 @@ struct PrivilegedUninstallTests {
             locations = PrivilegedUninstall.Locations(
                 stateDirectory: state,
                 developmentLaunchDaemonPlist: plist,
-                // Deliberately never created: the supported install has no file
-                // here, and "not present" must not read as a failure.
-                developmentHelperBinary: root.appendingPathComponent("PrivilegedHelperTools/x")
+                // Both deliberately never created: the supported install has no
+                // file here, and "not present" must not read as a failure.
+                developmentHelperBundle: root.appendingPathComponent(
+                    "PrivilegedHelperTools/x.app"
+                ),
+                legacyDevelopmentHelperBinary: root.appendingPathComponent(
+                    "PrivilegedHelperTools/x"
+                )
             )
         }
 
@@ -137,8 +142,13 @@ struct PrivilegedUninstallTests {
         let report = PrivilegedUninstall(locations: sandbox.locations, jobs: RecordingJobs())
             .perform(given: .mayUninstall)
 
-        let helper = report.steps.first { $0.item == sandbox.locations.developmentHelperBinary.path }
-        #expect(helper?.outcome == .notPresent)
+        for absent in [
+            sandbox.locations.developmentHelperBundle,
+            sandbox.locations.legacyDevelopmentHelperBinary,
+        ] {
+            let helper = try #require(report.steps.first { $0.item == absent.path })
+            #expect(helper.outcome == .notPresent)
+        }
         #expect(report.isComplete)
     }
 

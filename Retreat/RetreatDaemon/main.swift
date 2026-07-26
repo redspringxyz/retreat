@@ -158,8 +158,12 @@ func uninstallThenExit() -> Never {
         case nil:
             // Best effort, and said out loud either way: removing the filter
             // configuration needs the Network Extension entitlement, which a
-            // bare executable cannot carry a provisioning profile for. See
-            // docs/distribution.md § "The daemon's restricted entitlement".
+            // root process signed without it is refused for — observed
+            // 2026-07-26 as a permission denied here (issue #73). Since issue
+            // #82 the daemon ships inside an app-like wrapper carrying a
+            // provisioning profile that authorizes the entitlement; whether that
+            // makes this call succeed is the maintainer's observation to record.
+            // See docs/distribution.md § "The daemon's restricted entitlement".
             do {
                 try await NEFilterManagerConfiguration().removeFromPreferences()
                 print("Removed Retreat’s content filter configuration.")
