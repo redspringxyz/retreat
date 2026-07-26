@@ -141,27 +141,20 @@ The validator holds nothing that could shorten a Commitment, shrink a Scope,
 disarm a filter, or stop publishing a directive; strengthening and extension are
 not gated on it at all.
 
-### Open tension: an offline Mac cannot *start* a Commitment
+### Settled: an offline Mac cannot *start* a Commitment (ADR 0017, amended)
 
-Worth stating plainly rather than leaving for someone to discover.
+This was an open tension when ticket 0007 landed: ADR 0017's original wording
+included *starting* a Commitment among the things that must work offline, while
+issue #15 and ui-spec §8 require a failed current-path validation to refuse
+activation — and the check needs the network by construction.
 
-ADR 0017's first sentence includes *starting* and *validating* a Commitment
-among the things that must work "without a Retreat server or an internet
-connection". But the check needs the network by construction, and issue #15's
-implementation decision is explicit the other way: "A Commitment cannot be
-activated until the real filter path has successfully dropped the diagnostic
-connection. **A failed current-path validation refuses activation.**" ui-spec §8
-agrees: refused, "not offered with a warning". ADR 0014 and ADR 0018 both
-require a pre-activation test.
-
-This ticket implements the product spec — a Mac with no network gets
-`networkUnavailable` and cannot start a Commitment. That is a real behaviour
-change for someone on a plane, and it is not a decision this ticket should make
-silently: the honest options are to amend ADR 0017's wording to carve out the
-pre-activation check the way it already carves out "a controlled onboarding
-diagnostic", or to define an offline-permitted path (which would mean activating
-on unproven enforcement, and ADR 0014 exists to prevent that). **Flagged for a
-human on issue #23.** Nothing here should be read as settling it.
+**Settled on 2026-07-25 (issue #23): ADR 0017 was amended to carve out the
+pre-activation check.** An offline Mac is refused activation with the cause
+named (`networkUnavailable`), rather than permitted to start a Commitment on
+unproven enforcement. A Commitment that is already *running* keeps the full
+offline guarantee: losing the diagnostic service only affects health reporting
+(Degraded, ADR 0018), never enforcement. Onboarding copy (ticket 0012) should
+present the refusal accordingly.
 
 ## What automated tests cover, and what they cannot
 
