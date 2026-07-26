@@ -56,6 +56,11 @@ and App Store signing, and the Developer ID provisioning profiles carry the
 suffixed one. The two must agree or the extension will not activate (Apple DTS,
 [forum thread 737894](https://developer.apple.com/forums/thread/737894)).
 
+**No Apple approval is needed.** The Network Extension request form covers
+`NEHotspotHelper`-class APIs. Content filters have been generally available for
+Developer ID distribution since macOS 10.15. The capability is enabled on both
+App IDs and both provisioning profiles exist — see `Signing/README.md`.
+
 ### The container app carries the Network Extension entitlement too
 
 The same DTS thread requires the Network Extension entitlement on **the app that
@@ -79,11 +84,6 @@ and this paragraph should be replaced by what was seen.
 `Scripts/release.sh` checks the signed app for **both** entitlements after
 signing and fails the build, naming issue #60, if either is missing — before a
 disk image exists to be notarized or installed.
-
-**No Apple approval is needed.** The Network Extension request form covers
-`NEHotspotHelper`-class APIs. Content filters have been generally available for
-Developer ID distribution since macOS 10.15. The capability is enabled on both
-App IDs and both provisioning profiles exist — see `Signing/README.md`.
 
 ### The app sandbox is off, and that is this ticket's decision
 
