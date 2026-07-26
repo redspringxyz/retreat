@@ -435,6 +435,40 @@ struct OnboardingSurfaceTests {
         }
     }
 
+    /// The pane's contents are state-dependent, and one recovery panel used to
+    /// forget it: Login Items & Extensions lists a Network Extensions section
+    /// only once macOS has a network extension registered. `extensionNotFound` is
+    /// precisely the state in which none is, so "press the ⓘ next to Network
+    /// Extensions" was an instruction with nothing to press it on (issue #58).
+    @Test("The not-found extension's fix leads with the restart, not a row that may be absent")
+    func theNotFoundExtensionDoesNotAssumeTheNetworkExtensionsRowExists() throws {
+        let recovery = PrivilegedComponentRecovery(
+            component: .systemExtension,
+            obstacle: .extensionNotFound(code: 4)
+        )
+
+        // The restart is the remedy, so it is step 1 rather than a postscript.
+        let first = try #require(recovery.steps.first)
+        #expect(first.contains("Restart"))
+        #expect(first.contains("Try again"))
+
+        // The pane is still named, because a leftover from an earlier install is
+        // the one thing worth looking for there — and is the only reason the
+        // section would be listed at all. The step says both of those things.
+        let pane = try #require(recovery.steps.first { $0.contains("Network Extensions") })
+        #expect(pane != first)
+        #expect(pane.contains("only once"))
+        #expect(pane.contains("earlier install"))
+
+        // The contrast is deliberate: macOS refusing an approval it *asked* about
+        // means the extension is registered, so that panel's row is really there.
+        let refused = PrivilegedComponentRecovery(
+            component: .systemExtension,
+            obstacle: .notAllowed
+        )
+        #expect(refused.steps.contains { $0.contains("ⓘ next to Network Extensions") })
+    }
+
     /// Both rows name the pane *and* the row inside it, because "Login Items &
     /// Extensions" is a long pane to arrive at not knowing what to look for.
     @Test("A watching row says where in System Settings the approval is")

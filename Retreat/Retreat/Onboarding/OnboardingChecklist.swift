@@ -161,10 +161,22 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
                 "Open it from there — this step picks up where it left off.",
             ]
         case .extensionNotFound:
+            // Not a trip to System Settings first, because in this state there
+            // is most likely nothing there to look at: macOS lists Network
+            // Extensions in that pane only once a network extension has been
+            // registered, and nothing of Retreat's has been (issue #58). A
+            // restart is the remedy; the pane is worth a look only for what an
+            // earlier install may have left behind.
             [
-                "Open System Settings ▸ General ▸ Login Items & Extensions.",
-                "Press the ⓘ next to Network Extensions and check what is listed for Retreat.",
-                "Restart this Mac, open Retreat, and press Try again — and if macOS keeps saying "
+                "Restart this Mac, open Retreat, and press Try again — a restart is what usually "
+                    + "clears this.",
+                "If macOS says the same thing after that, open System Settings ▸ General ▸ Login "
+                    + "Items & Extensions and look for a Network Extensions section. macOS shows "
+                    + "that section only once some network extension is registered, so on this Mac "
+                    + "there may well be none — and anything under it is left over from an earlier "
+                    + "install.",
+                "If the section is there, press its ⓘ, remove the Retreat entry, and press Try "
+                    + "again. Retreat notices on its own either way — and if macOS keeps saying "
                     + "this, it is worth reporting.",
             ]
         case .registrationNotFound:
