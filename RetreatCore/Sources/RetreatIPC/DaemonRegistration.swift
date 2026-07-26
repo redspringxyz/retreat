@@ -6,8 +6,10 @@ import ServiceManagement
 /// Retreat is distributed directly (ADR 0008), so the app registers its own
 /// daemon with `SMAppService` and the user approves it in System Settings.
 /// The *approval experience* — live-detected checklist, deep link, denied and
-/// stuck recovery — is the onboarding ticket's problem (0012); this type is
-/// only the mechanism it drives, plus the state it needs to report.
+/// stuck recovery — belongs to onboarding (ticket 0012, `BackgroundItemApproving`
+/// in the app target, which polls ``state`` because `SMAppService` has no change
+/// notification); this type is only the mechanism it drives, plus the state it
+/// needs to report.
 ///
 /// Enforcement independence follows from this being a **daemon**, not an agent:
 /// it runs as root outside any login session, so quitting the UI, logging out,

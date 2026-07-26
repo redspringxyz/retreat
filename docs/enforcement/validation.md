@@ -242,9 +242,12 @@ this one.
 
 ## Seams left for later tickets
 
-- **Onboarding's test step (0012)** renders running / success / failure and the
-  retry. This ticket provides the verdict and the request; no onboarding UI
-  exists yet.
+- **Onboarding's test step (0012)** renders running / success / did-not-pass and
+  the retry — landed; see `docs/design/onboarding.md`. It keeps all five
+  failures distinct rather than collapsing them the way the activation flow's
+  ``ActivationRefusalCause`` does, because "a VPN is routing around the filter"
+  and "this Mac is offline" have different fixes and only onboarding is trying
+  to get one applied.
 - **`extensionIsApproved` is inferred** from macOS holding a filter
   configuration that names Retreat's provider — a root daemon has no approval
   API. Conservative in the right direction (a missing configuration reports not

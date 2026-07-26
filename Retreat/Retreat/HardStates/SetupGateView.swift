@@ -8,8 +8,10 @@ import SwiftUI
 struct SetupGateView: View {
     let gate: SetupGate
 
-    /// Opens ticket 0012's onboarding flow. Stubbed until 0012 lands: the
-    /// button is the seam, not the flow.
+    /// Opens the four-step onboarding flow (``OnboardingView``, ticket 0012).
+    /// Opening it proves nothing on its own — the gate lifts when the daemon's
+    /// readiness reports a passing end-to-end validation, not when the flow
+    /// says so.
     var onFinishSetup: () -> Void = {}
 
     var body: some View {

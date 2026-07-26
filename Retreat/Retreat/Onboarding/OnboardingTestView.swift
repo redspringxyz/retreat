@@ -1,0 +1,173 @@
+import SwiftUI
+
+/// Step 3 — ADR 0014's end-to-end enforcement test: running, passed, and
+/// didn't-pass (ui-spec §6 step 3, Hard States wireframe B1–B3).
+///
+/// The gate the whole product hangs off. Note what is not on any of these
+/// states: no Skip, no Continue anyway, no "I'll do this later". The only
+/// forward control appears on a pass, and the only controls on a didn't-pass
+/// run the check again or go back to the approvals.
+struct OnboardingTestView: View {
+    @Bindable var model: OnboardingModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            switch model.test {
+            case .notRun, .running:
+                running
+            case .passed:
+                passed
+            case .didNotPass(let obstacle):
+                didNotPass(obstacle)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    // MARK: - Running
+
+    private var running: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .controlSize(.large)
+                .padding(.top, 18)
+
+            VStack(spacing: 8) {
+                Text(OnboardingCopy.testTitle)
+                    .font(.system(size: 19, weight: .bold))
+                Text(OnboardingCopy.testBody)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                logLine(OnboardingCopy.testLogFilterEngaged, systemImage: "checkmark", isDone: true)
+                logLine(OnboardingCopy.testLogProbing, systemImage: "circle.dotted", isDone: false)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
+
+            networkNote
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func logLine(_ text: String, systemImage: String, isDone: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(isDone ? Color.green : Color.accentColor)
+                .frame(width: 14)
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Passed
+
+    private var passed: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checkmark.circle")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(Color.green)
+                .padding(.top, 18)
+                .accessibilityHidden(true)
+
+            VStack(spacing: 8) {
+                Text(OnboardingCopy.testPassedTitle)
+                    .font(.system(size: 19, weight: .bold))
+                Text(OnboardingCopy.testPassedBody)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            networkNote
+
+            Spacer(minLength: 0)
+
+            Button(OnboardingCopy.continueTitle, action: model.continueFromTest)
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.canContinueFromTest)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Didn't pass
+
+    private func didNotPass(_ obstacle: EnforcementTestObstacle) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(DegradedStyle.tint)
+                .padding(.top, 12)
+                .accessibilityHidden(true)
+
+            VStack(spacing: 8) {
+                Text(OnboardingCopy.testDidNotPassTitle)
+                    .font(.system(size: 19, weight: .bold))
+                Text(OnboardingCopy.testDidNotPassBody)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // Evidence-backed, and never invented: every case of
+            // ``EnforcementTestObstacle`` maps to something ticket 0007
+            // actually observed.
+            VStack(alignment: .leading, spacing: 6) {
+                Text(OnboardingCopy.likelyCauseHeading)
+                    .font(.system(size: 10, design: .monospaced))
+                    .tracking(0.8)
+                    .foregroundStyle(.tertiary)
+                Text(OnboardingCopy.cause(obstacle))
+                    .font(.system(size: 12.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(EdgeInsets(top: 13, leading: 15, bottom: 13, trailing: 15))
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
+
+            if obstacle == .networkUnavailable {
+                networkNote
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 10) {
+                if model.offersApprovalReview {
+                    Button(OnboardingCopy.reviewApprovals, action: model.reviewApprovals)
+                }
+                Button(OnboardingCopy.runTestAgain) {
+                    Task { await model.runEnforcementTest() }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The amended ADR 0017 in one paragraph: this step needs the network, and
+    /// so does starting a Commitment, because the same check runs first every
+    /// time. Said on every state of this step rather than only on the offline
+    /// failure, so it reads as how Retreat works rather than as an excuse.
+    private var networkNote: some View {
+        OnboardingNote(systemImage: "wifi") {
+            Text(OnboardingCopy.testNeedsNetwork)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

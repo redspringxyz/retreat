@@ -50,8 +50,11 @@ struct MenuBarRoutingTests {
     @Test func everyOtherEntryOpensTheSurfaceItNames() {
         #expect(MenuBarRouting.destination(of: .openRetreat, in: .idle) == .mainWindow)
         #expect(
-            MenuBarRouting.destination(of: .finishSetup, in: .setupIncomplete) == .mainWindow
+            MenuBarRouting.destination(of: .finishSetup, in: .setupIncomplete) == .onboarding
         )
+        // Setup finished between the menu being drawn and the click: the entry
+        // lands on the window rather than on a flow with nothing left in it.
+        #expect(MenuBarRouting.destination(of: .finishSetup, in: .idle) == .mainWindow)
         #expect(MenuBarRouting.destination(of: .openSettings, in: .idle) == .settings)
     }
 

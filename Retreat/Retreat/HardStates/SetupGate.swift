@@ -19,8 +19,12 @@ import Foundation
 /// natural thing to do and touches nothing privileged. And ``EnforcementStatus``
 /// currently also lands on `setupIncomplete` when a fully set-up daemon's last
 /// validation has aged out (noted on issue #26) — locking the window on that
-/// would strand a user for a reason they never caused. Ticket 0012 owns the
-/// onboarding flow itself and the fuller gate that goes with it.
+/// would strand a user for a reason they never caused.
+///
+/// Ticket 0012's onboarding is what the action opens (``OnboardingView``), and
+/// it handles the aged-out case the same way it handles every other: it
+/// re-detects, lands on the end-to-end test step, and runs it. Nobody is sent
+/// back through the approvals for a check that merely grew old.
 struct SetupGate: Hashable, Sendable {
     let title: String
     let body: String

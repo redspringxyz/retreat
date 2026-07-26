@@ -33,7 +33,17 @@ struct MainWindow: View {
     /// carried out, because this is where the flows live (ticket 0013).
     let router: MenuBarRouter
 
+    /// Builds ticket 0012's onboarding flow, closing over the things it reaches
+    /// that this window does not hold — the system extension activator the app
+    /// already owns, the daemon registration, the launch-at-login preference.
+    ///
+    /// A factory rather than a model, because a flow exists while someone is in
+    /// it: it is created when the gate is used and released when it closes, and
+    /// the next one re-detects rather than resuming a stale object.
+    let makeOnboarding: @MainActor (OnboardingDismissal) -> OnboardingModel
+
     @State private var activation: ActivationFlowModel?
+    @State private var onboarding: OnboardingModel?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,6 +67,9 @@ struct MainWindow: View {
         .sheet(item: $activation) { model in
             ActivationFlowView(model: model)
         }
+        .sheet(item: $onboarding) { model in
+            OnboardingView(model: model)
+        }
         .sheet(item: $active.sheet) { sheet in
             StrengthenSheet(model: active, sheet: sheet)
         }
@@ -79,23 +92,15 @@ struct MainWindow: View {
         active.isActive || active.isShowingExpiryAcknowledgment || active.isDegraded
     }
 
-    /// The setup gate's one action, until ticket 0012's onboarding flow replaces
-    /// it.
+    /// The setup gate's one action: ticket 0012's onboarding flow (ui-spec §6).
     ///
-    /// It runs the thing the gate is actually waiting on: ADR 0014's end-to-end
-    /// enforcement test, through the same checker the activation flow uses. A
-    /// pass lands in the daemon's readiness report, the next status push clears
-    /// the gate, and nothing here decides that for itself.
-    ///
-    /// What 0012 adds is the rest of the flow around it — the welcome, the
-    /// live-detected permission checklist, and the running / passed / did-not-pass
-    /// states with their named causes (Hard States wireframe A–B). This is the
-    /// seam, not the flow.
+    /// Opening it decides nothing. The flow runs ADR 0014's end-to-end test,
+    /// the pass lands in the *daemon's* readiness report, and the next status
+    /// push is what clears the gate — this window has no way to lift it by
+    /// itself, and neither has the flow.
     private func finishSetup() {
-        Task {
-            _ = await readinessChecker.checkReadiness()
-            await active.refresh()
-        }
+        guard onboarding == nil else { return }
+        onboarding = makeOnboarding(OnboardingDismissal { onboarding = nil })
     }
 
     /// Carries out whatever the menu bar asked for, if anything.
@@ -110,6 +115,8 @@ struct MainWindow: View {
         switch MenuBarRouting.destination(of: intent, in: active.status) {
         case .mainWindow, .settings:
             break
+        case .onboarding:
+            finishSetup()
         case .activationFlow, .strengthen:
             startOrStrengthen()
         }

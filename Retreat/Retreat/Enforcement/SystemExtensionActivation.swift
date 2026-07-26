@@ -6,9 +6,10 @@ import os
 /// and activated.
 ///
 /// The *presentation* of these states — the live checklist, the "Open System
-/// Settings" deep link, the denied/stuck recovery panel — is ticket 0012's
-/// onboarding flow. This ticket supplies the state and the request, so 0012 has
-/// something truthful to render and does not have to invent it.
+/// Settings" deep link, the denied/stuck recovery panel — belongs to onboarding
+/// (``PrivilegedComponentApproval``, ticket 0012), which reads them through
+/// ``observe(_:)``. This type supplies the state and the request, so the flow
+/// renders something truthful rather than inventing it.
 enum SystemExtensionActivationState: Hashable, Sendable {
     /// Nothing has been asked for yet.
     case notRequested

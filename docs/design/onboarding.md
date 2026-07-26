@@ -1,0 +1,170 @@
+# Onboarding
+
+Ticket 0012 (issue #28). The linear, resumable four-step flow that stands
+between a fresh install and the first Commitment: **Welcome → Install &
+authorize → End-to-end test → Done** (ui-spec §6, ADR 0014, stories 27–28, 63,
+88).
+
+Everything here is in `Retreat/Retreat/Onboarding/`. The flow is presented as a
+sheet off the main window, opened by the setup gate (ticket 0011) or by the menu
+bar's "Finish setting up Retreat" entry, which now routes to `.onboarding` while
+the status is setup-incomplete and to the window once it is not.
+
+## The rule the whole surface exists to keep
+
+**Nothing in onboarding can decide that setup is finished.** The flow asks the
+daemon to run ADR 0014's end-to-end validation and renders the verdict; the
+setup gate lifts when `EnforcementReadinessReport` — held by the *daemon* —
+reports a passing, fresh check. `OnboardingModel` has no method that could lift
+it, and there is no skip, no "continue anyway", and no disabled control that
+hints at one. Two automated sweeps stand behind this: one drives every forward
+call from a did-not-pass and asserts none of them moves the flow, and one reads
+every sentence the surface can say and fails on `skip`/`later`/`ignore`/
+`bypass`/`continue anyway`.
+
+## Resumability is detection, not a stored index
+
+`OnboardingResumption.step(approvals:hasProvenEnforcement:)` is a pure function
+over what is true on this Mac right now:
+
+| Detected | Step |
+|---|---|
+| Nothing has been asked of macOS yet | 1 · Welcome |
+| Something asked for, not both approved | 2 · Install & authorize |
+| Both approved, nothing proven | 3 · End-to-end test |
+| Both approved **and** the daemon holds a passing check | 4 · Done |
+
+The same function answers the App Map's "re-entered only if privileged
+components are lost": there is no state in which a component that is no longer
+approved yields step 3 or 4. While the flow is open the rule also runs live — a
+component that stops being approved sends it back to step 2 **and discards the
+earlier pass**, because a verdict established against components this Mac no
+longer has does not describe this Mac.
+
+Readiness is deliberately not durable (see `docs/enforcement/validation.md`), so
+a re-launch lands on step 3 and proves the path again rather than inheriting
+yesterday's verdict. That also absorbs the aged-out-validation case noted on
+issue #26: a fully set-up Mac whose last check grew old re-enters at the test
+step, runs it, and passes — nobody is walked back through the approvals.
+
+## Step 2 · The approval hand-off
+
+Two rows, because there are two approvals and they move independently:
+
+| Row | Mechanism | Seam |
+|---|---|---|
+| System extension | `OSSystemExtensionRequest` (ticket 0005) | `SystemExtensionApproving` → `SystemExtensionActivator.observe(_:)` |
+| Background item | `SMAppService` daemon registration (ticket 0003) | `BackgroundItemApproving` → `DaemonRegistration.state` |
+
+The extension has a real observer, so its row flips the instant macOS answers.
+`SMAppService` has no change notification, so the background item is polled
+once a second while onboarding is on screen. Both are *live detection* in the
+sense decision #4 means: a row flips because macOS granted an approval, never
+because someone asserted they had done it. There is no "I've done it" control
+anywhere on the step.
+
+`installsAfterRestart` is treated as an obstacle rather than an approval. Until
+the restart there is nothing on the network path, and a row reading "Approved"
+would send someone into a test that cannot pass with no idea why.
+
+The **recovery panel** replaces the checklist body in place (the App Map gives
+this state "inline recovery paths only"), names the likely cause, numbers the
+fix, and offers a deep link plus "Try again". Detection keeps running behind it,
+so Try again is a convenience rather than the mechanism. One panel at a time, in
+checklist order.
+
+### The deep links
+
+`SystemSettingsDestination` holds three macOS 15 pane identifiers:
+
+| Destination | URL |
+|---|---|
+| Login Items & Extensions | `x-apple.systempreferences:com.apple.LoginItems-Settings.extension` |
+| Privacy & Security | `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension` |
+| Network Extensions | `x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.system_extension.network_extension.extension-point` |
+
+**None of them is verified by an automated test, and none can be.** Nothing in a
+test process may open System Settings, and an identifier macOS no longer
+recognises opens the app at whatever pane it was last on rather than failing —
+so a test would pass on a link that goes nowhere useful. What is tested is that
+each destination is a well-formed `x-apple.systempreferences:` URL, that they
+are distinct, and that the right one is offered for each obstacle. Walking them
+is case 4 below.
+
+## Step 3 · The end-to-end test
+
+Runs on arrival with no button to press: ADR 0014 requires the proof, and asking
+someone to press "start" on a mandatory check is ceremony. `DaemonEnforcementTest`
+calls `validateEnforcement()` over XPC and reads
+`EnforcementReadinessReport.activationRefusal(asOf:)`.
+
+`EnforcementTestObstacle` keeps all five of ticket 0007's failures distinct,
+where the activation flow's `ActivationRefusalCause` folds three of them
+together. That is deliberate: at the moment of activation the outcome is the
+same refusal either way, but onboarding is the one surface trying to get the
+thing *fixed*, and "a VPN is carrying traffic around the filter" and "this Mac is
+offline" have different fixes.
+
+**ADR 0017 as amended (2026-07-25)** is presented rather than buried. The step
+says, on every one of its states, that it needs the network *and that so does
+starting a Commitment*, because the same check runs first every time — and that
+a Commitment already running keeps going with or without a connection. An
+offline Mac gets `networkUnavailable` named as offline rather than as something
+Retreat did wrong.
+
+A did-not-pass offers **Run test again**, and — only when the named cause points
+at an approval — a quieter **Review approvals** that returns to step 2. Neither
+is a way past the check.
+
+## Step 4 · Done
+
+Confirms readiness, repeats the pre-Commitment network caveat, and offers
+launch-at-login: off by default, framed as visibility only, reading and writing
+the same preference Settings does (`LaunchAtLoginPreference`, satisfied by
+`SettingsModel`) so the two surfaces cannot disagree. There is no "start your
+first Commitment" shortcut — activation is four deliberate beats reached from
+the main window, and finishing setup is not the moment to hurry someone into an
+irreversible decision.
+
+## Manual verification checklist
+
+**Nothing below has been observed yet. This is the checklist, not a record.**
+Every row is an expectation derived from the code and its automated tests.
+Replace the Expected column with dated observations once someone has run it.
+
+Cases 1–6 need the signed, un-sandboxed build: a system extension cannot be
+installed and `SMAppService` cannot register without it. `Scripts/release.sh`
+(ticket 0016) produces it; `docs/distribution.md` § Release checklist comes
+first, and `docs/enforcement/network-extension.md` steps 1–4 are the
+prerequisites. **Acceptance criterion "approval detection is live on a dev
+machine" is case 1 and cannot be closed until that build exists.**
+
+| # | Case | Steps | Expected |
+|---|---|---|---|
+| 1 | Live detection | On a fresh Mac, open Retreat from `/Applications`, reach step 2, and approve the extension in System Settings **without touching Retreat** | The row flips to "Approved" within a second; when both are approved the step advances to the test on its own |
+| 2 | Denied recovery | At the macOS approval prompt, let it time out or press Don't Allow | Step 2 replaces the checklist with the amber recovery panel naming the Allow button and MDM as causes; detection keeps running behind it |
+| 3 | Recovery clears itself | With the recovery panel showing, grant the approval in System Settings | The panel disappears and the row flips, with no press on "Try again" |
+| 4 | Deep links | Press "Open System Settings", then each recovery panel's button | Each lands on the named pane: Login Items & Extensions, Privacy & Security |
+| 5 | Not in `/Applications` | Run Retreat from `~/Downloads` and reach step 2 | The "needs to be in your Applications folder" panel, no System Settings button, and no approval prompt from macOS |
+| 6 | Restart-required | Install over an older approved extension so macOS reports `willCompleteAfterReboot` | The restart panel, and the flow does not advance to the test |
+| 7 | Test passes | With both approvals granted and the daemon loaded, reach step 3 | Running state with the two log lines, then "Enforcement works."; the setup gate on the main window behind it is gone |
+| 8 | Offline is named | Disable networking, then reach step 3 (or press Run test again) | Did-not-pass, cause names being offline, retry offered, no way forward |
+| 9 | VPN routes around it | With a VPN that bypasses the filter, run the test | Did-not-pass with the `connectionNotDropped` cause naming a VPN or proxy |
+| 10 | Resume mid-flow | Quit at step 2, reopen | Onboarding resumes at step 2 with the rows in the state macOS is actually in — never at the welcome, never at Done |
+| 11 | Revoked later | With setup finished, turn Retreat's background item off in System Settings, then open Retreat | The setup gate returns and onboarding resumes at step 2 |
+| 12 | Aged-out check | Leave a set-up Retreat idle past the 120-second validation window, then use the gate | Onboarding opens at step 3 and passes — no walk back through the approvals |
+| 13 | No skip | Try every control on every state of steps 2–4 | Nothing anywhere completes setup without a passing test; closing the sheet leaves the gate down |
+| 14 | Launch at login | Turn the switch on at step 4, then check Settings | Settings shows it on; turning it off in System Settings and reopening Settings corrects it (ticket 0013's rule) |
+
+## Seams left
+
+- **The `x-apple.systempreferences:` identifiers** are unverified until case 4 is
+  walked (see above).
+- **`BackgroundItemApprovalSource` remembers a refused `register()`** because
+  `SMAppService.status` reports `notRegistered` afterwards, which is
+  indistinguishable from never having asked. If issue #8's privileged-state work
+  gives registration a richer report, this can go.
+- **Onboarding is opened by hand, never pushed.** A component lost while Retreat
+  is open puts the setup gate back on the window; it does not throw the sheet in
+  front of what someone was doing. Given the aged-out-validation churn noted on
+  issue #26, auto-presenting would pop a window every two idle minutes.
