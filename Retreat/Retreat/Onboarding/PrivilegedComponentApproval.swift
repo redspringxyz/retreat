@@ -67,8 +67,23 @@ enum PrivilegedComponentObstacle: Hashable, Sendable {
 
     /// The app is not in `/Applications`, so macOS will not install a system
     /// extension from it. An ordinary first-run state for a direct download
-    /// (ADR 0008), not an error.
+    /// (ADR 0008), not something that has gone wrong.
+    ///
+    /// Reported only when this copy of Retreat genuinely is somewhere else. The
+    /// numbered fix is "quit Retreat and move it", which is unfollowable from
+    /// `/Applications` — so every path to this case cross-checks the app's
+    /// location first (issue #55).
     case appNotInApplications
+
+    /// macOS reported that it could not find the system extension to activate,
+    /// on a copy of Retreat that carries it. Retreat names the code and stops
+    /// there rather than attributing a cause it cannot see.
+    case extensionNotFound(code: Int)
+
+    /// macOS reported that it has no record of Retreat's background item, on a
+    /// copy of Retreat that embeds the launchd property list the registration
+    /// names. Again: named, not explained.
+    case registrationNotFound
 
     /// macOS accepted the extension and will finish installing it after a
     /// restart. Its own case rather than an approval, because until the restart
@@ -106,6 +121,8 @@ extension PrivilegedComponentApproval {
             self = .needsRecovery(.notAllowed)
         case .blocked(.appNotInApplications):
             self = .needsRecovery(.appNotInApplications)
+        case .blocked(.extensionNotFound(let code)):
+            self = .needsRecovery(.extensionNotFound(code: code))
         case .blocked(.other(let code)):
             self = .needsRecovery(.unattributed(code: code))
         }
@@ -117,12 +134,25 @@ extension PrivilegedComponentApproval {
     /// turned it off in System Settings afterwards" — macOS does not
     /// distinguish them, so neither does Retreat. Both are a person's decision
     /// to make and both keep the row watching.
-    init(backgroundItem state: DaemonRegistration.State) {
+    ///
+    /// `notFound` is where this used to lie. `SMAppService` reports it for an
+    /// app outside `/Applications` *and* for a Mac whose Background Task
+    /// Management holds no usable record of the daemon, and Retreat told both of
+    /// them to move the app. So the location decides which of the two is said,
+    /// and a Retreat already in `/Applications` gets the honest answer instead.
+    init(
+        backgroundItem state: DaemonRegistration.State,
+        bundleAt bundleURL: URL = Bundle.main.bundleURL
+    ) {
         switch state {
         case .enabled: self = .approved
         case .awaitingApproval: self = .waiting
         case .notRegistered: self = .notRequested
-        case .notFound: self = .needsRecovery(.appNotInApplications)
+        case .notFound:
+            self =
+                AppBundleLocation.isUnderApplications(bundleURL)
+                ? .needsRecovery(.registrationNotFound)
+                : .needsRecovery(.appNotInApplications)
         }
     }
 }
@@ -292,24 +322,65 @@ final class StubBackgroundItemApproval: BackgroundItemApproving {
 /// `notRegistered` afterwards — indistinguishable from never having asked — and
 /// a row that said "not asked for yet" after Retreat asked and was refused
 /// would be Retreat mis-stating its own history.
+///
+/// The mechanism is injected rather than called statically so that the rules
+/// about *when* Retreat asks — the part that dead-ended a real install — can be
+/// tested without a Mac that will register a root daemon.
 @MainActor
 final class BackgroundItemApprovalSource: BackgroundItemApproving {
+    private let bundleURL: URL
+    private let readState: @MainActor () -> DaemonRegistration.State
+    private let register: @MainActor () throws -> Void
+
     private var registrationObstacle: PrivilegedComponentObstacle?
 
-    nonisolated init() {}
-
-    var approval: PrivilegedComponentApproval {
-        let detected = PrivilegedComponentApproval(backgroundItem: DaemonRegistration.state)
-        if case .notRequested = detected, let registrationObstacle {
-            return .needsRecovery(registrationObstacle)
-        }
-        return detected
+    nonisolated init(
+        bundleURL: URL = Bundle.main.bundleURL,
+        readState: @escaping @MainActor () -> DaemonRegistration.State = {
+            DaemonRegistration.state
+        },
+        register: @escaping @MainActor () throws -> Void = { try DaemonRegistration.register() }
+    ) {
+        self.bundleURL = bundleURL
+        self.readState = readState
+        self.register = register
     }
 
+    var approval: PrivilegedComponentApproval {
+        let detected = PrivilegedComponentApproval(backgroundItem: readState(), bundleAt: bundleURL)
+        guard let registrationObstacle else { return detected }
+
+        // What `register()` threw is more specific evidence about the same
+        // question than the status that follows it, so it wins — but only over
+        // the two states it can explain. It must never overwrite "this app is
+        // not in /Applications", which is a location fact rather than a guess.
+        switch detected {
+        case .notRequested, .needsRecovery(.registrationNotFound):
+            return .needsRecovery(registrationObstacle)
+        case .approved, .waiting, .needsRecovery:
+            return detected
+        }
+    }
+
+    /// Asks macOS to register the daemon, when its state is one that asking
+    /// could move.
+    ///
+    /// `notFound` is included, and that is the fix. A Mac whose Background Task
+    /// Management holds no record of the daemon — or a stale one from an earlier
+    /// install — reports `notFound`, and the old guard turned that into the one
+    /// state in which Retreat would never even try: registration is the only
+    /// call that could create the record, or return a real reason it cannot
+    /// (issue #55).
     func requestApproval() {
-        guard DaemonRegistration.state == .notRegistered else { return }
+        switch readState() {
+        case .enabled, .awaitingApproval:
+            return
+        case .notRegistered, .notFound:
+            break
+        }
+
         do {
-            try DaemonRegistration.register()
+            try register()
             registrationObstacle = nil
         } catch {
             registrationObstacle = .unattributed(code: (error as NSError).code)

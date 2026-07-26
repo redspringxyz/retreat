@@ -10,38 +10,38 @@ struct OnboardingWelcomeView: View {
     @Bindable var model: OnboardingModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            OnboardingHeader(
-                title: OnboardingCopy.welcomeTitle,
-                subtitle: OnboardingCopy.welcomeSubtitle
-            )
+        OnboardingStepLayout {
+            VStack(alignment: .leading, spacing: 22) {
+                OnboardingHeader(
+                    title: OnboardingCopy.welcomeTitle,
+                    subtitle: OnboardingCopy.welcomeSubtitle
+                )
 
-            VStack(alignment: .leading, spacing: 16) {
-                point(
-                    systemImage: "calendar.badge.clock",
-                    heading: OnboardingCopy.commitmentHeading,
-                    body: OnboardingCopy.commitmentBody
-                )
-                point(
-                    systemImage: "arrow.forward.circle",
-                    heading: OnboardingCopy.oneWayHeading,
-                    body: OnboardingCopy.oneWayBody
-                )
-                point(
-                    systemImage: "shield.lefthalf.filled",
-                    heading: OnboardingCopy.boundaryHeading,
-                    body: OnboardingCopy.boundaryBody
-                )
+                VStack(alignment: .leading, spacing: 16) {
+                    point(
+                        systemImage: "calendar.badge.clock",
+                        heading: OnboardingCopy.commitmentHeading,
+                        body: OnboardingCopy.commitmentBody
+                    )
+                    point(
+                        systemImage: "arrow.forward.circle",
+                        heading: OnboardingCopy.oneWayHeading,
+                        body: OnboardingCopy.oneWayBody
+                    )
+                    point(
+                        systemImage: "shield.lefthalf.filled",
+                        heading: OnboardingCopy.boundaryHeading,
+                        body: OnboardingCopy.boundaryBody
+                    )
+                }
+
+                OnboardingNote {
+                    Text(OnboardingCopy.welcomeNext)
+                        .font(.system(size: 12))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-
-            Spacer(minLength: 0)
-
-            OnboardingNote {
-                Text(OnboardingCopy.welcomeNext)
-                    .font(.system(size: 12))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
+        } footer: {
             HStack {
                 Spacer(minLength: 8)
                 Button(OnboardingCopy.continueTitle, action: model.continueFromWelcome)
@@ -49,7 +49,6 @@ struct OnboardingWelcomeView: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func point(systemImage: String, heading: String, body: String) -> some View {

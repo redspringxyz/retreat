@@ -29,11 +29,17 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
             case .backgroundItem: "Approved — Retreat’s privileged component can start."
             }
         case .waiting:
+            // Both approvals live in one pane on macOS 15, so both rows name it
+            // — and then name the row within it, because "Login Items &
+            // Extensions" is a long pane to arrive at without knowing what to
+            // look for.
             switch component {
             case .systemExtension:
-                "Waiting for approval in System Settings ▸ Privacy & Security."
+                "Waiting for approval in System Settings ▸ General ▸ Login Items & Extensions ▸ "
+                    + "Network Extensions."
             case .backgroundItem:
-                "Waiting for approval in System Settings ▸ General ▸ Login Items & Extensions."
+                "Waiting for approval in System Settings ▸ General ▸ Login Items & Extensions ▸ "
+                    + "Allow in the Background."
             }
         case .notRequested:
             switch component {
@@ -86,6 +92,10 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             }
         case .appNotInApplications:
             "Retreat needs to be in your Applications folder"
+        case .extensionNotFound:
+            "macOS couldn’t find Retreat’s system extension"
+        case .registrationNotFound:
+            "macOS has no record of Retreat’s background item"
         case .restartRequired:
             "Restart to finish installing the system extension"
         case .unattributed:
@@ -98,13 +108,21 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
     var body: String {
         switch obstacle {
         case .notAllowed:
-            "Usually the Allow button in Privacy & Security wasn’t pressed within the short "
-                + "window macOS gives it, or a device-management profile is restricting what this "
-                + "Mac may install."
+            "Usually the Allow button macOS offered wasn’t pressed within the short window it "
+                + "gives it, or a device-management profile is restricting what this Mac may "
+                + "install."
         case .appNotInApplications:
             "macOS only installs a system extension from an app in the Applications folder, so "
                 + "Retreat hasn’t asked yet. Nothing has gone wrong — it just can’t ask from where "
                 + "it is running."
+        case .extensionNotFound(let code):
+            "The system extension ships inside Retreat, and macOS still reported it as not found "
+                + "(code \(code)). Retreat can’t see why from here, so it won’t guess at a reason."
+        case .registrationNotFound:
+            "The launchd property list ships inside Retreat, and macOS still reports no usable "
+                + "record of the background item. That can happen when an earlier install from "
+                + "this developer left one behind. Retreat can’t tell from here, so it won’t say "
+                + "which."
         case .restartRequired:
             "macOS has accepted Retreat’s system extension and will finish installing it the next "
                 + "time this Mac starts up. Until then there is nothing on the network path, so "
@@ -125,8 +143,8 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             switch component {
             case .systemExtension:
                 [
-                    "Open System Settings ▸ Privacy & Security.",
-                    "Scroll to Security and press Allow next to Retreat.",
+                    "Open System Settings ▸ General ▸ Login Items & Extensions.",
+                    "Press the ⓘ next to Network Extensions and switch Retreat on.",
                     "Come back here — Retreat notices on its own.",
                 ]
             case .backgroundItem:
@@ -141,6 +159,20 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
                 "Quit Retreat.",
                 "Move Retreat to your Applications folder.",
                 "Open it from there — this step picks up where it left off.",
+            ]
+        case .extensionNotFound:
+            [
+                "Open System Settings ▸ General ▸ Login Items & Extensions.",
+                "Press the ⓘ next to Network Extensions and check what is listed for Retreat.",
+                "Restart this Mac, open Retreat, and press Try again — and if macOS keeps saying "
+                    + "this, it is worth reporting.",
+            ]
+        case .registrationNotFound:
+            [
+                "Open System Settings ▸ General ▸ Login Items & Extensions.",
+                "Under Allow in the Background, look for Retreat — or an older entry from this "
+                    + "developer — and switch it on.",
+                "Press Try again — Retreat asks macOS to register once more.",
             ]
         case .restartRequired:
             [
@@ -161,12 +193,7 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
     /// be worse than offering none.
     var destination: SystemSettingsDestination? {
         switch obstacle {
-        case .notAllowed:
-            switch component {
-            case .systemExtension: .privacyAndSecurity
-            case .backgroundItem: .loginItemsAndExtensions
-            }
-        case .unattributed:
+        case .notAllowed, .extensionNotFound, .registrationNotFound, .unattributed:
             .loginItemsAndExtensions
         case .appNotInApplications, .restartRequired:
             nil
@@ -177,9 +204,7 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
     /// Settings" wherever the destination is a specific one.
     var openTitle: String? {
         switch destination {
-        case .privacyAndSecurity: "Open Privacy & Security"
         case .loginItemsAndExtensions: "Open Login Items & Extensions"
-        case .networkExtensions: "Open Network Extensions"
         case nil: nil
         }
     }
@@ -193,11 +218,43 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
     }
 }
 
+/// What "Try again" leaves behind: a transient line saying Retreat did ask.
+///
+/// It exists because the button read as broken on the first real walkthrough
+/// (issue #55). Detection never stops, so asking again usually changes nothing,
+/// and the panel's equality guard meant nothing on screen moved — a person
+/// pressing a button and watching a pixel-identical screen has every reason to
+/// conclude the button does nothing.
+///
+/// What it must never become is an assertion. It reports that Retreat asked and
+/// what macOS said, and it cannot mark anything approved: the only thing that
+/// flips a row is macOS granting the approval.
+enum ApprovalsRecheck: Hashable, Sendable, CaseIterable {
+    /// Retreat asked again and macOS said something new — the rows above have
+    /// moved, even if this panel is still here.
+    case answerChanged
+
+    /// Retreat asked again and macOS said the same thing.
+    case answerUnchanged
+
+    var message: String {
+        switch self {
+        case .answerChanged:
+            "Checked just now — macOS answered differently, so the list above has moved."
+        case .answerUnchanged:
+            "Checked just now — macOS still reports the same thing. Retreat keeps watching."
+        }
+    }
+
+    var everyLine: [String] { [message] }
+}
+
 #if DEBUG
 extension PrivilegedComponentObstacle {
     /// Every obstacle, so the copy sweeps cannot miss one a new case introduces.
     static let allSampleObstacles: [PrivilegedComponentObstacle] = [
-        .notAllowed, .appNotInApplications, .restartRequired, .unattributed(code: 4),
+        .notAllowed, .appNotInApplications, .extensionNotFound(code: 4), .registrationNotFound,
+        .restartRequired, .unattributed(code: 4),
     ]
 }
 

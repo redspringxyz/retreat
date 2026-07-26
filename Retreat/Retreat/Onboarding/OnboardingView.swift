@@ -17,11 +17,14 @@ struct OnboardingView: View {
             titleBar
             Divider()
 
+            // The step lays itself out inside what is left, with a scrolling
+            // body and its own pinned footer (``OnboardingStepLayout``). The
+            // sheet is a fixed size, so anything taller than it has to scroll;
+            // it used to be clipped instead, and a recovery panel was enough to
+            // push the whole footer past the bottom edge (issue #55).
             content
-                .padding(EdgeInsets(top: 26, leading: 30, bottom: 26, trailing: 30))
-                .frame(maxHeight: .infinity, alignment: .top)
         }
-        .frame(width: 580, height: 560)
+        .frame(width: OnboardingSheet.width, height: OnboardingSheet.height)
         .task { model.begin() }
         // Live detection, for as long as onboarding is on screen: the rows flip
         // because macOS granted an approval, never because someone said so.
@@ -58,6 +61,80 @@ struct OnboardingView: View {
             }
         }
         .padding(EdgeInsets(top: 11, leading: 14, bottom: 11, trailing: 14))
+    }
+}
+
+/// The sheet's size, and the rule that goes with it.
+///
+/// A sheet this size is a deliberate choice — onboarding is a place to be on
+/// purpose, and a window that resized itself as states came and went would make
+/// the highest-friction moment in the product jumpy. The rule the size implies is
+/// the one issue #55 caught being broken: **no step may render a control the
+/// sheet cannot show.** A fixed frame plus content taller than it means clipping
+/// unless something scrolls, so ``OnboardingStepLayout`` makes every step's body
+/// scroll and pins its footer where it cannot be pushed off.
+enum OnboardingSheet {
+    static let width: CGFloat = 580
+    static let height: CGFloat = 560
+
+    /// The inset the step content carries. Named so the layout and anything
+    /// reasoning about the space left over agree.
+    static let contentPadding = EdgeInsets(top: 26, leading: 30, bottom: 20, trailing: 30)
+
+    static let footerPadding = EdgeInsets(top: 14, leading: 30, bottom: 18, trailing: 30)
+}
+
+/// One step's layout: a body that scrolls when it is taller than the sheet, and
+/// an optional footer pinned below it.
+///
+/// Every step goes through this, not just the one that was seen to clip. The
+/// approvals step overflowed because a recovery panel appeared under two rows
+/// that were already there, but the welcome's three points, a did-not-pass with
+/// its cause and the network note, and Done with the launch-at-login card are all
+/// close enough to the sheet's height that a longer sentence or a larger
+/// accessibility text size would do the same thing.
+///
+/// The footer is outside the scroll view rather than at the end of it, because
+/// the deep link and the primary action are what someone is looking for: a
+/// footer that had to be scrolled to would be a footer people miss.
+struct OnboardingStepLayout<Content: View, Footer: View>: View {
+    private let content: Content
+    private let footer: Footer?
+
+    init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.content = content()
+        self.footer = footer()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.vertical) {
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(OnboardingSheet.contentPadding)
+            }
+            // No rubber-banding on a step that already fits: a sheet that
+            // bounced when there was nothing to scroll would suggest something
+            // is hidden when nothing is.
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let footer {
+                Divider()
+                footer
+                    .padding(OnboardingSheet.footerPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+extension OnboardingStepLayout where Footer == EmptyView {
+    /// A step with nothing pinned — the test step while it is running has no
+    /// action to offer, and a bare divider above empty space would imply one.
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+        self.footer = nil
     }
 }
 
@@ -177,6 +254,28 @@ enum OnboardingPreviewFixtures {
         model: OnboardingPreviewFixtures.model(
             systemExtension: .needsRecovery(.appNotInApplications),
             backgroundItem: .notRequested
+        )
+    )
+}
+
+/// The state issue #55 was reported from, as far as a preview can stand in for
+/// it: a stuck extension whose panel names a code, with the other row still
+/// moving. This is also the tallest step 2 gets — if the footer is not visible
+/// here, the sheet is clipping again.
+#Preview("Step 2 — Recovery, macOS couldn’t find the extension") {
+    OnboardingView(
+        model: OnboardingPreviewFixtures.model(
+            systemExtension: .needsRecovery(.extensionNotFound(code: 4)),
+            backgroundItem: .waiting
+        )
+    )
+}
+
+#Preview("Step 2 — Recovery, no record of the background item") {
+    OnboardingView(
+        model: OnboardingPreviewFixtures.model(
+            systemExtension: .approved,
+            backgroundItem: .needsRecovery(.registrationNotFound)
         )
     )
 }

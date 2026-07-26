@@ -11,17 +11,16 @@ struct OnboardingTestView: View {
     @Bindable var model: OnboardingModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            switch model.test {
-            case .notRun, .running:
-                running
-            case .passed:
-                passed
-            case .didNotPass(let obstacle):
-                didNotPass(obstacle)
-            }
+        switch model.test {
+        case .notRun, .running:
+            // Nothing to pin: the running state has no action, and a divider
+            // above an empty bar would imply one.
+            OnboardingStepLayout { running }
+        case .passed:
+            OnboardingStepLayout { passed } footer: { passedFooter }
+        case .didNotPass(let obstacle):
+            OnboardingStepLayout { didNotPass(obstacle) } footer: { didNotPassFooter }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Running
@@ -51,8 +50,6 @@ struct OnboardingTestView: View {
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
 
             networkNote
-
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
     }
@@ -91,15 +88,18 @@ struct OnboardingTestView: View {
             }
 
             networkNote
+        }
+        .frame(maxWidth: .infinity)
+    }
 
-            Spacer(minLength: 0)
-
+    private var passedFooter: some View {
+        HStack {
+            Spacer(minLength: 8)
             Button(OnboardingCopy.continueTitle, action: model.continueFromTest)
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!model.canContinueFromTest)
         }
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Didn't pass
@@ -141,21 +141,22 @@ struct OnboardingTestView: View {
             if obstacle == .networkUnavailable {
                 networkNote
             }
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 10) {
-                if model.offersApprovalReview {
-                    Button(OnboardingCopy.reviewApprovals, action: model.reviewApprovals)
-                }
-                Button(OnboardingCopy.runTestAgain) {
-                    Task { await model.runEnforcementTest() }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var didNotPassFooter: some View {
+        HStack(spacing: 10) {
+            Spacer(minLength: 8)
+            if model.offersApprovalReview {
+                Button(OnboardingCopy.reviewApprovals, action: model.reviewApprovals)
+            }
+            Button(OnboardingCopy.runTestAgain) {
+                Task { await model.runEnforcementTest() }
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
+        }
     }
 
     /// The amended ADR 0017 in one paragraph: this step needs the network, and

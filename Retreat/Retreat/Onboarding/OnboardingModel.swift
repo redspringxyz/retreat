@@ -76,6 +76,10 @@ final class OnboardingModel {
     private(set) var approvals = PrivilegedComponentApprovals()
     private(set) var test: EnforcementTestState = .notRun
 
+    /// The transient beat "Try again" leaves on the recovery panel, or `nil`
+    /// when nothing has been asked lately.
+    private(set) var recheck: ApprovalsRecheck?
+
     private let systemExtension: any SystemExtensionApproving
     private let backgroundItem: any BackgroundItemApproving
     private let enforcementTest: any EnforcementTesting
@@ -96,9 +100,17 @@ final class OnboardingModel {
 
     private let onClose: () -> Void
 
+    /// How long the "checked just now" beat stays on screen. Injected so a test
+    /// can watch it go without waiting for it.
+    private let recheckLinger: Duration
+
     /// Guards against asking macOS twice for the same thing on a redraw.
     private var hasRequestedApprovals = false
     private var isObservingSystemExtension = false
+
+    /// Identifies the most recent Try again, so an earlier one's fade cannot
+    /// clear a later one's beat.
+    private var recheckGeneration = 0
 
     init(
         systemExtension: any SystemExtensionApproving,
@@ -107,9 +119,11 @@ final class OnboardingModel {
         enforcement: any EnforcementStatusSource,
         settings: SystemSettingsOpening = WorkspaceSystemSettings(),
         launchAtLogin: (any LaunchAtLoginPreference)? = nil,
+        recheckLinger: Duration = .seconds(6),
         refreshEnforcement: @escaping @MainActor () async -> Void = {},
         onClose: @escaping () -> Void = {}
     ) {
+        self.recheckLinger = recheckLinger
         self.systemExtension = systemExtension
         self.backgroundItem = backgroundItem
         self.enforcementTest = enforcementTest
@@ -191,6 +205,9 @@ final class OnboardingModel {
         guard approvals[component] != approval else { return }
         approvals[component] = approval
 
+        // The panel just changed under the beat, so the beat has said its piece.
+        recheck = nil
+
         if approvals.allAreApproved {
             if step == .installAndAuthorize { step = .enforcementTest }
         } else if step > .installAndAuthorize {
@@ -234,23 +251,53 @@ final class OnboardingModel {
         }
     }
 
-    /// The persistent deep link's destination while the checklist is showing.
-    /// Whichever component is still waiting decides the pane, so the button
-    /// lands where the person actually has to press something.
-    var settingsDestination: SystemSettingsDestination {
-        if !approvals[.systemExtension].isApproved { return .privacyAndSecurity }
-        return .loginItemsAndExtensions
+    /// The pane the step's persistent deep link opens, or `nil` when there is no
+    /// pane worth opening.
+    ///
+    /// A shown recovery decides it, including deciding that no pane can help: an
+    /// app outside `/Applications` is fixed in the Finder, and a footer that
+    /// went on offering System Settings would be sending someone to look for a
+    /// switch that is not there — which is where the person in issue #55 spent
+    /// their walkthrough. With nothing stuck, the pane is the one both approvals
+    /// live in on macOS 15.
+    var settingsDestination: SystemSettingsDestination? {
+        guard let recovery else { return .loginItemsAndExtensions }
+        return recovery.destination
     }
 
+    /// Whether the step offers the deep link at all.
+    var offersSystemSettings: Bool { settingsDestination != nil }
+
     func openSystemSettings() {
-        settings.open(recovery?.destination ?? settingsDestination)
+        guard let settingsDestination else { return }
+        settings.open(settingsDestination)
     }
 
     /// The recovery panel's second action. It asks macOS again — detection
     /// never stopped, so this is a convenience rather than the mechanism.
+    ///
+    /// It also leaves a mark, which is the whole of the fix for issue #55's
+    /// silent button: pressing it now says what happened, including when what
+    /// happened is "macOS said the same thing". The mark is a report, never an
+    /// approval — nothing here can flip a row.
     func tryApprovalsAgain() {
+        let before = approvals
         hasRequestedApprovals = false
         requestApprovals()
+        acknowledgeRecheck(changed: approvals != before)
+    }
+
+    private func acknowledgeRecheck(changed: Bool) {
+        recheck = changed ? .answerChanged : .answerUnchanged
+        recheckGeneration += 1
+        let generation = recheckGeneration
+        let linger = recheckLinger
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: linger)
+            guard let self, self.recheckGeneration == generation else { return }
+            self.recheck = nil
+        }
     }
 
     // MARK: - Step 3 · End-to-end test

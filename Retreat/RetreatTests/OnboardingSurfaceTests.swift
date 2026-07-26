@@ -15,6 +15,12 @@ import Testing
 /// evidence supports.
 @MainActor
 struct OnboardingSurfaceTests {
+    /// Both bundle locations, injected. Nothing here asks where the test runner
+    /// lives: the rules under test are about not mistaking one bundle's location
+    /// for another's failure (issue #55).
+    let inApplications = URL(fileURLWithPath: "/Applications/Retreat.app")
+    let inDownloads = URL(fileURLWithPath: "/Users/someone/Downloads/Retreat.app")
+
     // MARK: - The system extension, as a checklist row
 
     @Test("Ticket 0005's activation states map onto the checklist without inventing an approval")
@@ -29,6 +35,9 @@ struct OnboardingSurfaceTests {
         #expect(
             PrivilegedComponentApproval(systemExtension: .blocked(.appNotInApplications))
                 == .needsRecovery(.appNotInApplications))
+        #expect(
+            PrivilegedComponentApproval(systemExtension: .blocked(.extensionNotFound(code: 4)))
+                == .needsRecovery(.extensionNotFound(code: 4)))
         #expect(
             PrivilegedComponentApproval(systemExtension: .blocked(.other(code: 7)))
                 == .needsRecovery(.unattributed(code: 7)))
@@ -56,12 +65,115 @@ struct OnboardingSurfaceTests {
 
     @Test("Ticket 0003's registration states map onto the checklist")
     func backgroundItemStatesMapOntoRows() {
-        #expect(PrivilegedComponentApproval(backgroundItem: .enabled) == .approved)
-        #expect(PrivilegedComponentApproval(backgroundItem: .awaitingApproval) == .waiting)
-        #expect(PrivilegedComponentApproval(backgroundItem: .notRegistered) == .notRequested)
+        for bundle in [inApplications, inDownloads] {
+            #expect(PrivilegedComponentApproval(backgroundItem: .enabled, bundleAt: bundle)
+                == .approved)
+            #expect(PrivilegedComponentApproval(backgroundItem: .awaitingApproval, bundleAt: bundle)
+                == .waiting)
+            #expect(PrivilegedComponentApproval(backgroundItem: .notRegistered, bundleAt: bundle)
+                == .notRequested)
+        }
+    }
+
+    /// The second false diagnosis. `SMAppService` reports `notFound` both for an
+    /// app in the wrong folder and for a Mac with no usable record of the daemon,
+    /// and Retreat told both of them to move the app — including the one already
+    /// in `/Applications` (issue #55).
+    @Test("A background item macOS cannot find says which of the two things it is")
+    func aNotFoundBackgroundItemIsCrossCheckedAgainstTheAppsLocation() {
         #expect(
-            PrivilegedComponentApproval(backgroundItem: .notFound)
+            PrivilegedComponentApproval(backgroundItem: .notFound, bundleAt: inDownloads)
                 == .needsRecovery(.appNotInApplications))
+        #expect(
+            PrivilegedComponentApproval(backgroundItem: .notFound, bundleAt: inApplications)
+                == .needsRecovery(.registrationNotFound))
+    }
+
+    // MARK: - Asking macOS to register
+
+    /// `.notFound` used to be the one state Retreat would never ask from — and
+    /// registration is the only call that could create the record it is missing,
+    /// or return a real reason it cannot (issue #55).
+    @Test("Registration is attempted from notFound as well as from notRegistered")
+    func registrationIsAttemptedFromNotFound() throws {
+        for state in [DaemonRegistration.State.notRegistered, .notFound] {
+            let attempts = RegistrationAttempts()
+            let source = BackgroundItemApprovalSource(
+                bundleURL: inApplications,
+                readState: { state },
+                register: attempts.succeed
+            )
+
+            source.requestApproval()
+
+            #expect(attempts.count == 1, "no registration attempted from \(state)")
+        }
+    }
+
+    @Test("Nothing is asked of macOS when the daemon is already registered")
+    func registrationIsNotRepeatedOnceRegistered() {
+        for state in [DaemonRegistration.State.enabled, .awaitingApproval] {
+            let attempts = RegistrationAttempts()
+            let source = BackgroundItemApprovalSource(
+                bundleURL: inApplications,
+                readState: { state },
+                register: attempts.succeed
+            )
+
+            source.requestApproval()
+
+            #expect(attempts.count == 0, "registration attempted from \(state)")
+        }
+    }
+
+    /// The acceptance criterion in one test: a refused registration is reported
+    /// as what it was, with the code macOS gave, and never as the instruction to
+    /// move an app that is already where it belongs.
+    @Test("A registration macOS refused surfaces as its own recovery, not as a move-the-app panel")
+    func aRefusedRegistrationIsItsOwnRecovery() throws {
+        let attempts = RegistrationAttempts()
+        let source = BackgroundItemApprovalSource(
+            bundleURL: inApplications,
+            readState: { .notFound },
+            register: { try attempts.fail(code: 4099) }
+        )
+
+        source.requestApproval()
+
+        #expect(attempts.count == 1)
+        #expect(source.approval == .needsRecovery(.unattributed(code: 4099)))
+        #expect(try #require(source.approval.obstacle) != .appNotInApplications)
+    }
+
+    /// A location fact outranks a guess: an app genuinely outside `/Applications`
+    /// keeps that answer even after a registration that could not work fails.
+    @Test("A refusal does not overwrite the one thing Retreat can attribute")
+    func aRefusalDoesNotOverwriteTheLocationFact() {
+        let attempts = RegistrationAttempts()
+        let source = BackgroundItemApprovalSource(
+            bundleURL: inDownloads,
+            readState: { .notFound },
+            register: { try attempts.fail(code: 1) }
+        )
+
+        source.requestApproval()
+
+        #expect(source.approval == .needsRecovery(.appNotInApplications))
+    }
+
+    /// Registration attempts, counted, with either answer macOS can give.
+    @MainActor
+    final class RegistrationAttempts {
+        private(set) var count = 0
+
+        func succeed() {
+            count += 1
+        }
+
+        func fail(code: Int) throws {
+            count += 1
+            throw NSError(domain: "SMAppServiceErrorDomain", code: code)
+        }
     }
 
     // MARK: - Rows
@@ -125,6 +237,39 @@ struct OnboardingSurfaceTests {
         )
 
         #expect(recovery.body.contains("4099"))
+    }
+
+    /// The same rule for the obstacle issue #55 added: macOS said a number, and
+    /// the panel says that number rather than a story about folders.
+    @Test("A not-found extension names the code macOS reported")
+    func aNotFoundExtensionNamesItsCode() {
+        let recovery = PrivilegedComponentRecovery(
+            component: .systemExtension,
+            obstacle: .extensionNotFound(code: 4)
+        )
+
+        #expect(recovery.body.contains("4"))
+        #expect(recovery.destination == .loginItemsAndExtensions)
+    }
+
+    /// Only the two obstacles a person fixes outside System Settings may leave
+    /// the panel — and the step's footer — without a pane. Everything else has
+    /// one, because being sent nowhere is only better than being sent to the
+    /// wrong place.
+    @Test("Exactly the obstacles System Settings cannot fix have no pane")
+    func onlyObstaclesOutsideSystemSettingsHaveNoPane() {
+        for component in PrivilegedComponent.allCases {
+            for obstacle in PrivilegedComponentObstacle.allSampleObstacles {
+                let recovery = PrivilegedComponentRecovery(
+                    component: component,
+                    obstacle: obstacle
+                )
+                let fixedElsewhere =
+                    obstacle == .appNotInApplications || obstacle == .restartRequired
+
+                #expect((recovery.destination == nil) == fixedElsewhere)
+            }
+        }
     }
 
     // MARK: - The end-to-end test's verdict
@@ -247,6 +392,75 @@ struct OnboardingSurfaceTests {
             == SystemSettingsDestination.allCases.count)
     }
 
+    /// macOS 15 is the product's floor, and on Sequoia both approvals live in one
+    /// pane: system extensions left Privacy & Security for General ▸ Login Items
+    /// & Extensions (Apple, HT120363). Retreat sent people to the macOS 14 pane,
+    /// where there is nothing about Retreat to find, and the walkthrough in issue
+    /// #55 was spent scrolling it.
+    ///
+    /// This pins the identifier as well as the words, because the identifier is
+    /// the half no manual step can be relied on to notice: an identifier macOS
+    /// no longer knows opens System Settings at whatever pane it was last on.
+    @Test("One pane, the macOS 15 one, in the link and in every sentence")
+    func theOnlyPaneIsTheMacOS15One() {
+        #expect(SystemSettingsDestination.allCases == [.loginItemsAndExtensions])
+        #expect(
+            SystemSettingsDestination.loginItemsAndExtensions.url.absoluteString
+                == "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
+
+        for line in OnboardingCorpus.everyLine {
+            #expect(
+                !line.contains("Privacy & Security"),
+                "“\(line)” names the pane macOS 14 kept the approval in"
+            )
+        }
+    }
+
+    /// A pane named in the copy and a pane the button opens have to be the same
+    /// pane. They drifted apart once already — the row said Privacy & Security
+    /// while the fix had moved — and nothing noticed.
+    @Test("A recovery that offers a pane names that pane in its steps")
+    func theStepsNameThePaneTheButtonOpens() throws {
+        for component in PrivilegedComponent.allCases {
+            for obstacle in PrivilegedComponentObstacle.allSampleObstacles {
+                let recovery = PrivilegedComponentRecovery(
+                    component: component,
+                    obstacle: obstacle
+                )
+                guard recovery.destination == .loginItemsAndExtensions else { continue }
+
+                #expect(try #require(recovery.openTitle).contains("Login Items & Extensions"))
+                #expect(recovery.steps.contains { $0.contains("Login Items & Extensions") })
+            }
+        }
+    }
+
+    /// Both rows name the pane *and* the row inside it, because "Login Items &
+    /// Extensions" is a long pane to arrive at not knowing what to look for.
+    @Test("A watching row says where in System Settings the approval is")
+    func aWatchingRowNamesThePlaceWithinThePane() {
+        let extensionRow = PrivilegedComponentRow(component: .systemExtension, approval: .waiting)
+        let itemRow = PrivilegedComponentRow(component: .backgroundItem, approval: .waiting)
+
+        #expect(extensionRow.detail.contains("Login Items & Extensions"))
+        #expect(extensionRow.detail.contains("Network Extensions"))
+        #expect(itemRow.detail.contains("Login Items & Extensions"))
+        #expect(itemRow.detail.contains("Allow in the Background"))
+    }
+
+    /// The acknowledgment "Try again" leaves behind is a report, and the two
+    /// things it can report are different sentences — a single "checked" that
+    /// said nothing about the answer would be as uninformative as the silence it
+    /// replaces (issue #55).
+    @Test("Both answers Try again can bring back are said, and said differently")
+    func everyRecheckSaysWhatItFound() {
+        let messages = ApprovalsRecheck.allCases.map(\.message)
+
+        #expect(Set(messages).count == messages.count)
+        #expect(messages.allSatisfy { !$0.isEmpty })
+        #expect(ApprovalsRecheck.answerUnchanged.message.contains("same"))
+    }
+
     // MARK: - The words
 
     /// The whole surface, swept for a way out. Onboarding is the one place a
@@ -335,6 +549,8 @@ enum OnboardingCorpus {
                 )
             }
         }
+
+        lines.append(contentsOf: ApprovalsRecheck.allCases.flatMap(\.everyLine))
 
         return lines
     }

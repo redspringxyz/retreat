@@ -35,14 +35,54 @@ struct SystemExtensionActivationTests {
                 == .superseded)
     }
 
+    /// The bundle location is *injected* everywhere below. A test that read
+    /// `Bundle.main` would be asking where the test runner happens to live, and
+    /// the rule under test is precisely about not confusing one bundle's location
+    /// with another's error.
+    let inApplications = URL(fileURLWithPath: "/Applications/Retreat.app")
+    let inDownloads = URL(fileURLWithPath: "/Users/someone/Downloads/Retreat.app")
+
     @Test("An app outside /Applications is reported as such, not as a mystery")
     func unsupportedLocation() {
         #expect(
-            SystemExtensionActivationBlocker.classifying(error(.unsupportedParentBundleLocation))
-                == .appNotInApplications)
+            SystemExtensionActivationBlocker.classifying(
+                error(.unsupportedParentBundleLocation),
+                bundleAt: inDownloads
+            ) == .appNotInApplications)
+    }
+
+    /// The false diagnosis issue #55 opened on. "Move Retreat to your
+    /// Applications folder" is not something a person running Retreat from
+    /// `/Applications` can do, and ui-spec §2 principle 2 does not let Retreat
+    /// invent the cause it wishes it had.
+    @Test("A location complaint from /Applications is contradicted by reality, so it is not told")
+    func locationComplaintFromApplicationsIsNotRepeated() {
+        let blocker = SystemExtensionActivationBlocker.classifying(
+            error(.unsupportedParentBundleLocation),
+            bundleAt: inApplications
+        )
+
+        #expect(blocker != .appNotInApplications)
         #expect(
-            SystemExtensionActivationBlocker.classifying(error(.extensionNotFound))
-                == .appNotInApplications)
+            blocker
+                == .other(code: OSSystemExtensionError.Code.unsupportedParentBundleLocation.rawValue)
+        )
+    }
+
+    /// `extensionNotFound` and `unsupportedParentBundleLocation` used to be the
+    /// same answer. They are different failures, and only one of them is about
+    /// where the app is.
+    @Test("A not-found extension is its own answer, wherever the app is, and keeps its code")
+    func extensionNotFoundIsNotALocationProblem() {
+        let code = OSSystemExtensionError.Code.extensionNotFound.rawValue
+
+        for bundle in [inApplications, inDownloads] {
+            #expect(
+                SystemExtensionActivationBlocker.classifying(
+                    error(.extensionNotFound),
+                    bundleAt: bundle
+                ) == .extensionNotFound(code: code))
+        }
     }
 
     @Test("An unrecognised blocker keeps its code rather than being flattened")
@@ -78,9 +118,8 @@ struct SystemExtensionActivationTests {
 
     @Test("Running from outside /Applications reports the reason instead of asking")
     func runningOutsideApplicationsReportsTheReason() {
-        let activator = SystemExtensionActivator()
-        let submitted = activator.activateIfSupported(
-            bundleURL: URL(fileURLWithPath: "/Users/someone/Downloads/Retreat.app"))
+        let activator = SystemExtensionActivator(bundleURL: inDownloads)
+        let submitted = activator.activateIfSupported()
 
         #expect(!submitted)
         #expect(activator.state == .blocked(.appNotInApplications))
@@ -88,14 +127,33 @@ struct SystemExtensionActivationTests {
 
     @Test("Observers hear the current state immediately, then every change")
     func observersHearTheCurrentStateAndThenChanges() {
-        let activator = SystemExtensionActivator()
+        let activator = SystemExtensionActivator(bundleURL: inDownloads)
         let seen = Recorder()
         activator.observe { seen.append($0) }
 
-        _ = activator.activateIfSupported(
-            bundleURL: URL(fileURLWithPath: "/Users/someone/Downloads/Retreat.app"))
+        _ = activator.activateIfSupported()
 
         #expect(seen.values == [.notRequested, .blocked(.appNotInApplications)])
+    }
+
+    /// The whole path, from what macOS handed the delegate to what the checklist
+    /// will read — because the cross-check is only worth anything if the
+    /// activator consults it with the bundle it is actually running from.
+    @Test("A failure is classified against the activator's own bundle")
+    func failureIsClassifiedAgainstTheActivatorsOwnBundle() {
+        let request = OSSystemExtensionRequest.activationRequest(
+            forExtensionWithIdentifier: SystemExtensionActivator.providerBundleIdentifier,
+            queue: .main
+        )
+        let complaint = error(.unsupportedParentBundleLocation)
+
+        let installed = SystemExtensionActivator(bundleURL: inApplications)
+        installed.request(request, didFailWithError: complaint)
+        #expect(installed.state != .blocked(.appNotInApplications))
+
+        let downloaded = SystemExtensionActivator(bundleURL: inDownloads)
+        downloaded.request(request, didFailWithError: complaint)
+        #expect(downloaded.state == .blocked(.appNotInApplications))
     }
 
     @Test("Only settled states end the wait")
