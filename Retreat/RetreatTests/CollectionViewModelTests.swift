@@ -424,4 +424,67 @@ struct CollectionViewModelTests {
 
         #expect(store.website(for: domain("bbc.com")) != nil)
     }
+
+    // MARK: - Acting again on a confirmation the model already cleared
+
+    /// Issue #72's teardown window, at the level this target can reach it: a
+    /// sheet is still on screen for a moment after the view model clears the
+    /// state behind it, so every confirm and cancel has to survive arriving
+    /// twice. What no test here can reach is whether SwiftUI re-evaluates that
+    /// sheet's body in the window — see `docs/design/ui-spec.md` § 17.
+    @Test func confirmingAnAdditionTwiceAddsOneWebsite() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "reddit.com/r/all"
+        viewModel.submitDraftWebsite()
+        viewModel.confirmPendingAddition()
+        #expect(viewModel.pendingAddition == nil)
+
+        viewModel.confirmPendingAddition()
+
+        #expect(store.websites.map(\.domain.name) == ["reddit.com"])
+        #expect(viewModel.duplicateNotice == nil, "the second confirm is not a duplicate add")
+    }
+
+    @Test func cancellingAnAdditionAfterItWasConfirmedStagesNothingNew() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "reddit.com/r/all"
+        viewModel.submitDraftWebsite()
+        viewModel.confirmPendingAddition()
+        viewModel.cancelPendingAddition()
+
+        #expect(viewModel.pendingAddition == nil)
+        #expect(store.websites.count == 1)
+    }
+
+    @Test func confirmingAGroupDeletionTwiceDeletesOneGroup() throws {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let social = try #require(store.groups.first { $0.name == "Social" })
+
+        viewModel.requestGroupDeletion(social.id)
+        viewModel.confirmGroupDeletion()
+        #expect(viewModel.pendingGroupDeletion == nil)
+
+        viewModel.confirmGroupDeletion()
+
+        #expect(store.groups.map(\.name) == ["News", "Video"])
+    }
+
+    @Test func confirmingAWebsiteDeletionTwiceRemovesOneWebsite() {
+        let store = SampleCollection.populatedStore()
+        let viewModel = makeViewModel(store: store)
+        let before = store.websites.count
+
+        viewModel.requestWebsiteDeletion(domain("reddit.com"))
+        viewModel.confirmWebsiteDeletion()
+        #expect(viewModel.pendingWebsiteDeletion == nil)
+
+        viewModel.confirmWebsiteDeletion()
+
+        #expect(store.websites.count == before - 1)
+    }
 }

@@ -26,6 +26,15 @@ struct CollectionWindow: View {
     /// Opens ticket 0012's onboarding flow from the setup gate.
     var onFinishSetup: () -> Void = {}
 
+    /// What the two editable sheets read while the view model is clearing the
+    /// state behind them. Both sheets write back into their staged value, so
+    /// neither can be reduced to the value snapshot `quittableSheet(item:)`
+    /// hands over — and a force-unwrapping projection over state the model nils
+    /// mid-update is what crashed adding a Website (issue #72). See
+    /// ``StagedPresentation``.
+    @State private var stagedAddition = StagedPresentation<PendingWebsiteAddition>()
+    @State private var stagedGroupDeletion = StagedPresentation<PendingGroupDeletion>()
+
     var body: some View {
         VStack(spacing: 0) {
             if let gate = viewModel.setupGate {
@@ -60,8 +69,12 @@ struct CollectionWindow: View {
         // `quittableSheet` rather than `.sheet` on all three, for the reason
         // given in `QuittableSheet.swift`: a window-modal sheet would otherwise
         // refuse a quit — and a logout — before Retreat was asked (issue #55).
+        // The two `isPresented:` sheets bind through ``StagedPresentation``
+        // rather than through `Binding($viewModel.…)`: the projection SwiftUI
+        // builds for that force-unwraps on every read, and the view model clears
+        // both of these optionals while the sheet is still on screen (issue #72).
         .quittableSheet(isPresented: $viewModel.pendingAddition.isPresent()) {
-            if let addition = Binding($viewModel.pendingAddition) {
+            if let addition = stagedAddition.binding(into: $viewModel.pendingAddition) {
                 AddWebsiteSheet(
                     addition: addition,
                     onCancel: viewModel.cancelPendingAddition,
@@ -70,7 +83,7 @@ struct CollectionWindow: View {
             }
         }
         .quittableSheet(isPresented: $viewModel.pendingGroupDeletion.isPresent()) {
-            if let deletion = Binding($viewModel.pendingGroupDeletion) {
+            if let deletion = stagedGroupDeletion.binding(into: $viewModel.pendingGroupDeletion) {
                 DeleteGroupSheet(
                     deletion: deletion,
                     onCancel: viewModel.cancelGroupDeletion,

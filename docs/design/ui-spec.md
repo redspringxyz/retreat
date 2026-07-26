@@ -218,3 +218,34 @@ Nothing else. No progress notifications, no encouragement, no blocked-attempt al
 5. **Group assignment interaction** — fastest natural pattern for many-to-many membership in a Mac list UI.
 6. **Menu bar iconography** — three-state legibility (Idle / Active / Degraded) at menu-bar size, light and dark.
 7. **Expiry moment** — acknowledging completion respectfully with zero gamification.
+
+## 17. Manual verification checklist — the collection window's dialogs under live status churn
+
+**Nothing below has been observed yet. This is the checklist, not a record.**
+Every row is an expectation derived from the code and its automated tests.
+Replace the Expected column with observations — dated — once someone has run it.
+
+Every case needs a **running daemon**, and that is the whole point of the
+section. Each of these dialogs is driven by an optional the view model clears at
+the moment the dialog is answered, and each is presented from the same scene as
+the enforcement ribbon. In previews and tests nothing else invalidates that
+scene while a dialog is closing; with a daemon attached, `DaemonStatus` pushes
+arrive continuously, and one landing between "the model cleared the optional"
+and "the sheet finished dismissing" makes SwiftUI evaluate the sheet's body once
+more over nil. That is issue #72 — `EXC_BREAKPOINT` in
+`BindingOperations.ForceUnwrapping.get`, on the first live walkthrough, from
+adding a Website. `StagedPresentation` and its unit tests pin the binding that
+body is handed; **the re-evaluation itself is only provable in the composed
+scene graph, which nothing automated here assembles.** These cases are that
+coverage.
+
+| # | Case | Steps | Expected |
+|---|---|---|---|
+| 1 | Add a Website, repeatedly | With the daemon running and Retreat Idle, add ten Websites in a row, pressing Add Website the instant the sheet appears | Every one lands, the sheet closes each time, and Retreat does not crash. This is the exact repro on issue #72 |
+| 2 | Add a Website during a Commitment | Start a Commitment, then add several Websites from the same window | Same as case 1, with the edit hint staying put. Active status pushes are the most frequent, so this is the harshest version of case 1 |
+| 3 | The subdomain choice, changed late | Add `old.reddit.com`, switch between the two candidates several times, then confirm | The card and the explanation follow every switch; the Website saved is the one selected at the press |
+| 4 | Cancel the add sheet | Open the add sheet and press Cancel (and again with Escape) | The sheet closes, nothing is saved, and the draft field keeps what was typed |
+| 5 | Delete Group with the opt-in toggled late | Open Delete Group, toggle the opt-in on and off a few times, then confirm | The dialog's paragraph changes with every toggle, and what is deleted matches the state at the press |
+| 6 | Delete Website in an active Scope | With a Commitment running, remove a Website the Scope covers | The stays-blocked warning appears, and confirming closes the dialog without a crash |
+| 7 | Rename a Group | Rename a Group from the sidebar context menu, then rename it again immediately | Both renames land; Cancel leaves the name alone |
+| 8 | Answer a dialog while the status is moving | Time a confirm to land within a second of a status transition — an expiry, or a `dev-daemon.sh` push into Degraded | The dialog closes, the action lands once, and the ribbon or status card updates behind it. A crash here is issue #72 returning |
