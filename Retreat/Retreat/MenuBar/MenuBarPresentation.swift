@@ -19,7 +19,7 @@ import RetreatIPC
 /// runs. There is no branch here that could produce a second Commitment
 /// (ADR 0004, 0006).
 struct MenuBarPresentation: Hashable, Sendable {
-    /// Which fill the enclosure glyph is drawn with (App Map decision #6).
+    /// Which fill the cairn glyph is drawn with.
     let glyph: MenuBarGlyph
 
     /// The compact clock printed beside the glyph in the menu bar itself, or

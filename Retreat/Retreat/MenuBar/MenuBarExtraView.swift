@@ -31,7 +31,7 @@ struct MenuBarStatusLabel: View {
     }
 }
 
-/// What sits in the menu bar: one enclosure glyph, plus the remaining time when
+/// What sits in the menu bar: Retreat's cairn glyph, plus the remaining time when
 /// a Commitment is running (Hard States D2).
 ///
 /// The glyph is a template image, so macOS tints it for the current appearance
@@ -207,10 +207,10 @@ private struct MenuBarEntryStyle: ButtonStyle {
 // Debug-only; none of this ships.
 #if DEBUG
 
-/// The four glyph states side by side, at menu bar size — the contact sheet the
-/// acceptance criterion's screenshots are taken from. Switch the preview to
-/// dark to check the other appearance.
-#Preview("Menu bar glyph — four states") {
+/// The four product states side by side, at menu bar size — the contact sheet
+/// the acceptance criterion's screenshots are taken from. Setup and Degraded
+/// share their glyph. Switch the preview to dark to check the other appearance.
+#Preview("Menu bar glyph — four product states") {
     HStack(spacing: 26) {
         ForEach(MenuBarGlyph.allCases, id: \.self) { glyph in
             VStack(spacing: 8) {

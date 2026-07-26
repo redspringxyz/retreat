@@ -15,10 +15,10 @@ import Testing
 /// nothing left for them to catch that these assertions would have missed.
 ///
 /// **Legibility is coverage.** Each state is read back as real pixels from the
-/// shipping drawing, and the design rule — one enclosure, state by fill — is
-/// asserted as an ordering: solid is the most ink, the hatch is between, the
-/// outlines are the least, and the dashed setup outline is less than the whole
-/// one. A mark that filled the box or nearly vanished would fail the band.
+/// shipping drawing, and the design rule — one cairn, state by fill — is
+/// asserted as an ordering: solid is the most ink, the shared Setup/Degraded
+/// hatch is between, and the Idle outline is the least. A mark that filled the
+/// box or nearly vanished would fail the band.
 @MainActor
 struct MenuBarGlyphTests {
     /// Menu bar heights vary; the mark has to hold up across the range.
@@ -33,8 +33,8 @@ struct MenuBarGlyphTests {
         }
     }
 
-    /// App Map decision #6: one enclosure, state by fill.
-    @Test func theFourStatesAreOrderedByHowMuchOfTheEnclosureIsFilled() {
+    /// One cairn, three treatments across four states.
+    @Test func theThreeTreatmentsAreOrderedByHowMuchOfTheCairnIsFilled() {
         for size in sizes {
             let coverage = Dictionary(
                 uniqueKeysWithValues: MenuBarGlyph.allCases.map {
@@ -44,7 +44,7 @@ struct MenuBarGlyphTests {
 
             #expect(coverage[.active]! > coverage[.degraded]!, "at \(size) pt")
             #expect(coverage[.degraded]! > coverage[.idle]!, "at \(size) pt")
-            #expect(coverage[.idle]! > coverage[.setup]!, "at \(size) pt")
+            #expect(coverage[.degraded]! == coverage[.setup]!, "at \(size) pt")
         }
     }
 
@@ -60,9 +60,9 @@ struct MenuBarGlyphTests {
         }
     }
 
-    /// The middle of the enclosure is where the state is read from: empty,
+    /// The middle stone is where the state is read from: empty,
     /// filled, or textured.
-    @Test func theCentreOfTheEnclosureTellsTheStatesApart() {
+    @Test func theCentreOfTheCairnTellsTheStatesApart() {
         for size in sizes {
             let centre = Dictionary(
                 uniqueKeysWithValues: MenuBarGlyph.allCases.map {
@@ -72,34 +72,39 @@ struct MenuBarGlyphTests {
 
             #expect(centre[.active]! > 0.95, "Active is not solid at \(size) pt")
             #expect(centre[.idle]! < 0.02, "Idle is not hollow at \(size) pt")
-            #expect(centre[.setup]! < 0.02, "setup is not hollow at \(size) pt")
 
-            // The hatch: neither empty nor solid, which is what makes Degraded
-            // legible with the colour taken away (ticket 0011).
+            // The shared hatch: neither empty nor solid, which is what makes
+            // Setup and Degraded legible with the colour taken away.
             #expect(centre[.degraded]! > 0.15, "the Degraded hatch is too sparse at \(size) pt")
             #expect(centre[.degraded]! < 0.85, "the Degraded hatch reads as solid at \(size) pt")
+            #expect(centre[.setup]! == centre[.degraded]!, "Setup does not use the Degraded hatch")
         }
     }
 
-    /// Ordering alone would not catch two states drawn the same way with a
-    /// little more ink; the rasters have to actually differ.
-    @Test func noTwoStatesDrawTheSameMark() {
-        let rasters = MenuBarGlyph.allCases.map { $0.raster(pointSize: 18).alpha }
+    /// Setup and Degraded intentionally share the hatch; the other two
+    /// treatments remain visually distinct.
+    @Test func setupAndDegradedUseTheSameGlyph() {
+        let setup = MenuBarGlyph.setup.raster(pointSize: 18).alpha
+        let idle = MenuBarGlyph.idle.raster(pointSize: 18).alpha
+        let active = MenuBarGlyph.active.raster(pointSize: 18).alpha
+        let degraded = MenuBarGlyph.degraded.raster(pointSize: 18).alpha
 
-        for (index, raster) in rasters.enumerated() {
-            for other in rasters[(index + 1)...] {
-                #expect(raster != other)
-            }
-        }
+        #expect(setup == degraded)
+        #expect(active != idle)
+        #expect(degraded != idle)
+        #expect(active != degraded)
     }
 
-    /// The whole point of one enclosure: every state paints the same border, so
-    /// what changes between them is only the fill.
-    @Test func everyStateDrawsTheSameEnclosure() {
+    /// A missing stone turns the mark into an unrelated pebble or lozenge.
+    @Test func everyStateDrawsAllThreeStones() {
         for glyph in MenuBarGlyph.allCases {
             let raster = glyph.raster(pointSize: 18)
 
-            #expect(raster.borderCoverage > 0.4, "\(glyph) does not draw the enclosure")
+            for (index, coverage) in raster.stoneCoverage.enumerated() {
+                // An outlined stone naturally covers much less of its bounding
+                // box than a filled one, especially for the small top stone.
+                #expect(coverage > 0.02, "\(glyph) does not draw stone \(index + 1)")
+            }
         }
     }
 }

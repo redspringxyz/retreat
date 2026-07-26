@@ -60,11 +60,12 @@ asserts the premise, so the detection cannot quietly stop working.
 
 ## The glyph
 
-One enclosure — a rounded square — drawn in four fills (App Map decision #6):
+The Retreat cairn — three stones — drawn with three treatments across four
+product states:
 
 | State | Fill |
 |---|---|
-| Setup incomplete | dashed outline |
+| Setup incomplete | diagonal hatch (same as Degraded) |
 | Idle | outline |
 | Active | solid, with the remaining time beside it |
 | Degraded | the same diagonal hatch the window's Degraded surfaces carry |
@@ -72,19 +73,16 @@ One enclosure — a rounded square — drawn in four fills (App Map decision #6)
 Expiry uses the Idle outline: nothing is running, and the *menu* carries the
 brief reflection in words.
 
-**The setup fill is a substitution and should be reviewed.** The App Map's matrix
-asks for a setup state but the design files pick no drawing for it — the hi-fi
-pass that was to compare candidate glyphs has not happened. A dashed outline is
-the simplest candidate that follows the rule the other three follow: same
-enclosure, different fill, legible without colour. `MenuBarGlyph.setup` is the
-one line to change if the hi-fi pass lands elsewhere.
+Setup and Degraded intentionally share the hatched cairn. Their product state
+is still named in the menu content.
 
 Every state is drawn as a **template image** — coverage only, no colour — so
 AppKit tints it for the current appearance and inverts it while the item is
 highlighted. That is what makes one drawing correct in light *and* dark.
 `MenuBarGlyphTests` reads the real pixels back and asserts the design rule as an
-ordering (solid > hatched > outline > dashed), a legible band of ink at 16, 18
-and 22 pt, a centre that is solid / hollow / textured, and four distinct rasters.
+ordering (solid > hatched > outline, with Setup equal to Degraded), a legible band
+of ink at 16, 18 and 22 pt, a centre that is solid / hollow / textured, all
+three stones present, and three distinct treatments across four product states.
 
 ## The entries
 
@@ -147,8 +145,8 @@ Cases 6–8 need the signed build and a real login item. `Scripts/release.sh`
 
 | # | Case | Steps | Expected |
 |---|---|---|---|
-| 1 | Four states at 18 pt, light | Force each state (no daemon → setup; daemon idle → Idle; start a Commitment → Active; `dev-daemon.sh` into Degraded), screenshot the menu bar each time | Four visibly different marks; the hatch reads as texture, not as a smudge |
-| 2 | Four states at 18 pt, dark | Repeat in Dark Mode, and again with the item click-highlighted | Same four marks, inverted by AppKit; nothing washes out |
+| 1 | Four states at 18 pt, light | Force each state (no daemon → setup; daemon idle → Idle; start a Commitment → Active; `dev-daemon.sh` into Degraded), screenshot the menu bar each time | Setup and Degraded share the hatched cairn; Idle is outlined; Active is solid; the hatch reads as texture, not as a smudge |
+| 2 | Four states at 18 pt, dark | Repeat in Dark Mode, and again with the item click-highlighted | Same state-to-treatment mapping, inverted by AppKit; nothing washes out |
 | 3 | Live time, window closed | Start a Commitment, ⌘W the window, watch the menu bar for three minutes | The number beside the glyph counts down every minute; no window is open |
 | 4 | Live time, app frontmost elsewhere | Same, with Retreat not the active app | Unchanged — the ticker belongs to the process |
 | 5 | No second Commitment | With a Commitment running, open the menu | "View status & strengthen", no start entry; following it opens the strengthen chooser |

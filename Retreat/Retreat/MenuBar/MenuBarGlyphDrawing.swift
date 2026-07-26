@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// How the enclosure is drawn, at any size, in every state.
+/// How the cairn is drawn, at any size, in every state.
 ///
 /// **Template images, not colours.** The glyph paints coverage and nothing else,
 /// and the `NSImage` is marked as a template — so AppKit tints it for the
@@ -21,38 +21,61 @@ extension MenuBarGlyph {
     /// The macOS menu bar's icon size.
     static let menuBarPointSize: CGFloat = 18
 
-    /// The one place the enclosure's proportions live, so the drawing and the
+    /// The one place the cairn's proportions live, so the drawing and the
     /// measurements that check it cannot drift apart.
-    ///
-    /// The numbers are the Hard States D2 wireframe's, expressed as fractions of
-    /// the icon size: an 18 pt box holding a 15 pt rounded square with a 1.5 pt
-    /// border and a 4 pt corner radius.
     struct Geometry {
         let pointSize: CGFloat
 
-        var inset: CGFloat { pointSize * 1.5 / 18 }
-        var lineWidth: CGFloat { max(1, pointSize * 1.5 / 18) }
-        var cornerRadius: CGFloat { pointSize * 4 / 18 }
-        var hatchSpacing: CGFloat { max(1.5, pointSize * 2.5 / 18) }
-        var hatchLineWidth: CGFloat { max(0.75, pointSize * 0.9 / 18) }
+        private var scale: CGFloat { pointSize / 18 }
 
-        /// The enclosure itself — the outer edge of its border.
-        var enclosure: CGRect {
-            CGRect(x: inset, y: inset, width: pointSize - 2 * inset, height: pointSize - 2 * inset)
+        var lineWidth: CGFloat { max(0.85, pointSize * 1.0 / 18) }
+        var hatchSpacing: CGFloat { max(2.2, pointSize * 2.8 / 18) }
+        var hatchLineWidth: CGFloat { max(0.6, pointSize * 0.7 / 18) }
+
+        /// Bottom, middle, top: the same three-stone silhouette as the app icon,
+        /// simplified only as much as an 18 pt template image requires.
+        var stoneFrames: [CGRect] {
+            [
+                CGRect(x: 1.5, y: 1.8, width: 15.0, height: 4.6),
+                CGRect(x: 3.7, y: 7.0, width: 11.3, height: 4.0),
+                CGRect(x: 6.0, y: 12.0, width: 6.8, height: 3.5),
+            ].map {
+                CGRect(
+                    x: $0.minX * scale,
+                    y: $0.minY * scale,
+                    width: $0.width * scale,
+                    height: $0.height * scale
+                )
+            }
         }
 
-        /// The path the border is stroked along, half a line width inside the
-        /// enclosure so the stroke lands on it rather than straddling it.
-        var strokedRect: CGRect { enclosure.insetBy(dx: lineWidth / 2, dy: lineWidth / 2) }
+        var stones: [CGPath] {
+            let angles: [CGFloat] = [0, -3.5, -11]
+            return zip(stoneFrames, angles).map {
+                rotatedEllipse(in: $0.0, degrees: $0.1)
+            }
+        }
 
-        /// What the border encloses: where the fill goes, and where the state is
-        /// read from.
-        var interior: CGRect { enclosure.insetBy(dx: lineWidth, dy: lineWidth) }
+        var markBounds: CGRect {
+            stoneFrames.dropFirst().reduce(stoneFrames[0]) { $0.union($1) }
+        }
 
-        /// The middle of the interior — empty in the outline states, solid in
-        /// Active, textured in Degraded.
+        /// A quiet patch inside the middle stone, away from its outline. State
+        /// is read here as empty, solid, or textured.
         var centre: CGRect {
-            interior.insetBy(dx: interior.width / 3, dy: interior.height / 3)
+            let middle = stoneFrames[1]
+            return middle.insetBy(dx: middle.width * 0.32, dy: middle.height * 0.28)
+        }
+
+        private func rotatedEllipse(in rect: CGRect, degrees: CGFloat) -> CGPath {
+            var transform = CGAffineTransform(
+                translationX: rect.midX,
+                y: rect.midY
+            )
+            transform = transform
+                .rotated(by: degrees * .pi / 180)
+                .translatedBy(x: -rect.midX, y: -rect.midY)
+            return CGPath(ellipseIn: rect, transform: &transform)
         }
     }
 
@@ -108,7 +131,7 @@ extension MenuBarGlyph {
         return context.makeImage()
     }
 
-    /// Draws the enclosure and this state's fill. Coverage only — the colour is
+    /// Draws the cairn and this state's fill. Coverage only — the colour is
     /// always opaque black, which a template image reads as "ink here".
     func draw(in context: CGContext, geometry: Geometry) {
         context.saveGState()
@@ -118,66 +141,41 @@ extension MenuBarGlyph {
         context.setFillColor(ink)
         context.setStrokeColor(ink)
 
-        let enclosure = CGPath(
-            roundedRect: geometry.enclosure,
-            cornerWidth: geometry.cornerRadius,
-            cornerHeight: geometry.cornerRadius,
-            transform: nil
-        )
-        let border = CGPath(
-            roundedRect: geometry.strokedRect,
-            cornerWidth: max(0, geometry.cornerRadius - geometry.lineWidth / 2),
-            cornerHeight: max(0, geometry.cornerRadius - geometry.lineWidth / 2),
-            transform: nil
-        )
+        let stones = geometry.stones
 
         switch self {
         case .active:
-            // Solid: the whole enclosure is filled, border and all.
-            context.addPath(enclosure)
+            stones.forEach(context.addPath)
             context.fillPath()
 
         case .idle:
-            stroke(border, in: context, geometry: geometry)
+            stroke(stones, in: context, geometry: geometry)
 
-        case .setup:
-            // The same border, dashed — an enclosure not yet closed. See the
-            // note on ``MenuBarGlyph/setup``: this is a substitution for a
-            // drawing the design files never picked.
-            context.setLineDash(
-                phase: 0,
-                lengths: [geometry.hatchSpacing, geometry.hatchSpacing * 0.8]
-            )
-            stroke(border, in: context, geometry: geometry)
-
-        case .degraded:
-            stroke(border, in: context, geometry: geometry)
-            hatch(inside: geometry.interior, in: context, geometry: geometry)
+        case .setup, .degraded:
+            hatch(inside: geometry.markBounds, clippingTo: stones, in: context, geometry: geometry)
+            stroke(stones, in: context, geometry: geometry)
         }
     }
 
-    private func stroke(_ path: CGPath, in context: CGContext, geometry: Geometry) {
+    private func stroke(_ paths: [CGPath], in context: CGContext, geometry: Geometry) {
         context.setLineWidth(geometry.lineWidth)
-        context.addPath(path)
+        paths.forEach(context.addPath)
         context.strokePath()
     }
 
     /// The same 45° stripes ``DiagonalHatch`` draws in the window, sloping the
-    /// same way, clipped to what the enclosure holds.
-    private func hatch(inside rect: CGRect, in context: CGContext, geometry: Geometry) {
+    /// same way, clipped to the three stones.
+    private func hatch(
+        inside rect: CGRect,
+        clippingTo paths: [CGPath],
+        in context: CGContext,
+        geometry: Geometry
+    ) {
         guard rect.width > 0, rect.height > 0 else { return }
         context.saveGState()
         defer { context.restoreGState() }
 
-        let corner = max(0, geometry.cornerRadius - geometry.lineWidth)
-        context.addPath(
-            CGPath(
-                roundedRect: rect,
-                cornerWidth: corner,
-                cornerHeight: corner,
-                transform: nil
-            )
-        )
+        paths.forEach(context.addPath)
         context.clip()
         context.setLineWidth(geometry.hatchLineWidth)
         context.setLineDash(phase: 0, lengths: [])
@@ -211,24 +209,12 @@ struct MenuBarGlyphRaster {
     /// The share of the icon's whole box that carries ink.
     var coverage: Double { mean(over: CGRect(x: 0, y: 0, width: side, height: side)) }
 
-    /// The share of the middle of the enclosure that carries ink.
+    /// The share of the middle stone's quiet centre that carries ink.
     var centreCoverage: Double { mean(over: geometry.centre) }
 
-    /// The share of the enclosure's border ring that carries ink — how much of
-    /// the shared enclosure this state actually draws.
-    var borderCoverage: Double {
-        let outer = geometry.enclosure
-        let inner = geometry.interior
-        var covered = 0.0
-        var counted = 0.0
-        for (index, value) in alpha.enumerated() {
-            let point = point(at: index)
-            guard outer.contains(point), !inner.contains(point) else { continue }
-            covered += value
-            counted += 1
-        }
-        return counted == 0 ? 0 : covered / counted
-    }
+    /// Coverage within each stone's band, bottom to top. Every state must leave
+    /// all three visible or the mark stops reading as Retreat's cairn.
+    var stoneCoverage: [Double] { geometry.stoneFrames.map(mean) }
 
     private var side: CGFloat { geometry.pointSize }
 
