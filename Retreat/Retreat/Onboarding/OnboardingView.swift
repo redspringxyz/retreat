@@ -190,7 +190,8 @@ enum OnboardingPreviewFixtures {
         outcome: EnforcementTestOutcome = .passed,
         testDuration: Duration = .zero,
         status: EnforcementStatus = .setupIncomplete,
-        offersLaunchAtLogin: Bool = true
+        offersLaunchAtLogin: Bool = true,
+        recheckLinger: Duration = .seconds(6)
     ) -> OnboardingModel {
         OnboardingModel(
             systemExtension: StubSystemExtensionApproval(approval: systemExtension),
@@ -198,7 +199,8 @@ enum OnboardingPreviewFixtures {
             enforcementTest: StubEnforcementTest(outcome: outcome, duration: testDuration),
             enforcement: StubEnforcementStatusSource(status: status),
             settings: RecordedSystemSettings(),
-            launchAtLogin: offersLaunchAtLogin ? StubLaunchAtLogin() : nil
+            launchAtLogin: offersLaunchAtLogin ? StubLaunchAtLogin() : nil,
+            recheckLinger: recheckLinger
         )
     }
 
@@ -269,6 +271,22 @@ enum OnboardingPreviewFixtures {
             backgroundItem: .waiting
         )
     )
+}
+
+/// The beat "Try again" leaves, on the surface it has to be read against. It was
+/// reported as an unreadable flash of grey (issue #59): the lifetime is fixed in
+/// the model, and this is the half a person's eyes have to settle for.
+#Preview("Step 2 — Recovery, with the Try-again beat") {
+    @Previewable @State var model = OnboardingPreviewFixtures.model(
+        systemExtension: .needsRecovery(.extensionNotFound(code: 4)),
+        backgroundItem: .waiting,
+        recheckLinger: .seconds(600)
+    )
+    OnboardingView(model: model)
+        .task {
+            model.begin()
+            model.tryApprovalsAgain()
+        }
 }
 
 #Preview("Step 2 — Recovery, no record of the background item") {

@@ -204,13 +204,33 @@ struct PrivilegedComponentRecoveryView: View {
             // The acknowledgment sits under the button that earned it, and
             // fades on its own. Pressing Try again and seeing nothing at all
             // was how this button came to read as broken (issue #55).
+            //
+            // It is the feedback for the only safe action on this panel, so it
+            // is drawn to be read: full-contrast text at the size of the
+            // numbered steps, on its own amber card — the same treatment
+            // ``DegradedHint`` gives a line that has to survive an amber
+            // surface. As 11.5 pt `.secondary` over that surface it was
+            // reported as unreadable in the moment it appeared (issue #59).
             if let recheck {
-                Text(recheck.message)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
-                    .accessibilityAddTraits(.updatesFrequently)
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    // Never a checkmark: the beat reports that Retreat asked,
+                    // and a tick would read as an approval it cannot grant.
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text(recheck.message)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
+                .background(
+                    DegradedStyle.tint.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 7)
+                )
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.updatesFrequently)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: recheck)

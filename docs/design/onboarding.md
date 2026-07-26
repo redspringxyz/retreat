@@ -110,9 +110,38 @@ call that could create the record or return a real reason it cannot.
 Detection never stops, so asking macOS again usually changes nothing, and
 `apply()`'s equality guard meant nothing on screen moved — the button read as
 broken. It now leaves an `ApprovalsRecheck` beat on the panel ("Checked just now —
-macOS still reports the same thing"), which fades, and which live detection clears
-the moment a row moves underneath it. It reports; it never asserts. Nothing there
-can flip a row: only macOS granting the approval does that.
+macOS still reports the same thing"), which lingers six seconds and then fades. It
+reports; it never asserts. Nothing there can flip a row: only macOS granting the
+approval does that.
+
+**The beat belongs to the panel, not to the rows.** Its first lifetime rule was
+"a row moving clears it", which is honest in intent and was triggered by the
+button's own re-request: `activate()` goes to `.requesting`, the observer hop is a
+`Task`, so a tick after the press the row leaves `needsRecovery` for `waiting`,
+the beat is erased, and macOS's failure returns the row to the same obstacle
+moments later. Six seconds of linger came out as one runloop pass of grey text
+(issue #59). So the lifetime is tied to the *identity* of the shown recovery —
+`recheckSubject`, the `(component, obstacle)` the press belonged to — and exactly
+three things end it:
+
+- the component it was about becoming **approved**;
+- a **different** recovery taking the panel's place (that beat would be describing
+  a screen nobody is looking at);
+- the linger running out, guarded by `recheckGeneration` so an earlier press's
+  fade cannot clear a later press's beat.
+
+A round trip that ends where it started — `needsRecovery` → `waiting` → the same
+`needsRecovery` — is not one of them. `OnboardingFlowTests` pins that shape with
+`DeferredSystemExtensionApproval`, a double with the real activator's *timing*:
+the request is taken and answered on later turns, which the synchronous stubs
+cannot reproduce and which is why nothing caught this.
+
+Its rendering is part of the fix. At 11.5 pt `.secondary` over the amber recovery
+surface it was reported as hard to read even before it flashed, so it is now
+full-contrast text at the size of the numbered steps on its own amber card — the
+treatment `DegradedHint` uses for a line that has to survive that surface — with
+an `arrow.clockwise` mark. Deliberately never a checkmark: this is feedback that
+Retreat *asked*, and a tick would read as an approval it cannot grant.
 
 ### The sheet fits or scrolls
 
@@ -249,10 +278,11 @@ machine" is case 1 and cannot be closed until that build exists.**
 | 13 | No skip | Try every control on every state of steps 2–4 | Nothing anywhere completes setup without a passing test; closing the sheet leaves the gate down |
 | 14 | Launch at login | Turn the switch on at step 4, then check Settings | Settings shows it on; turning it off in System Settings and reopening Settings corrects it (ticket 0013's rule) |
 | 15 | Nothing is clipped | Walk all four steps, with a recovery panel showing on step 2, at the default text size and at the largest accessibility text size | Every control is visible and clickable; the title bar and the step's footer stay put and the body scrolls under them. This is the case that would have caught issue #55's clipped footer |
-| 16 | The "Try again" beat | With a recovery panel showing and nothing changed in System Settings, press "Try again" | A "Checked just now — macOS still reports the same thing" line appears under the button and fades; no row changes, nothing is marked approved |
+| 16 | The "Try again" beat | With a recovery panel showing and nothing changed in System Settings, press "Try again" | A "Checked just now — macOS still reports the same thing" line appears under the button, **stays readable for about six seconds** — full-contrast text on its own amber card, not a grey flash — and then fades; no row changes, nothing is marked approved. This is issue #59, and it needs a real activation: the re-request's round trip through `waiting` is what erased the beat, and no stub reproduces it |
 | 17 | A stale developer record | On a Mac whose Background Task Management holds a disabled record for this developer (`sfltool dumpbtm`), reach step 2 | The "macOS has no record of Retreat's background item" panel — never "move it to Applications" — and Retreat has *attempted* registration (a `notFound` state no longer blocks the attempt) |
 | 18 | Quitting with the sheet open | With onboarding on screen, press ⌘Q; then repeat during an active Commitment | Retreat quits without ceremony; during a Commitment the story 57 confirmation appears over the sheet. See `docs/enforcement/lifecycle.md` cases 13–15 (issue #55, defect 8) |
 | 19 | The not-found extension's steps are followable | Reach the "macOS couldn’t find Retreat’s system extension" panel, then follow its steps in order on that Mac | Step 1 is the restart and it is doable as written; step 2's look at Login Items & Extensions survives the section being **absent**, which is the normal case (issue #58). Nothing in the panel asks for a row that is not on screen |
+| 20 | The beat over a real round trip | With a recovery panel showing, press "Try again" and watch the checklist row as well as the beat | The row may flicker to "watching…" and come back to "Needs a hand" — and the beat stays put through it. A beat that vanishes as the row moves is issue #59 returning |
 
 ## Seams left
 
@@ -265,6 +295,11 @@ machine" is case 1 and cannot be closed until that build exists.**
   automated tests reach the layout container and the one line of AppKit
   respectively, not the scene graph they sit in. That gap is how both defects
   shipped.
+- **The Try-again beat's *legibility* is a judgement no test makes.** Its lifetime
+  is pinned in `OnboardingFlowTests` and its words in the copy sweeps; that it can
+  be read on the amber surface within the six seconds it has is cases 16 and 20 and
+  the "with the Try-again beat" preview. Issue #59 was half a timing defect and
+  half a contrast one, and only the first half has a test behind it.
 - **`BackgroundItemApprovalSource` remembers a refused `register()`** because
   `SMAppService.status` reports `notRegistered` afterwards, which is
   indistinguishable from never having asked. If issue #8's privileged-state work
