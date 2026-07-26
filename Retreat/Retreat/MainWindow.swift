@@ -64,13 +64,17 @@ struct MainWindow: View {
         // A request made before this window existed is followed as it appears.
         .task { follow() }
         .onChange(of: router.pending) { follow() }
-        .sheet(item: $activation) { model in
+        // Every one of these is a `quittableSheet`, not a `.sheet`: a
+        // window-modal sheet vetoes `terminate:` before Retreat's own quit
+        // policy is asked, which made ⌘Q do nothing and would have cancelled a
+        // logout (issue #55, `QuittableSheet.swift`).
+        .quittableSheet(item: $activation) { model in
             ActivationFlowView(model: model)
         }
-        .sheet(item: $onboarding) { model in
+        .quittableSheet(item: $onboarding) { model in
             OnboardingView(model: model)
         }
-        .sheet(item: $active.sheet) { sheet in
+        .quittableSheet(item: $active.sheet) { sheet in
             StrengthenSheet(model: active, sheet: sheet)
         }
     }
