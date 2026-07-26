@@ -54,15 +54,42 @@ enum SystemExtensionActivationBlocker: Hashable, Sendable {
     /// requested twice, and not worth telling anyone about.
     case superseded
 
-    /// The extension is not where macOS requires it to be. In practice this is
-    /// an app that has not been moved to /Applications.
+    /// The app is not where macOS requires it to be: a copy of Retreat that has
+    /// not been moved to /Applications.
+    ///
+    /// Only ever reported when the app's location actually supports the claim.
+    /// "Move Retreat to your Applications folder" is an instruction nobody can
+    /// follow from `/Applications`, and ui-spec §2 principle 2 does not allow
+    /// Retreat to invent a cause — so the reality cross-check in
+    /// ``classifying(_:bundleAt:)`` stands between this case and the panel that
+    /// renders it.
     case appNotInApplications
+
+    /// macOS reported that it could not find the extension to activate.
+    ///
+    /// Its own case rather than ``appNotInApplications``: the extension is
+    /// embedded in the app bundle, so on a copy of Retreat that verifiably
+    /// carries it this is not a location problem and Retreat cannot attribute it
+    /// further. The raw code travels with it so what a person is shown, and what
+    /// the log holds, name the same number.
+    case extensionNotFound(code: Int)
 
     /// Anything else, kept as its raw code so a diagnostic can be specific
     /// without this enum having to enumerate every `OSSystemExtensionError`.
     case other(code: Int)
 
-    nonisolated static func classifying(_ error: any Error) -> SystemExtensionActivationBlocker {
+    /// Classifies what macOS returned, cross-checked against where this copy of
+    /// Retreat is actually running.
+    ///
+    /// The cross-check is the point. `unsupportedParentBundleLocation` from an
+    /// app that *is* under `/Applications` is a contradiction, and the honest
+    /// answer to a contradiction is the raw code rather than the tidy story —
+    /// the tidy story here was a numbered fix ("quit Retreat, move it to
+    /// Applications") that its reader had already done.
+    nonisolated static func classifying(
+        _ error: any Error,
+        bundleAt bundleURL: URL = Bundle.main.bundleURL
+    ) -> SystemExtensionActivationBlocker {
         let code = (error as NSError).code
         guard (error as NSError).domain == OSSystemExtensionErrorDomain,
             let known = OSSystemExtensionError.Code(rawValue: code)
@@ -72,7 +99,11 @@ enum SystemExtensionActivationBlocker: Hashable, Sendable {
         switch known {
         case .authorizationRequired: return .approvalRefused
         case .requestSuperseded: return .superseded
-        case .extensionNotFound, .unsupportedParentBundleLocation: return .appNotInApplications
+        case .extensionNotFound: return .extensionNotFound(code: code)
+        case .unsupportedParentBundleLocation:
+            return AppBundleLocation.isUnderApplications(bundleURL)
+                ? .other(code: code)
+                : .appNotInApplications
         default: return .other(code: code)
         }
     }
@@ -100,6 +131,13 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
     nonisolated static let providerBundleIdentifier = "com.redspring.Retreat.filter"
 
     private let bundleIdentifier: String
+
+    /// Where this copy of Retreat is running from. Held rather than read at each
+    /// use so that both the pre-flight location check and the classification of
+    /// what macOS returns are answering about the same bundle — and so a test
+    /// can put the app somewhere without moving anything.
+    private let bundleURL: URL
+
     private let queue: DispatchQueue
     private let log = Logger(subsystem: "com.redspring.Retreat", category: "systemextension")
 
@@ -110,9 +148,11 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
 
     nonisolated init(
         bundleIdentifier: String = SystemExtensionActivator.providerBundleIdentifier,
+        bundleURL: URL = Bundle.main.bundleURL,
         queue: DispatchQueue = DispatchQueue(label: "com.redspring.Retreat.systemextension")
     ) {
         self.bundleIdentifier = bundleIdentifier
+        self.bundleURL = bundleURL
         self.queue = queue
     }
 
@@ -137,11 +177,15 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
     ///
     /// `OSSystemExtensionManager` refuses an app outside `/Applications`, and
     /// Retreat is a direct download that lands in `~/Downloads` (ADR 0008), so
-    /// this is an ordinary first-run state rather than an error. Asking anyway
-    /// would produce an approval prompt that cannot succeed, which is a poor
-    /// thing to show someone before onboarding has explained anything.
+    /// this is an ordinary first-run state rather than something that has gone
+    /// wrong. Asking anyway would produce an approval prompt that cannot
+    /// succeed, which is a poor thing to show someone before onboarding has
+    /// explained anything.
+    ///
+    /// The same question the background item asks, answered by the same
+    /// ``AppBundleLocation`` — see there for why one answer matters.
     nonisolated static func supportsActivation(fromBundleAt url: URL) -> Bool {
-        url.standardizedFileURL.path.hasPrefix("/Applications/")
+        AppBundleLocation.isUnderApplications(url)
     }
 
     /// Submits an activation request if this copy of Retreat is somewhere
@@ -149,7 +193,7 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
     ///
     /// - Returns: whether a request was submitted.
     @discardableResult
-    nonisolated func activateIfSupported(bundleURL: URL = Bundle.main.bundleURL) -> Bool {
+    nonisolated func activateIfSupported() -> Bool {
         guard Self.supportsActivation(fromBundleAt: bundleURL) else {
             transition(to: .blocked(.appNotInApplications))
             return false
@@ -204,8 +248,18 @@ final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate
         _ request: OSSystemExtensionRequest,
         didFailWithError error: any Error
     ) {
-        let blocker = SystemExtensionActivationBlocker.classifying(error)
-        log.error("system extension activation blocked: \(String(describing: blocker))")
+        let reported = error as NSError
+        let blocker = SystemExtensionActivationBlocker.classifying(error, bundleAt: bundleURL)
+        // The raw code as well as the classification: a blocker Retreat cannot
+        // attribute is worth reporting, and a report that says only "blocked"
+        // is worth nothing. This is the line that would have named the real
+        // failure on the first signed-build walkthrough (issue #55).
+        log.error(
+            """
+            system extension activation blocked: \(String(describing: blocker), privacy: .public) \
+            (\(reported.domain, privacy: .public) code \(reported.code, privacy: .public))
+            """
+        )
         transition(to: .blocked(blocker))
     }
 

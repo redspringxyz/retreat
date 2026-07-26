@@ -9,39 +9,42 @@ import Foundation
 /// System Settings, and every step of that walk someone has to make themselves
 /// is a step they can get lost on.
 ///
-/// **The URLs are macOS 15 pane identifiers and are not verified by any
-/// automated test** — nothing in a test process may open System Settings, and
-/// an identifier that macOS no longer recognises opens the app at whatever pane
-/// it was last on rather than failing. Walking each one is on the manual
-/// checklist in `docs/enforcement/network-extension.md`. What *is* tested here
-/// is that each destination has a well-formed `x-apple.systempreferences:` URL
-/// and that the right destination is offered for each obstacle, which is the
-/// part that would otherwise rot silently.
+/// **A pane identifier is not verified by any automated test and cannot be** —
+/// nothing in a test process may open System Settings, and an identifier that
+/// macOS no longer recognises opens the app at whatever pane it was last on
+/// rather than failing, so a test would pass on a link that goes nowhere.
+/// Walking it is on the manual checklist in
+/// `docs/enforcement/network-extension.md`. What *is* tested here is that the
+/// destination has a well-formed `x-apple.systempreferences:` URL and that the
+/// right destination — or none — is offered for each obstacle.
+///
+/// That unverified identifier rotted exactly as the comment warned it could
+/// (issue #55): Retreat sent people to Privacy & Security for the system
+/// extension, which is where the Allow button lived on macOS 14 and where, on
+/// macOS 15, there is nothing about Retreat to find. Both approvals moved into
+/// one pane on Sequoia, which is the product's floor, so there is now one
+/// destination.
 enum SystemSettingsDestination: String, Hashable, Sendable, CaseIterable {
-    /// General ▸ Login Items & Extensions — where an approved background item
-    /// is switched on and where installed extensions are listed on macOS 15.
+    /// General ▸ Login Items & Extensions.
+    ///
+    /// On macOS 15 this single pane holds both of Retreat's approvals: the
+    /// daemon under "Allow in the Background", and the filter behind the ⓘ next
+    /// to "Network Extensions" — where system extensions are allowed, having
+    /// left Privacy & Security in Sequoia
+    /// ([Apple, HT120363](https://support.apple.com/en-us/120363)).
     case loginItemsAndExtensions
 
-    /// Privacy & Security ▸ Security — where a *pending* system extension's
-    /// Allow button appears, and where a refused one is cleared from.
-    case privacyAndSecurity
-
-    /// The Network Extensions sheet inside Login Items & Extensions, which is
-    /// where Retreat's filter itself is listed once installed.
-    case networkExtensions
+    // Deliberately absent: a link into the Network Extensions sheet itself.
+    // Apple documents no URL for it (DTS, developer forums thread 764604), and
+    // `com.apple.ExtensionsPreferences?extensionPointIdentifier=…` is a
+    // macOS 13-era identifier nobody has walked on Sequoia. Retreat names the
+    // sheet in the numbered steps instead of pretending to open it — one more
+    // unverified identifier is what produced issue #55.
 
     var url: URL {
         switch self {
         case .loginItemsAndExtensions:
             URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!
-        case .privacyAndSecurity:
-            URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")!
-        case .networkExtensions:
-            URL(
-                string: "x-apple.systempreferences:com.apple.ExtensionsPreferences"
-                    + "?extensionPointIdentifier="
-                    + "com.apple.system_extension.network_extension.extension-point"
-            )!
         }
     }
 }

@@ -12,43 +12,48 @@ struct OnboardingApprovalsView: View {
     @Bindable var model: OnboardingModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            OnboardingHeader(
-                title: OnboardingCopy.approvalsTitle,
-                subtitle: OnboardingCopy.approvalsSubtitle
-            )
+        OnboardingStepLayout {
+            VStack(alignment: .leading, spacing: 20) {
+                OnboardingHeader(
+                    title: OnboardingCopy.approvalsTitle,
+                    subtitle: OnboardingCopy.approvalsSubtitle
+                )
 
-            VStack(spacing: 10) {
-                ForEach(model.rows) { row in
-                    PrivilegedComponentRowView(row: row)
+                VStack(spacing: 10) {
+                    ForEach(model.rows) { row in
+                        PrivilegedComponentRowView(row: row)
+                    }
+                }
+
+                // Inline, under the rows, never a sheet over them: the App Map's
+                // dialog inventory gives this state "inline recovery paths only",
+                // and the checklist has to stay readable — the other component
+                // may still be moving while this one is stuck.
+                if let recovery = model.recovery {
+                    PrivilegedComponentRecoveryView(
+                        recovery: recovery,
+                        recheck: model.recheck,
+                        onOpenSettings: model.openSystemSettings,
+                        onTryAgain: model.tryApprovalsAgain
+                    )
                 }
             }
-
-            // Inline, under the rows, never a sheet over them: the App Map's
-            // dialog inventory gives this state "inline recovery paths only",
-            // and the checklist has to stay readable — the other component may
-            // still be moving while this one is stuck.
-            if let recovery = model.recovery {
-                PrivilegedComponentRecoveryView(
-                    recovery: recovery,
-                    onOpenSettings: model.openSystemSettings,
-                    onTryAgain: model.tryApprovalsAgain
-                )
-            }
-
-            Spacer(minLength: 0)
-
+        } footer: {
             footer
         }
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     /// The deep link is persistent — present whether or not anything is stuck,
-    /// because the walk to System Settings is the part people get lost on.
+    /// because the walk to System Settings is the part people get lost on. It is
+    /// not offered when the shown recovery has no pane behind it: the fix for an
+    /// app in the wrong folder is in the Finder, and a button to System Settings
+    /// beside those instructions is a wrong turn with a label on it (issue #55).
     private var footer: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button(OnboardingCopy.openSystemSettings, action: model.openSystemSettings)
-                .buttonStyle(.borderedProminent)
+            if model.offersSystemSettings {
+                Button(OnboardingCopy.openSystemSettings, action: model.openSystemSettings)
+                    .buttonStyle(.borderedProminent)
+            }
 
             Text(OnboardingCopy.approvalsAdvanceOnTheirOwn)
                 .font(.system(size: 12))
@@ -147,6 +152,10 @@ struct PrivilegedComponentRowView: View {
 /// to say how to grant it.
 struct PrivilegedComponentRecoveryView: View {
     let recovery: PrivilegedComponentRecovery
+
+    /// What the last "Try again" found, while it is still worth saying.
+    var recheck: ApprovalsRecheck?
+
     let onOpenSettings: () -> Void
     let onTryAgain: () -> Void
 
@@ -191,7 +200,20 @@ struct PrivilegedComponentRecoveryView: View {
                 Button(recovery.tryAgainTitle, action: onTryAgain)
                 Spacer(minLength: 0)
             }
+
+            // The acknowledgment sits under the button that earned it, and
+            // fades on its own. Pressing Try again and seeing nothing at all
+            // was how this button came to read as broken (issue #55).
+            if let recheck {
+                Text(recheck.message)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: recheck)
         .padding(EdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 16))
         .background(
             DegradedStyle.tint.opacity(DegradedStyle.surfaceOpacity),

@@ -42,7 +42,8 @@ struct OnboardingFlowTests {
         backgroundItem: PrivilegedComponentApproval = .notRequested,
         outcome: EnforcementTestOutcome = .passed,
         status: EnforcementStatus = .setupIncomplete,
-        test: (any EnforcementTesting)? = nil
+        test: (any EnforcementTesting)? = nil,
+        recheckLinger: Duration = .seconds(60)
     ) -> Flow {
         let extensionApproval = StubSystemExtensionApproval(approval: systemExtension)
         let itemApproval = StubBackgroundItemApproval(approval: backgroundItem)
@@ -59,6 +60,7 @@ struct OnboardingFlowTests {
                 enforcement: enforcement,
                 settings: openings,
                 launchAtLogin: launchAtLogin,
+                recheckLinger: recheckLinger,
                 refreshEnforcement: { enforcement.status = .idle },
                 onClose: closes.record
             ),
@@ -332,7 +334,7 @@ struct OnboardingFlowTests {
         let denied = flow(systemExtension: .needsRecovery(.notAllowed), backgroundItem: .approved)
         denied.model.begin()
         denied.model.openSystemSettings()
-        #expect(denied.settings.opened == [.privacyAndSecurity])
+        #expect(denied.settings.opened == [.loginItemsAndExtensions])
 
         let item = flow(systemExtension: .approved, backgroundItem: .needsRecovery(.notAllowed))
         item.model.begin()
@@ -344,9 +346,10 @@ struct OnboardingFlowTests {
     func theDeepLinkIsPersistent() {
         let flow = flow(systemExtension: .waiting, backgroundItem: .waiting)
         flow.model.begin()
-        flow.model.openSystemSettings()
 
-        #expect(flow.settings.opened == [.privacyAndSecurity])
+        #expect(flow.model.offersSystemSettings)
+        flow.model.openSystemSettings()
+        #expect(flow.settings.opened == [.loginItemsAndExtensions])
     }
 
     /// A pane that cannot help is worse than no button: the recovery for an app
@@ -362,6 +365,87 @@ struct OnboardingFlowTests {
             #expect(recovery.destination == nil)
             #expect(recovery.openTitle == nil)
         }
+    }
+
+    /// The persistent footer used to keep offering System Settings underneath a
+    /// panel whose fix is in the Finder — and the pane it offered was the one
+    /// with nothing about Retreat in it, which is where the walkthrough in issue
+    /// #55 was spent. A button to the wrong place is worse than no button.
+    @Test("The persistent deep link goes quiet when the shown recovery has no pane")
+    func theFooterOffersNoPaneWhenTheRecoveryHasNone() {
+        for obstacle in [PrivilegedComponentObstacle.appNotInApplications, .restartRequired] {
+            let flow = flow(systemExtension: .needsRecovery(obstacle), backgroundItem: .waiting)
+            flow.model.begin()
+
+            #expect(flow.model.settingsDestination == nil)
+            #expect(!flow.model.offersSystemSettings)
+
+            // And pressing it, if something ever did, opens nothing.
+            flow.model.openSystemSettings()
+            #expect(flow.settings.opened.isEmpty)
+        }
+    }
+
+    // MARK: - Try again
+
+    /// The dead-button report. Detection never stopped, so asking again usually
+    /// changes nothing — and a person pressing a button that changes nothing at
+    /// all has every reason to think it is broken (issue #55).
+    @Test("Try again says it ran, even when macOS gives the same answer")
+    func tryAgainAcknowledgesAnUnchangedAnswer() {
+        let flow = flow(systemExtension: .needsRecovery(.notAllowed), backgroundItem: .approved)
+        flow.model.begin()
+        #expect(flow.model.recheck == nil)
+
+        flow.model.tryApprovalsAgain()
+
+        #expect(flow.model.recheck == .answerUnchanged)
+        // And it is still not an assertion: nothing moved, nothing was approved.
+        #expect(flow.model.recovery?.obstacle == .notAllowed)
+        #expect(flow.model.step == .installAndAuthorize)
+        #expect(!flow.model.approvals.allAreApproved)
+    }
+
+    @Test("Try again says so differently when macOS has changed its mind")
+    func tryAgainAcknowledgesAChangedAnswer() {
+        let flow = flow(systemExtension: .needsRecovery(.notAllowed), backgroundItem: .waiting)
+        flow.model.begin()
+
+        // macOS granted it between the press and the answer.
+        flow.systemExtension.approval = .approved
+        flow.model.tryApprovalsAgain()
+
+        #expect(flow.model.recheck == .answerChanged)
+    }
+
+    @Test("The acknowledgment is transient rather than a line that stays for good")
+    func theAcknowledgmentFades() async throws {
+        let flow = flow(
+            systemExtension: .needsRecovery(.notAllowed),
+            backgroundItem: .approved,
+            recheckLinger: .milliseconds(1)
+        )
+        flow.model.begin()
+        flow.model.tryApprovalsAgain()
+        #expect(flow.model.recheck != nil)
+
+        try await pollUntil { flow.model.recheck == nil }
+    }
+
+    /// Live detection is what moves the rows, and when it does the beat has said
+    /// its piece — a "checked just now" left over a panel that changed underneath
+    /// it would be describing a screen nobody is looking at any more.
+    @Test("A row moving on its own clears the acknowledgment")
+    func detectionClearsTheAcknowledgment() {
+        let flow = flow(systemExtension: .needsRecovery(.notAllowed), backgroundItem: .waiting)
+        flow.model.begin()
+        flow.model.tryApprovalsAgain()
+        #expect(flow.model.recheck == .answerUnchanged)
+
+        flow.systemExtension.approval = .approved
+        flow.model.refreshApprovals()
+
+        #expect(flow.model.recheck == nil)
     }
 
     // MARK: - The test step

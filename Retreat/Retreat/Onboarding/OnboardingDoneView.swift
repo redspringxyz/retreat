@@ -11,39 +11,39 @@ struct OnboardingDoneView: View {
     @Bindable var model: OnboardingModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(spacing: 14) {
-                Image(systemName: "checkmark.seal")
-                    .font(.system(size: 40, weight: .light))
-                    .foregroundStyle(Color.green)
-                    .padding(.top, 10)
-                    .accessibilityHidden(true)
+        OnboardingStepLayout {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(spacing: 14) {
+                    Image(systemName: "checkmark.seal")
+                        .font(.system(size: 40, weight: .light))
+                        .foregroundStyle(Color.green)
+                        .padding(.top, 10)
+                        .accessibilityHidden(true)
 
-                VStack(spacing: 8) {
-                    Text(OnboardingCopy.doneTitle)
-                        .font(.system(size: 21, weight: .bold))
-                    Text(OnboardingCopy.doneBody)
-                        .font(.system(size: 13))
+                    VStack(spacing: 8) {
+                        Text(OnboardingCopy.doneTitle)
+                            .font(.system(size: 21, weight: .bold))
+                        Text(OnboardingCopy.doneBody)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+
+                if model.offersLaunchAtLogin {
+                    launchAtLogin
+                }
+
+                OnboardingNote(systemImage: "wifi") {
+                    Text(OnboardingCopy.doneChecksBeforeEveryCommitment)
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity)
-
-            if model.offersLaunchAtLogin {
-                launchAtLogin
-            }
-
-            OnboardingNote(systemImage: "wifi") {
-                Text(OnboardingCopy.doneChecksBeforeEveryCommitment)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-
+        } footer: {
             HStack {
                 Spacer(minLength: 8)
                 Button(OnboardingCopy.doneFinish, action: model.finish)
@@ -51,7 +51,6 @@ struct OnboardingDoneView: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     /// Off by default, and framed as what it is: a visibility choice that
