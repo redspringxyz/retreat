@@ -31,7 +31,11 @@ struct ActivationFlowModelTests {
 
     /// A settable clock, so staleness is a fact a test can state rather than
     /// something it has to wait for.
-    private final class Clock: @unchecked Sendable {
+    ///
+    /// `nonisolated` is stated rather than inherited: the model reads it through
+    /// a `@Sendable` clock closure, and the target's default isolation must not
+    /// decide whether that compiles.
+    private nonisolated final class Clock: @unchecked Sendable {
         var now = Date(timeIntervalSinceReferenceDate: 800_000_000)
     }
 

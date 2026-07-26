@@ -56,6 +56,17 @@ cd RetreatCore && swift test
   - CI's Xcode ignores `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`. Every
     UI-target type and test suite states `@MainActor` explicitly. Reproduce
     CI's view locally with `SWIFT_DEFAULT_ACTOR_ISOLATION=nonisolated`.
+  - That setting belongs on the `Retreat` **and** `RetreatTests` targets, and
+    both carry it. A default isolation that reaches only one of them compiles
+    and links clean and then crashes the test host: the test bundle links
+    against the app module, so flipping the flag rebuilds the app under the
+    other default while the bundle's own objects are treated as up to date and
+    merely relinked. Their witness tables and async function pointers are
+    shaped for the module that is gone, and the first conformance the host
+    dispatches through takes the process down — every test that had not
+    finished is reported failed at 0.000 seconds, with no compile error to read
+    (issue #54). The same seam is why `DaemonEnforcementReadinessChecker` states
+    `nonisolated` (see its comment).
   - swift-testing on this toolchain can mis-evaluate `#expect` through optional
     chaining — unwrap with `try #require` first.
   - The app entry point is `main.swift` (no `@main`); unit tests run under a
