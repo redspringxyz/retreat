@@ -139,6 +139,26 @@ The daemon is under "Allow in the Background"; the filter is behind the ⓘ next
 ([Apple, HT120363](https://support.apple.com/en-us/120363)), and the copy on every
 row and every recovery panel names that one pane and the row within it.
 
+**What that pane contains is itself state-dependent, and the copy has to respect
+it.** macOS lists a "Network Extensions" section in Login Items & Extensions only
+once at least one network extension has been *registered*; on a Mac where none
+ever has, the section is simply absent. So which panels may name it depends on
+what macOS has been told:
+
+| Panel | Is the row there? |
+|---|---|
+| A waiting row ("Waiting for approval in … ▸ Network Extensions") | Yes — the request exists, which is what put it there |
+| `notAllowed` | Yes — macOS asked and was refused, so the extension is registered |
+| `extensionNotFound` | **No, normally.** macOS says it could not find the extension to activate, so there is nothing registered to be listed |
+
+That last row is issue #58: the steps opened with "press the ⓘ next to Network
+Extensions and check what is listed for Retreat", which in that exact state is an
+instruction with nothing to press it on. They now lead with the restart — the
+actual remedy — and name the pane second, for the one thing a look there can
+find: a **leftover from an earlier install**, which is also the only reason a
+section would be listed at all. The step says that it may well not be there, so a
+missing section reads as expected rather than as the reader having gone wrong.
+
 **This is what issue #55 was, twice over.** Retreat used to hold three
 identifiers and send the system extension to Privacy & Security — where, on
 macOS 15, there is nothing about Retreat to find. The person on the first real
@@ -232,6 +252,7 @@ machine" is case 1 and cannot be closed until that build exists.**
 | 16 | The "Try again" beat | With a recovery panel showing and nothing changed in System Settings, press "Try again" | A "Checked just now — macOS still reports the same thing" line appears under the button and fades; no row changes, nothing is marked approved |
 | 17 | A stale developer record | On a Mac whose Background Task Management holds a disabled record for this developer (`sfltool dumpbtm`), reach step 2 | The "macOS has no record of Retreat's background item" panel — never "move it to Applications" — and Retreat has *attempted* registration (a `notFound` state no longer blocks the attempt) |
 | 18 | Quitting with the sheet open | With onboarding on screen, press ⌘Q; then repeat during an active Commitment | Retreat quits without ceremony; during a Commitment the story 57 confirmation appears over the sheet. See `docs/enforcement/lifecycle.md` cases 13–15 (issue #55, defect 8) |
+| 19 | The not-found extension's steps are followable | Reach the "macOS couldn’t find Retreat’s system extension" panel, then follow its steps in order on that Mac | Step 1 is the restart and it is doable as written; step 2's look at Login Items & Extensions survives the section being **absent**, which is the normal case (issue #58). Nothing in the panel asks for a row that is not on screen |
 
 ## Seams left
 
