@@ -2,15 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- The other half of ticket 0016's experiment: the daemon signed with no
-	     restricted entitlement at all.
+	<!-- The daemon signed with no restricted entitlement at all, and the file
+	     Scripts/release.sh signs with BY DEFAULT since issue #73: the other one
+	     produces a daemon AMFI kills at exec (observed 2026-07-26, macOS 15.7).
 
-	     Empty on purpose. If `NEFilterManager` configuration works from a root
-	     daemon without the Network Extension entitlement, this is the file
-	     Retreat should ship with — an entitlement nothing vouches for is worse
-	     than none, because it invites the belief that something does.
+	     Empty on purpose. An entitlement nothing vouches for is worse than none,
+	     because it invites the belief that something does.
 
-	     Selected by RETREAT_DAEMON_NETWORK_EXTENSION=0 in Scripts/release.sh.
-	     Record which one worked in docs/distribution.md. -->
+	     The open half of ticket 0016's experiment is whether `NEFilterManager`
+	     configuration works from a root daemon signed this way. Record what
+	     `readiness.filterIsArmed` reports in docs/distribution.md
+	     § "The daemon's restricted entitlement". -->
 </dict>
 </plist>

@@ -27,8 +27,13 @@
 # Environment overrides:
 #   RETREAT_SIGNING_IDENTITY          full identity string, if you have several
 #   RETREAT_NOTARY_PROFILE            notarytool keychain profile name
-#   RETREAT_DAEMON_NETWORK_EXTENSION  1 (default) or 0 — see the open question
-#                                     in Entitlements/DeveloperID/RetreatDaemon*
+#   RETREAT_DAEMON_NETWORK_EXTENSION  0 (default) or 1. 0 signs the daemon with
+#                                     RetreatDaemon-NoNetworkExtension.entitlements.
+#                                     1 signs it with the restricted Network
+#                                     Extension entitlement, which on macOS 15.7
+#                                     produced a daemon AMFI kills at exec
+#                                     (observed 2026-07-26, issue #73) — the
+#                                     script warns loudly and it must not ship.
 #   RETREAT_SPARKLE_PUBLIC_KEY        EdDSA public key for SUPublicEDKey
 #   RETREAT_SPARKLE_FEED_URL          appcast URL for SUFeedURL
 #
@@ -41,6 +46,11 @@ PROJECT="$ROOT/Retreat/Retreat.xcodeproj"
 BUILD="$ROOT/.build/release"
 ARCHIVE="$BUILD/Retreat.xcarchive"
 STAGE="$BUILD/stage"
+# Issue #71: without this, xcodebuild archives into the shared
+# ~/Library/Developer/Xcode/DerivedData, where the intermediate Retreat.app gets
+# registered with LaunchServices and outlives the release. Kept inside the
+# script's own working area so the cleanup below can take it with the rest.
+DERIVED_DATA="$BUILD/DerivedData"
 DIST="$ROOT/dist"
 
 TEAM_ID="TJ3XUYKKCF"
@@ -53,10 +63,14 @@ FILTER_PROFILE="$ROOT/Signing/Retreat_Filter_Developer_ID.provisionprofile"
 ENTITLEMENTS="$ROOT/Retreat/Entitlements/DeveloperID"
 APP_ENTITLEMENTS="$ENTITLEMENTS/Retreat.entitlements"
 FILTER_ENTITLEMENTS="$ENTITLEMENTS/RetreatFilter.entitlements"
-if [[ "${RETREAT_DAEMON_NETWORK_EXTENSION:-1}" == "0" ]]; then
-	DAEMON_ENTITLEMENTS="$ENTITLEMENTS/RetreatDaemon-NoNetworkExtension.entitlements"
-else
+# Defaults to 0 since issue #73: signing the bare-Mach-O daemon with the
+# restricted Network Extension entitlement produced a daemon AMFI kills at exec
+# on macOS 15.7 (observed 2026-07-26). The warning below says the rest.
+DAEMON_NETWORK_EXTENSION="${RETREAT_DAEMON_NETWORK_EXTENSION:-0}"
+if [[ "$DAEMON_NETWORK_EXTENSION" == "1" ]]; then
 	DAEMON_ENTITLEMENTS="$ENTITLEMENTS/RetreatDaemon.entitlements"
+else
+	DAEMON_ENTITLEMENTS="$ENTITLEMENTS/RetreatDaemon-NoNetworkExtension.entitlements"
 fi
 
 NOTARY_PROFILE="${RETREAT_NOTARY_PROFILE:-retreat-notary}"
@@ -128,6 +142,28 @@ fi
 
 echo "  daemon entitlements: $(basename "$DAEMON_ENTITLEMENTS")"
 
+if [[ "$DAEMON_NETWORK_EXTENSION" == "1" ]]; then
+	cat >&2 <<-'WARNING'
+
+		  ******************************* WARNING *******************************
+		  RETREAT_DAEMON_NETWORK_EXTENSION=1 signs RetreatDaemon with the
+		  restricted content-filter-provider-systemextension entitlement.
+
+		  Observed 2026-07-26 on macOS 15.7: the resulting daemon is killed by
+		  AMFI at exec. Direct execution exits 137 (SIGKILL); under launchd it
+		  became a spawn loop at the 10-second throttle (launchctl print: runs =
+		  822, last exit code = 78: EX_CONFIG), and onboarding's enforcement test
+		  hung forever on the XPC call queued against it. A bare Mach-O cannot
+		  embed a provisioning profile, so nothing authorizes the entitlement.
+
+		  This value stays reachable only for a future daemon shape that can
+		  carry a profile. Do not ship a build made with it. See
+		  docs/distribution.md "The daemon's restricted entitlement" and issue #73.
+		  ***********************************************************************
+
+	WARNING
+fi
+
 if [[ "$missing" == "1" ]]; then
 	fail "the release pipeline cannot run until the items above exist. Nothing was built."
 fi
@@ -149,6 +185,7 @@ xcodebuild \
 	-configuration Release \
 	-destination 'generic/platform=macOS' \
 	-archivePath "$ARCHIVE" \
+	-derivedDataPath "$DERIVED_DATA" \
 	CODE_SIGNING_ALLOWED=NO \
 	CODE_SIGN_IDENTITY="" \
 	archive
@@ -190,8 +227,9 @@ cp "$APP_PROFILE" "$APP/Contents/embedded.provisionprofile"
 cp "$FILTER_PROFILE" "$SYSTEM_EXTENSION/Contents/embedded.provisionprofile"
 echo "  app:    $(basename "$APP_PROFILE")"
 echo "  filter: $(basename "$FILTER_PROFILE")"
-# The daemon is a bare Mach-O and cannot carry one; that is ticket 0016's open
-# question, documented in docs/distribution.md.
+# The daemon is a bare Mach-O and cannot carry one, which is why it is signed
+# without the restricted Network Extension entitlement by default (issue #73);
+# see docs/distribution.md.
 
 if [[ -n "${RETREAT_SPARKLE_PUBLIC_KEY:-}" ]]; then
 	say "Writing Sparkle keys into Info.plist"
@@ -276,15 +314,16 @@ hdiutil create -volname "Retreat" -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG"
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 echo "  $DMG"
 
-# The two staged copies existed only to build the image, and each one is another
-# Retreat.app for LaunchServices and sysextd to resolve against — real ambiguity
-# about which copy macOS is talking about when an activation goes wrong (issue
-# #60). The image is built and signed by the time this runs, and any failure
-# above exits before it, so a build that needs debugging keeps its staging.
-# The .xcarchive copy stays on purpose: it carries the dSYMs. Delete it, and the
-# other stale copies, with the recipe in docs/distribution.md.
-rm -rf "$STAGE" "$DMG_ROOT"
-echo "  removed the staged copies ($STAGE, $DMG_ROOT)"
+# The two staged copies and the archive's derived data existed only to build the
+# image, and each one holds another Retreat.app for LaunchServices and sysextd to
+# resolve against — real ambiguity about which copy macOS is talking about when
+# an activation goes wrong (issues #60 and #71). The image is built and signed by
+# the time this runs, and any failure above exits before it, so a build that
+# needs debugging keeps all three. The .xcarchive stays on purpose: it carries
+# the dSYMs. Delete it, and the other stale copies, with the recipe in
+# docs/distribution.md.
+rm -rf "$STAGE" "$DMG_ROOT" "$DERIVED_DATA"
+echo "  removed the build's own copies ($STAGE, $DMG_ROOT, $DERIVED_DATA)"
 
 # -------------------------------------------------------------- notarize
 

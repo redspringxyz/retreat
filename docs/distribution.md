@@ -130,36 +130,48 @@ asserts that none appears.
 
 `RetreatDaemon` is a bare Mach-O executable. Only *bundles* embed provisioning
 profiles, so nothing on the Mac vouches for the restricted Network Extension
-entitlement it is signed with. This is the question ticket 0016 was told to
-settle empirically, and it cannot be settled from CI. Three candidate answers,
-in the order worth trying:
+entitlement it can be signed with. Ticket 0016 parked that as an experiment to
+run on real hardware, because it cannot be settled from CI. Half of it has now
+run.
 
-1. **The daemon may not need it.** `NEFilterManager` configuration from a root
-   process may be permitted on the strength of being root. If so, sign the
-   daemon with `DeveloperID/RetreatDaemon-NoNetworkExtension.entitlements` and
-   the question disappears — this is the outcome to hope for, and the reason
-   that empty file exists.
-2. **It may be honoured anyway**, because the daemon is signed by the same team
-   as the app whose profile authorizes the capability. Plausible, undocumented,
-   and therefore not something to ship on without seeing it work.
-3. **Repackage.** If neither holds, the daemon becomes a nested bundle —
-   `Contents/Library/Helpers/RetreatDaemon.app` — which *can* embed a profile,
-   and the launchd property list's `BundleProgram` points at the executable
-   inside it. `SMAppService` accepts any relative path inside the app bundle, so
-   this is a build-phase and plist change, not a redesign.
+**Signing the daemon with the entitlement is fatal. Observed 2026-07-26 on the
+walkthrough Mac, macOS 15.7** (issue #73; the dated comment on issue #32 carries
+the raw output). A Developer ID daemon signed with
+`content-filter-provider-systemextension` and no profile is killed by AMFI at
+exec:
 
-**The experiment is one environment variable**, so it can be run in either
-order without a code change:
+- direct execution exits **137** (SIGKILL);
+- under launchd it became a spawn loop at the 10-second throttle — `launchctl
+  print` reported `runs = 822`, `last exit code = 78: EX_CONFIG`;
+- onboarding's enforcement test hung forever on the XPC call queued against a
+  daemon that never stayed alive.
+
+So `Scripts/release.sh` defaults `RETREAT_DAEMON_NETWORK_EXTENSION` to **`0`**,
+signing with `DeveloperID/RetreatDaemon-NoNetworkExtension.entitlements`. `=1`
+stays reachable and the script prints a loud warning when it is chosen: it exists
+for a future daemon shape that *can* carry a profile, not for anything
+shippable. The candidate answer that the entitlement might be honoured on the
+strength of a same-team signature is falsified.
+
+**The open half is whether the unentitled daemon can arm the filter.** Whether
+`NEFilterManager` accepts a configuration from a root process signed with no
+Network Extension entitlement has not been observed either way as of 2026-07-26;
+issue #73 carries it. What to run, and what to record here:
 
 ```
-RETREAT_DAEMON_NETWORK_EXTENSION=1 ./Scripts/release.sh --skip-notarize   # default
-RETREAT_DAEMON_NETWORK_EXTENSION=0 ./Scripts/release.sh --skip-notarize   # candidate 1
+RETREAT_DAEMON_NETWORK_EXTENSION=0 ./Scripts/release.sh --skip-notarize   # the default
+./Scripts/dev-daemon.sh status                                           # readiness.filterIsArmed
 ```
 
-Install each build and watch whether the daemon can arm the filter:
-`./Scripts/dev-daemon.sh status` reports `readiness.filterIsArmed`, and the
-daemon logs an arming fault when `NEFilterManager` refuses. Record which
-combination worked, here, in this section.
+The daemon logs an arming fault when `NEFilterManager` refuses. If arming turns
+out to require the entitlement, the remedy is the third candidate answer from the
+original experiment: the daemon becomes a nested bundle —
+`Contents/Library/Helpers/RetreatDaemon.app` — which *can* embed a profile, with
+the launchd property list's `BundleProgram` pointing at the executable inside it.
+`SMAppService` accepts any relative path inside the app bundle, so that is a
+build-phase and plist change, not a redesign. Moving the arming to some other,
+entitled process instead is an architecture decision to escalate, not one to
+settle here.
 
 ## The release pipeline
 
@@ -190,12 +202,17 @@ What the script refuses to guess at, and names when it is missing:
 `--skip-notarize` signs and packages without submitting, for a dry run; it says
 loudly that the result must not ship.
 
-**The script deletes its own staged app copies** — `.build/release/stage` and
-`.build/release/dmg` — once the disk image is built and signed, so a release
-stops leaving two extra `Retreat.app`s for LaunchServices to resolve against
-(issue #60, and the stale-copies note below). Only on the success path: a run
-that fails during signing exits first and leaves the staging in place to look
-at. `.build/release/Retreat.xcarchive` is kept on purpose, for its dSYMs.
+**The script deletes its own copies of the app** — `.build/release/stage`,
+`.build/release/dmg` and `.build/release/DerivedData` — once the disk image is
+built and signed, so a release stops leaving extra `Retreat.app`s for
+LaunchServices to resolve against (issues #60 and #71, and the stale-copies note
+below). The archive step passes `-derivedDataPath "$BUILD/DerivedData"` for that
+reason: without it, `xcodebuild` writes
+`ArchiveIntermediates/…/InstallationBuildProductsLocation/Applications/Retreat.app`
+into the shared `~/Library/Developer/Xcode/DerivedData`, where LaunchServices
+registers it and it outlives the release. Only on the success path: a run that
+fails during signing exits first and leaves all three in place to look at.
+`.build/release/Retreat.xcarchive` is kept on purpose, for its dSYMs.
 
 **CI signs nothing.** The CI command keeps `CODE_SIGNING_ALLOWED=NO
 CODE_SIGN_IDENTITY=""`, none of the above runs there, and the development
@@ -313,8 +330,8 @@ being available.
 
 ### Causes seen so far
 
-Both of these were observed, and both are worth checking first because each takes
-one command. Neither is indicated by the location line above.
+All three of these were observed, and each is worth checking first because each
+takes one command. None of them is indicated by the location line above.
 
 1. **The container app is missing the Network Extension entitlement** (issue
    #60). Check it directly:
@@ -332,6 +349,17 @@ one command. Neither is indicated by the location line above.
    and it un-notarizes the app, so the gate simply refuses for the other reason
    and nothing appears to have changed. Entitlement and notarization land
    together or not at all — which means through `Scripts/release.sh`.
+3. **The extension's bundle and executable are not named by its bundle
+   identifier** (issue #69). This was the cause of issue #65's refusal, and it
+   logs nothing at all. One command:
+
+   ```
+   /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' -c 'Print :CFBundleIdentifier' \
+       /Applications/Retreat.app/Contents/Library/SystemExtensions/*.systemextension/Contents/Info.plist
+   ```
+
+   The two must be the same string. See § Components and identifiers for the
+   rule and how the project satisfies it.
 
 What to look at, on the Mac that refused:
 
@@ -349,9 +377,16 @@ which one macOS resolves is then a question rather than a fact. This repository'
 workflow produces them constantly:
 
 - `~/Library/Developer/Xcode/DerivedData/Retreat-*/Build/Products/` — one per
-  build, and one *per agent worktree*;
-- `.build/release/stage`, `.build/release/dmg` (removed by `release.sh` since
-  issue #60) and `.build/release/Retreat.xcarchive`;
+  build, and one *per agent worktree*. **`release.sh` no longer contributes
+  here**: since issue #71 its archive step passes `-derivedDataPath`, so the
+  `ArchiveIntermediates/…/Applications/Retreat.app` that reappeared after every
+  release build — surviving three manual cleanups on 2026-07-26 — now lands in
+  `.build/release/DerivedData` and is deleted with the rest of the staging. Any
+  `Retreat-*` directory still in the shared DerivedData came from Xcode or from
+  a plain `xcodebuild`, not from a release;
+- `.build/release/stage`, `.build/release/dmg` and `.build/release/DerivedData`
+  (all three removed by `release.sh` on success — the first two since issue #60,
+  the third since #71) and `.build/release/Retreat.xcarchive`;
 - `.build/dev-daemon` from `Scripts/dev-daemon.sh`;
 - **mounted release disk images** — each mount registers
   `/Volumes/Retreat*/Retreat.app`;
@@ -364,7 +399,8 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 
 hdiutil detach /Volumes/Retreat                       # every mounted image
 rm -rf ~/Library/Developer/Xcode/DerivedData/Retreat-*
-rm -rf .build/release/stage .build/release/dmg .build/release/Retreat.xcarchive
+rm -rf .build/release/stage .build/release/dmg .build/release/DerivedData
+rm -rf .build/release/Retreat.xcarchive
 rm -rf .build/dev-daemon
 # empty the Trash of Retreat.app copies as well
 
@@ -383,33 +419,25 @@ above, Spotlight and LaunchServices know exactly one copy.
 clean LaunchServices database in both. It is here because it removes a real
 ambiguity while you are diagnosing one, not because it is a remedy.
 
-### Still open: a refusal with none of the above explaining it (issue #65)
+### Resolved: the refusal none of the above explained (issue #65)
 
-On the walkthrough Mac, all of the above was checked and none of it held: the app
-in `/Applications` is `accepted, Notarized Developer ID`, both entitlements are
-present on the app and the extension, the embedded extension verifies clean, the
-system-extension database holds no Retreat record, and LaunchServices knows one
-copy. Activation still ends at `extensionNotFound` (4) with no reason logged.
+The walkthrough Mac's `extensionNotFound` (4) with no reason logged was **cause 3
+above**: the extension's bundle and executable were named `RetreatFilter` while
+its identifier is `com.redspring.Retreat.filter`, and `sysextd` refuses that
+mismatch silently (issue #69, fixed in PR #70; Apple DTS
+[thread 133499](https://developer.apple.com/forums/thread/133499)). After the
+rename the extension reaches `[activated enabled]` on that Mac, approval prompt
+and all — observed 2026-07-26. The rule itself, and how the project satisfies it,
+is in § Components and identifiers rather than repeated here.
 
-**The leading hypothesis — a hypothesis, not a finding — is an SDK newer than the
-OS that has to load the extension.** The release toolchain builds against the
-macOS 26.2 SDK (Xcode 26.3, the only SDK installed on the build machine), while
-the walkthrough Mac runs macOS 15.7.7; the extension's `LC_BUILD_VERSION` reads
-`minos 15.7 sdk 26.2`. (That reading is from a build made before issue #67 lowered
-the deployment target; builds after it read `minos 15.0`, which widens the gap the
-hypothesis is about rather than closing it.) A newer SDK over an older deployment
-target is ordinarily
-unremarkable for an app, and a system extension takes the strictest validation
-path in the OS — which is what makes this the asymmetry left standing, not what
-makes it the cause.
+The two hypotheses this section used to carry were both falsified by the fix:
 
-What would settle it is two clean-VM installs of the same DMG: **macOS 26**
-(SDK-matched) and **macOS 15.7**. Activating on 26 and failing on 15.7 implicates
-the mismatch; failing on both implicates the build; activating on both implicates
-this Mac's state. If the mismatch is confirmed it puts pressure on the macOS 15+
-floor (ADR 0009), because holding that floor would then require building with an
-SDK that matches it — which means an older Xcode on the build machine. Nothing
-above is decided; issue #65 carries it.
+- **An SDK newer than the OS.** An SDK-matched rebuild (Xcode 16.4, `DTSDKName
+  macosx15.5`) failed identically *before* the rename, and the macOS-26-SDK build
+  activates *after* it. The macOS 15+ floor of ADR 0009 is under no pressure from
+  the toolchain.
+- **This Mac's state.** A pristine macOS 15.1 Mac failed identically before the
+  rename.
 
 ## Uninstalling
 
@@ -560,8 +588,10 @@ Nothing below has been run. Replace each box with the date and the output.
       for the system extension and `Contents/MacOS/RetreatDaemon` — confirm the
       suffixed value on **both the app and the extension** (issue #60) and record
       what the daemon carries.
-- [ ] Which daemon entitlement worked (`RETREAT_DAEMON_NETWORK_EXTENSION=1` or
-      `0`), and what `readiness.filterIsArmed` reported for each.
+- [ ] What `readiness.filterIsArmed` reports for the default daemon signing
+      (`RETREAT_DAEMON_NETWORK_EXTENSION=0`) — the open half of the entitlement
+      experiment, issue #73. `=1` is answered and fatal; do not run it to find
+      out.
 
 ## Fresh-machine walkthrough
 
