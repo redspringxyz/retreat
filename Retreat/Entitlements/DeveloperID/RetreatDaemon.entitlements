@@ -5,26 +5,22 @@
 	<!-- Developer ID signing, with the `-systemextension`-SUFFIXED value, to
 	     match the extension it enables.
 
-	     **This file is the open question of ticket 0016.** `RetreatDaemon` is a
-	     bare Mach-O, and only a bundle can embed a provisioning profile, so
-	     nothing on this Mac vouches for the restricted entitlement below. What
-	     that costs is an empirical question with three candidate answers, in
-	     the order worth trying — see docs/distribution.md
-	     § "The daemon's restricted entitlement":
+	     **Signing the daemon with this file produces a daemon macOS kills.**
+	     `RetreatDaemon` is a bare Mach-O, and only a bundle can embed a
+	     provisioning profile, so nothing vouches for the restricted entitlement
+	     below. Observed 2026-07-26 on macOS 15.7 (issue #73): AMFI kills the
+	     signed daemon at exec — 137/SIGKILL directly, an 822-spawn launchd loop
+	     at the 10-second throttle with `last exit code 78: EX_CONFIG` under
+	     launchd. The hope that the entitlement would be honoured on the strength
+	     of a same-team signature is falsified.
 
-	       1. NEFilterManager configuration from a root daemon may not need the
-	          entitlement at all, in which case
-	          RetreatDaemon-NoNetworkExtension.entitlements is the right file
-	          and this one is dead weight.
-	       2. The entitlement may be honoured because the daemon is signed by
-	          the same team as the app whose profile authorizes it.
-	       3. If neither holds, the daemon is repackaged as a nested bundle
-	          (Contents/Library/Helpers/RetreatDaemon.app), which *can* embed a
-	          profile, and the launchd plist's BundleProgram points inside it.
-
-	     Scripts/release.sh signs with this file by default and takes
-	     RETREAT_DAEMON_NETWORK_EXTENSION=0 to sign with the other one, so the
-	     experiment is one environment variable rather than a code change. -->
+	     Scripts/release.sh therefore signs with
+	     RetreatDaemon-NoNetworkExtension.entitlements by default and takes
+	     RETREAT_DAEMON_NETWORK_EXTENSION=1 to sign with this one, warning loudly
+	     when it does. This file is kept for a future daemon shape that CAN carry
+	     a profile — a nested bundle at Contents/Library/Helpers/RetreatDaemon.app,
+	     with the launchd plist's BundleProgram pointing inside it. See
+	     docs/distribution.md § "The daemon's restricted entitlement". -->
 	<key>com.apple.developer.networking.networkextension</key>
 	<array>
 		<string>content-filter-provider-systemextension</string>

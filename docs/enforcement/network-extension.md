@@ -51,11 +51,12 @@ Two signing facts for whoever builds the distributable (tickets 0012/0016):
   Store signing. With Xcode 26 or earlier the Organizer's Direct Distribution
   flow cannot export a Network Extension app; archive, then swap profiles and
   suffixed entitlements in and re-sign inside-out (see the thread above).
-- `RetreatDaemon` carries the same restricted entitlement but is a bare
-  executable, and only bundles can embed a provisioning profile. How the
-  daemon gets authorized for it under Developer ID — or whether `NEFilterManager`
-  configuration from a root daemon needs it at all — must be settled
-  empirically in 0012/0016.
+- `RetreatDaemon` is a bare executable, and only bundles can embed a
+  provisioning profile, so under Developer ID it is signed **without** the
+  restricted entitlement (issue #73): signing it with the entitlement produced a
+  daemon AMFI kills at exec, observed 2026-07-26 on macOS 15.7. Whether
+  `NEFilterManager` configuration from a root daemon needs the entitlement at
+  all is the half still open.
 
 **What is still missing to activate on a real Mac:**
 
@@ -72,9 +73,10 @@ Two signing facts for whoever builds the distributable (tickets 0012/0016):
    with `old.`, `new.` and `deep.old.` subdomains, all answering
    `ok <hostname>` over HTTPS. See `docs/enforcement/validation.md`.
 
-The daemon's restricted entitlement is still an open question, with an
-experiment attached to it: `docs/distribution.md` § "The daemon's restricted
-entitlement".
+Half of the daemon's restricted-entitlement question is answered — signing with
+it is fatal, so the release signs without it — and half is open: whether the
+unentitled daemon can arm the filter. `docs/distribution.md` § "The daemon's
+restricted entitlement" (issue #73).
 
 CI never signs (`CODE_SIGNING_ALLOWED=NO`), so none of this affects the build.
 
