@@ -211,4 +211,90 @@ struct PrivilegedUninstallTests {
 
         #expect(ruling == .refused(.enforcementStateUnknown))
     }
+
+    // MARK: - A daemon that does not answer (issue #76)
+
+    /// A daemon that accepts the connection and answers nothing — the shape a
+    /// Mach service takes when launchd has it registered but the daemon cannot
+    /// spawn. Every reply block is kept, and none is ever called.
+    final class SilentDaemon: NSObject, RetreatDaemonXPCProtocol, NSXPCListenerDelegate,
+        @unchecked Sendable
+    {
+        private let lock = NSLock()
+        private var held: [DaemonReply] = []
+
+        func listener(
+            _ listener: NSXPCListener,
+            shouldAcceptNewConnection connection: NSXPCConnection
+        ) -> Bool {
+            connection.exportedInterface = .retreatDaemon()
+            connection.exportedObject = self
+            connection.remoteObjectInterface = .retreatDaemonClient()
+            connection.resume()
+            return true
+        }
+
+        private func take(_ reply: @escaping DaemonReply) { lock.withLock { held.append(reply) } }
+
+        func status(reply: @escaping DaemonReply) { take(reply) }
+        func activate(request: Data, reply: @escaping DaemonReply) { take(reply) }
+        func strengthen(request: Data, reply: @escaping DaemonReply) { take(reply) }
+        func extend(request: Data, reply: @escaping DaemonReply) { take(reply) }
+        func subscribeToStatusChanges(reply: @escaping DaemonReply) { take(reply) }
+        func validateEnforcement(reply: @escaping DaemonReply) { take(reply) }
+        func announceUserInterface(reply: @escaping DaemonReply) { take(reply) }
+    }
+
+    /// `uninstallThenExit`'s decision, over a real connection to a daemon that
+    /// never answers: ask the live authority first, and when it does not answer,
+    /// let the root-owned record decide.
+    private func rulingAgainstASilentDaemon(
+        store: DurableCommitmentStore
+    ) async -> UninstallRuling {
+        let daemon = SilentDaemon()
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = daemon
+        listener.resume()
+        defer { listener.invalidate() }
+
+        let client = XPCCommitmentAuthorityClient(
+            endpoint: .anonymous(listener.endpoint),
+            codeSigningRequirement: nil,
+            deadlines: .uninstaller,
+            wait: { _ in }
+        )
+        defer { client.close() }
+
+        if let status = try? await client.status() {
+            return UninstallGate.ruling(for: status)
+        }
+        return PrivilegedUninstall.rulingFromDurableState(store)
+    }
+
+    /// The hang in issue #76: the uninstaller's opening `status()` never
+    /// returned, so the fallback that exists for exactly this case could not be
+    /// reached. It is reached now, and it is the record that answers.
+    @Test("A daemon that never answers hands the ruling to the record", .timeLimit(.minutes(1)))
+    func aSilentDaemonHandsTheRulingToTheRecord() async throws {
+        let store = DurableCommitmentStore.inMemory()
+        try store.record(CommitmentCheckpoint(state: .idle, writtenAt: .now))
+
+        #expect(await rulingAgainstASilentDaemon(store: store) == .mayUninstall)
+    }
+
+    /// And the record is not a way *round* the refusal: stopping the daemon, or
+    /// breaking it, leaves the Commitment it wrote down still refusing (story
+    /// 61).
+    @Test("Silence plus a running Commitment on disk still refuses", .timeLimit(.minutes(1)))
+    func aSilentDaemonWithACommitmentOnDiskStillRefuses() async throws {
+        let store = DurableCommitmentStore.inMemory()
+        let commitment = Commitment(
+            activatedAt: .now,
+            duration: CommitmentDuration.hours(2)!,
+            scope: try Scope(domains: [Domain("reddit.com")!])
+        )
+        try store.record(CommitmentCheckpoint(state: .active(commitment), writtenAt: .now))
+
+        #expect(await rulingAgainstASilentDaemon(store: store).isRefused)
+    }
 }

@@ -137,6 +137,9 @@ enum ActiveCommitmentCopy {
         case .daemonUnavailable:
             "Retreat couldn’t reach the part of it that holds your Commitment. Nothing changed "
                 + "— your Commitment is still running. Try again in a moment."
+        case .daemonDidNotAnswer:
+            "The part of Retreat that holds your Commitment didn’t answer. Nothing changed — "
+                + "your Commitment is still running. Try again in a moment."
         default:
             "Retreat couldn’t make that change. Nothing changed — your Commitment is still "
                 + "running as it was."

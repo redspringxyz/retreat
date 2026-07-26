@@ -116,7 +116,15 @@ func uninstallThenExit() -> Never {
         exit(77)
     }
 
-    let client = XPCCommitmentAuthorityClient(codeSigningRequirement: clientRequirement)
+    // Deliberately impatient (``DaemonCallDeadlines/uninstaller``, two seconds).
+    // This mode has a better-informed fallback than waiting — the root-owned
+    // record on disk — so a daemon that is not answering costs a moment here
+    // rather than the terminal session it cost in issue #76, where a service
+    // that launchd had registered but could not spawn queued this call forever.
+    let client = XPCCommitmentAuthorityClient(
+        codeSigningRequirement: clientRequirement,
+        deadlines: .uninstaller
+    )
 
     // Unlike the two diagnostics above, this mode cannot park the main thread
     // on a semaphore: `NEFilterManager` delivers its completions on the main
@@ -128,6 +136,12 @@ func uninstallThenExit() -> Never {
         // The live daemon first: it is the authority, and it knows about a
         // Commitment that started a moment ago. Only when it does not answer
         // does the record on disk decide — and an unreadable record refuses.
+        //
+        // "Does not answer" now includes the silence issue #76 found: the call
+        // ends in ``DaemonError/daemonDidNotAnswer(afterSeconds:)`` when the
+        // deadline passes, which `try?` reads as no status, exactly as it reads
+        // a daemon that was never there. No answer is not permission — the
+        // record still has to say so, and it refuses when it cannot be read.
         let ruling: UninstallRuling
         if let status = try? await client.status() {
             ruling = UninstallGate.ruling(for: status)

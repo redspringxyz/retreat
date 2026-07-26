@@ -137,6 +137,10 @@ enum OnboardingCopy {
         case .daemonNotAuthorized:
             "Retreat couldn’t confirm it was talking to its own background item, so it didn’t "
                 + "trust the answer."
+        case .daemonDidNotAnswer:
+            "Retreat’s background item took the request and never answered, so the test didn’t "
+                + "run. macOS can have it registered and still be unable to start it; restarting "
+                + "this Mac is the usual repair."
         }
     }
 

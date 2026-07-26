@@ -344,6 +344,41 @@ struct OnboardingSurfaceTests {
             DaemonEnforcementTest.obstacle(for: .internalFailure(detail: "?")) == .inconclusive)
     }
 
+    /// Issue #76: the step used to spin here forever, because the call behind it
+    /// never returned. Bounded now — and a bound that expired is a did-not-pass
+    /// naming the background item, never a pass and never a spinner that
+    /// outlives the wait.
+    @Test("A daemon that never answers is a did-not-pass that names it")
+    func aDaemonThatNeverAnswersIsANamedDidNotPass() async {
+        #expect(
+            DaemonEnforcementTest.obstacle(for: .daemonDidNotAnswer(afterSeconds: 5))
+                == .daemonDidNotAnswer)
+
+        let authority = StubCommitmentAuthorityClient()
+        authority.validationFailure = .daemonDidNotAnswer(afterSeconds: 5)
+
+        let outcome = await DaemonEnforcementTest(authority: authority).runEnforcementTest()
+
+        #expect(outcome == .didNotPass(.daemonDidNotAnswer))
+        #expect(outcome.state.didPass == false)
+        #expect(outcome.state.isRunning == false)
+        // Silence points at nothing a person can approve, so the quieter route
+        // back to the approvals is not offered beside the retry.
+        #expect(EnforcementTestObstacle.daemonDidNotAnswer.pointsAtAnApproval == false)
+    }
+
+    /// Three different things, three different sentences: nothing there,
+    /// something there that Retreat will not trust, and something there that
+    /// said nothing.
+    @Test("The copy for silence is not the copy for unreachable or untrusted")
+    func silenceReadsAsItself() {
+        let silence = OnboardingCopy.cause(.daemonDidNotAnswer)
+
+        #expect(silence != OnboardingCopy.cause(.daemonUnavailable))
+        #expect(silence != OnboardingCopy.cause(.daemonNotAuthorized))
+        #expect(silence.contains("never answered"))
+    }
+
     /// ADR 0017, as amended on 2026-07-25: the pre-activation check is carved
     /// out of the offline guarantee, so an offline Mac is *refused* — and the
     /// refusal has to be nameable rather than folded into "couldn't confirm".

@@ -77,6 +77,32 @@ announcing again.
 The app persists no Commitment state of its own, so reopening reconstructs the
 status display entirely from `status()` (ADR 0006's one consistent truth).
 
+### When the daemon does not answer
+
+`NSXPCConnection` has no call timeout, and a Mach service that launchd has
+registered but whose daemon cannot spawn *accepts* messages: they queue, and
+neither complete nor fail. Every path hung on that (issue #76) — onboarding's
+test spun forever, and the privileged uninstaller could not reach the
+durable-record fallback that exists for exactly this case.
+
+So each request/reply call carries a deadline (`DaemonCallDeadlines`): five
+seconds ordinarily, thirty for `validateEnforcement()` — whose own budget is two
+five-second connection attempts inside a twenty-second probe-lending window — and
+two in the uninstaller, which has a better-informed fallback than waiting. A
+deadline raises `DaemonError.daemonDidNotAnswer`, which is *no answer* rather
+than a verdict Retreat invented, and every surface treats it the way it treats an
+unreachable daemon: the session waits and announces again, onboarding's test does
+not pass and names the silence, activation is refused, and the uninstaller lets
+the root-owned record decide — a record that itself refuses when it cannot be
+read. Nothing here is a weakening path; ADR 0018's fail-open lives inside the
+daemon and no client deadline reaches it.
+
+Two things the deadline deliberately does **not** do. It does not invalidate the
+connection: presence rides that connection, so tearing it down because one call
+was slow would disarm the filter underneath a daemon that is alive and merely
+busy. And it does not touch the pushes a subscription carries — it bounds the
+subscribe request, not the long-lived stream that follows.
+
 ## Quitting
 
 `QuitRetreat.ruling(for:cause:)` asks for the Dialogs-wireframe confirmation

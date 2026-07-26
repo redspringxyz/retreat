@@ -19,6 +19,8 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
 
     private let endpoint: Endpoint
     private let requirement: CodeSigningRequirement?
+    private let deadlines: DaemonCallDeadlines
+    private let wait: @Sendable (Duration) async throws -> Void
     private let lock = NSLock()
     private var liveConnection: NSXPCConnection?
     private var subscribers: [UUID: AsyncStream<DaemonStatus>.Continuation] = [:]
@@ -30,12 +32,23 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
     ///     daemon by omission; pass `nil` only for the development loop and
     ///     in-process tests. See ``CodeSigningRequirement`` for the issue #8
     ///     hardening note.
+    ///   - deadlines: how long each kind of call waits before it treats silence
+    ///     as no answer (``DaemonCallDeadlines``, issue #76). The privileged
+    ///     uninstaller passes ``DaemonCallDeadlines/uninstaller``.
+    ///   - wait: how a deadline is measured. Injected so the deadline can be
+    ///     tested without spending real seconds; production sleeps.
     public init(
         endpoint: Endpoint = .machService(RetreatDaemonService.machServiceName),
-        codeSigningRequirement: CodeSigningRequirement?
+        codeSigningRequirement: CodeSigningRequirement?,
+        deadlines: DaemonCallDeadlines = .default,
+        wait: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        }
     ) {
         self.endpoint = endpoint
         self.requirement = codeSigningRequirement
+        self.deadlines = deadlines
+        self.wait = wait
         super.init()
     }
 
@@ -54,26 +67,38 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
     // MARK: - CommitmentAuthorityClient
 
     public func status() async throws -> DaemonStatus {
-        try await call { proxy, reply in proxy.status(reply: reply) }
+        try await call(within: deadlines.ordinary) { proxy, reply in proxy.status(reply: reply) }
     }
 
     public func activate(_ request: ActivationRequest) async throws -> DaemonStatus {
         let payload = try encode(request)
-        return try await call { proxy, reply in proxy.activate(request: payload, reply: reply) }
+        return try await call(within: deadlines.ordinary) { proxy, reply in
+            proxy.activate(request: payload, reply: reply)
+        }
     }
 
     public func strengthen(_ addition: ScopeAddition) async throws -> DaemonStatus {
         let payload = try encode(addition)
-        return try await call { proxy, reply in proxy.strengthen(request: payload, reply: reply) }
+        return try await call(within: deadlines.ordinary) { proxy, reply in
+            proxy.strengthen(request: payload, reply: reply)
+        }
     }
 
     public func extend(to newEndTime: ProjectedEndTime) async throws -> DaemonStatus {
         let payload = try encode(ExtensionRequest(newEndTime: newEndTime))
-        return try await call { proxy, reply in proxy.extend(request: payload, reply: reply) }
+        return try await call(within: deadlines.ordinary) { proxy, reply in
+            proxy.extend(request: payload, reply: reply)
+        }
     }
 
+    /// The one call with a longer deadline: ADR 0014's check really does take
+    /// tens of seconds, and cutting it short would turn a working end-to-end
+    /// validation into a no-answer. See
+    /// ``DaemonCallDeadlines/enforcementValidation``.
     public func validateEnforcement() async throws -> DaemonStatus {
-        try await call { proxy, reply in proxy.validateEnforcement(reply: reply) }
+        try await call(within: deadlines.enforcementValidation) { proxy, reply in
+            proxy.validateEnforcement(reply: reply)
+        }
     }
 
     /// Announces this process as a Retreat user interface on the live
@@ -83,7 +108,9 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
     /// this client keeps one — and a connection that dies takes the presence
     /// with it, which is what ``close()`` and process death both do.
     public func announceUserInterface() async throws -> DaemonStatus {
-        try await call { proxy, reply in proxy.announceUserInterface(reply: reply) }
+        try await call(within: deadlines.ordinary) { proxy, reply in
+            proxy.announceUserInterface(reply: reply)
+        }
     }
 
     public func statusChanges() -> AsyncStream<DaemonStatus> {
@@ -104,9 +131,16 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
             }
             // Subscribing replies with the status at subscription time, so a
             // surface that only observes the stream still renders immediately.
+            //
+            // The deadline bounds *this request* and nothing else. What follows
+            // is a long-lived push: the daemon calls back into this connection's
+            // exported object for as long as the connection lives, and those
+            // pushes are not requests and are never timed out. Bounding the
+            // subscribe call is what stops a surface hanging on a daemon that
+            // took the subscription and never acknowledged it.
             do {
                 continuation.yield(
-                    try await call { proxy, reply in
+                    try await call(within: deadlines.ordinary) { proxy, reply in
                         proxy.subscribeToStatusChanges(reply: reply)
                     }
                 )
@@ -188,33 +222,64 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
     }
 
     /// Bridges one reply-block XPC call into `async`, mapping every failure —
-    /// including a connection that dies mid-request — into a typed
-    /// ``DaemonError``.
+    /// including a connection that dies mid-request, and one that answers
+    /// nothing at all — into a typed ``DaemonError``.
+    ///
+    /// **The deadline runs beside the request, not around it.** A structured
+    /// race (a task group, `withTaskCancellation`) cannot help here: the XPC
+    /// reply block is not cancellable, so the child task holding the
+    /// continuation would stay suspended forever against a daemon that never
+    /// answers, and the group would wait for it — the same hang, one level up.
+    /// Instead one watcher sleeps for the deadline and finishes the *same*
+    /// pending reply the daemon would have; whichever arrives first wins, and
+    /// the loser is dropped.
+    ///
+    /// **A deadline does not touch the connection.** Nothing here invalidates
+    /// or forgets it, deliberately: presence rides the connection (ticket 0014),
+    /// so tearing it down because one call was slow would disarm the filter
+    /// underneath a daemon that is alive and merely busy. A client-side wait is
+    /// the client's business; enforcement is the daemon's.
     private func call(
+        within deadline: Duration,
         _ body: @escaping @Sendable (any RetreatDaemonXPCProtocol, @escaping DaemonReply) -> Void
     ) async throws -> DaemonStatus {
         let connection = try connection()
+        let pending = PendingReply()
+
+        let watcher = Task { [wait] in
+            // However the wait ends, the answer is the same. A wait that was
+            // cancelled is the reply having already won, and finishing a reply
+            // that is already settled is dropped — so there is no path where a
+            // wait that ended unexpectedly leaves the call unbounded again.
+            try? await wait(deadline)
+            pending.finish(
+                .failure(DaemonError.daemonDidNotAnswer(afterSeconds: deadline.inSeconds))
+            )
+        }
+        defer { watcher.cancel() }
+
         let data: Data = try await withCheckedThrowingContinuation { continuation in
-            let once = ResumeGuard()
-            let finish: @Sendable (Result<Data, any Error>) -> Void = { result in
-                guard once.claim() else { return }
-                continuation.resume(with: result)
-            }
+            // Attached first, and after a deadline that already expired it
+            // resumes immediately — the watcher can beat the attachment when the
+            // wait is a test's rather than a sleep.
+            pending.attach(continuation)
             let proxy = connection.remoteObjectProxyWithErrorHandler { error in
-                finish(.failure(DaemonError.mapping(error)))
+                pending.finish(.failure(DaemonError.mapping(error)))
             }
             guard let daemon = proxy as? any RetreatDaemonXPCProtocol else {
                 let detail = "The daemon proxy is unavailable."
-                finish(.failure(DaemonError.daemonUnavailable(detail: detail)))
+                pending.finish(.failure(DaemonError.daemonUnavailable(detail: detail)))
                 return
             }
             body(daemon) { replyData, error in
                 if let error {
-                    finish(.failure(DaemonError.mapping(error)))
+                    pending.finish(.failure(DaemonError.mapping(error)))
                 } else if let replyData {
-                    finish(.success(replyData))
+                    pending.finish(.success(replyData))
                 } else {
-                    finish(.failure(DaemonError.internalFailure(detail: "Empty daemon reply.")))
+                    pending.finish(
+                        .failure(DaemonError.internalFailure(detail: "Empty daemon reply."))
+                    )
                 }
             }
         }
@@ -243,18 +308,44 @@ private final class StatusChangeReceiver: NSObject, RetreatDaemonClientXPCProtoc
     }
 }
 
-/// Guards a continuation against a second resume: XPC can deliver a reply and
-/// an error for the same request when a connection dies mid-flight, and
-/// resuming twice would trap.
-private final class ResumeGuard: @unchecked Sendable {
+/// One in-flight request, settled exactly once by whichever of three things
+/// arrives first: the daemon's reply, an XPC error, or the call's deadline.
+///
+/// The first result wins and the rest are dropped. XPC can deliver a reply *and*
+/// an error for the same request when a connection dies mid-flight — and a
+/// deadline can expire a moment before a slow answer lands — and resuming a
+/// continuation twice would trap.
+private final class PendingReply: @unchecked Sendable {
     private let lock = NSLock()
-    private var claimed = false
+    private var continuation: CheckedContinuation<Data, any Error>?
+    private var settled: Result<Data, any Error>?
+    private var isFinished = false
 
-    func claim() -> Bool {
-        lock.withLock {
-            guard !claimed else { return false }
-            claimed = true
-            return true
+    /// Hands over the caller's continuation, delivering a result that already
+    /// arrived. Called once, before the request goes out.
+    func attach(_ continuation: CheckedContinuation<Data, any Error>) {
+        let ready: Result<Data, any Error>? = lock.withLock {
+            guard let settled else {
+                self.continuation = continuation
+                return nil
+            }
+            self.settled = nil
+            return settled
         }
+        if let ready { continuation.resume(with: ready) }
+    }
+
+    func finish(_ result: Result<Data, any Error>) {
+        let waiting: CheckedContinuation<Data, any Error>? = lock.withLock {
+            guard !isFinished else { return nil }
+            isFinished = true
+            guard let continuation else {
+                settled = result
+                return nil
+            }
+            self.continuation = nil
+            return continuation
+        }
+        waiting?.resume(with: result)
     }
 }
