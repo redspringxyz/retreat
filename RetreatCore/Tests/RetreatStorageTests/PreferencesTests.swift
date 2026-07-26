@@ -62,4 +62,55 @@ struct PreferencesTests {
         #expect(store.preferences.checksForUpdatesAutomatically)
         #expect(store.recoverableErrors.isEmpty)
     }
+
+    /// Writing a preference back at the value it already holds must announce
+    /// nothing to observers.
+    ///
+    /// Not a micro-optimisation — an invariant a *scene* depends on. SwiftUI's
+    /// `MenuBarExtra(isInserted:)` echoes the status item's visibility back
+    /// through its binding on every scene update, so this exact no-op write
+    /// happens constantly; announcing it invalidates the scene that read the
+    /// preference, which rebuilds the menu bar, which echoes again. That was
+    /// issue #52: a 100% CPU scene-graph spin on launch. The `@Observable`
+    /// macro's generated setter announces unconditionally, which is why
+    /// ``CollectionStore/preferences`` is written by hand.
+    @Test func writingAnUnchangedPreferenceAnnouncesNothing() throws {
+        let store = CollectionStore(directory: directory.url)
+        let announced = Announcement()
+
+        withObservationTracking {
+            _ = store.preferences
+        } onChange: {
+            announced.happened = true
+        }
+
+        store.preferences.showsMenuBarExtra = store.preferences.showsMenuBarExtra
+        store.preferences = store.preferences
+
+        #expect(announced.happened == false)
+    }
+
+    /// The other half of the same invariant: a write that *does* change
+    /// something is still announced, so silence cannot be bought by never
+    /// telling anyone.
+    @Test func writingAChangedPreferenceIsAnnounced() throws {
+        let store = CollectionStore(directory: directory.url)
+        let announced = Announcement()
+
+        withObservationTracking {
+            _ = store.preferences
+        } onChange: {
+            announced.happened = true
+        }
+
+        store.preferences.showsMenuBarExtra.toggle()
+
+        #expect(announced.happened)
+    }
+}
+
+/// Whether an observation fired, reachable from the `@Sendable` callback
+/// `withObservationTracking` hands the change to.
+private final class Announcement: @unchecked Sendable {
+    var happened = false
 }
