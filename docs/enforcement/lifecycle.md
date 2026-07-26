@@ -98,6 +98,31 @@ The alert's key equivalents are set explicitly: Return keeps Retreat open, and
 no keystroke quits — so neither a held Return nor a reflexive Escape dismisses
 the sentence unread.
 
+### A sheet must not answer for the quit policy
+
+None of the above ran while a sheet was open. A SwiftUI `.sheet` is
+window-modal, and AppKit gives a window in a modal session a veto over
+`terminate:` — `NSWindow.preventsApplicationTerminationWhenModal` defaults to
+`true` — so the quit Apple event was refused with `-128` and
+`applicationShouldTerminate(_:)` was **never called** (issue #55, defect 8;
+reproduced outside Retreat with a `Window` + `.sheet` probe). ⌘Q did nothing,
+and because logout and shutdown deliver the same event, a Mac with any Retreat
+sheet open would have silently cancelled its owner's logout — the very thing
+story 59 is about.
+
+So every sheet in the app is presented through `quittableSheet(…)`
+(`Retreat/Lifecycle/QuittableSheet.swift`), which puts a zero-sized view inside
+the sheet's content and clears the veto on its host window. All of them:
+onboarding, the activation flow, strengthen, and the collection's
+add-Website, delete-Group and delete-Website sheets. `.sheet(` appearing
+anywhere outside that file is the tell that one was missed.
+
+The ruling itself is untouched — clearing the veto changes only *who decides*,
+and the decision lands back in `terminationReply()` → `QuitRetreat.ruling`, so
+story 57's confirmation still appears when a Commitment is running, still runs
+app-modal from inside `applicationShouldTerminate(_:)`, and logout still quits
+in silence.
+
 ## Manual verification checklist
 
 **Nothing below has been observed yet. This is the checklist, not a record.**
@@ -137,6 +162,9 @@ sudo ./Scripts/dev-daemon.sh load
 | 10 | Daemon restart under a live app | `sudo launchctl kickstart -k system/com.redspring.Retreat.daemon` | Within a few seconds the app's status returns, and `filterIsArmed: true` again — the session re-announced |
 | 11 | Logout / restart during | Log out and back in, or restart, during a Commitment | **No dialog** — Retreat must not stand in the way of the system's own lifecycle (story 59). Commitment intact, `curl` to a scoped domain still fails |
 | 12 | Deleting the app bundle during | Move `Retreat.app` to the Trash during a Commitment | Enforcement continues (story 60) |
+| 13 | Quit with a sheet open, idle | With no Commitment, open each sheet in turn — onboarding, the activation flow, strengthen, add-Website, delete-Group, delete-Website — and quit from each with ⌘Q, the Quit menu item, and `osascript -e 'quit app id "com.redspring.Retreat"'` | Retreat quits without ceremony from every one of them; the `osascript` exits 0 and the process is gone. Before the fix this failed with `User canceled. (-128)` (issue #55) |
+| 14 | Quit with a sheet open, during a Commitment | Start a Commitment, open a sheet, ⌘Q | The story 57 confirmation appears *over* the sheet and behaves: "Keep Open" cancels, "Quit Retreat" quits and enforcement continues |
+| 15 | Logout with a sheet open | Open a sheet, then log out | The logout completes — **no dialog, no cancelled logout** (story 59). Log back in, `dev-daemon.sh status`: any Commitment intact |
 
 Cases 11 and 12 depend on the daemon being installed the supported way, so they
 are only meaningful once the signed build exists; run them then.
