@@ -24,7 +24,13 @@ Team ID **TJ3XUYKKCF** (Redspring Software, LLC). The daemon's Mach service is
 name. `RetreatDaemonService` in `RetreatIPC` is the single source of all three,
 and `DistributionTests` fails if the project stops agreeing with it.
 
-Deployment target macOS 15 (ADR 0009). Universal by default — the Release
+Deployment target macOS 15 (ADR 0009): `MACOSX_DEPLOYMENT_TARGET = 15.0` in every
+build configuration, which is what `LSMinimumSystemVersion` in the shipped bundles
+reads. It said `15.7` until issue #67 — Xcode's default from the Mac the project
+was created on — and a Mac running macOS 15.1 refused the DMG's app as "not
+compatible with this Mac." `DistributionTests` now fails on any other number in the
+project, and `release.sh` reads the floor back off the archived app and extension
+before it notarizes anything. Universal by default — the Release
 configuration builds for whatever `ONLY_ACTIVE_ARCH` leaves on, which for an
 archive is both architectures. Issue #15's last testing decision stands: current
 physical-Mac evidence is Apple silicon only, and release readiness has to add
@@ -376,7 +382,10 @@ copy. Activation still ends at `extensionNotFound` (4) with no reason logged.
 OS that has to load the extension.** The release toolchain builds against the
 macOS 26.2 SDK (Xcode 26.3, the only SDK installed on the build machine), while
 the walkthrough Mac runs macOS 15.7.7; the extension's `LC_BUILD_VERSION` reads
-`minos 15.7 sdk 26.2`. A newer SDK over an older deployment target is ordinarily
+`minos 15.7 sdk 26.2`. (That reading is from a build made before issue #67 lowered
+the deployment target; builds after it read `minos 15.0`, which widens the gap the
+hypothesis is about rather than closing it.) A newer SDK over an older deployment
+target is ordinarily
 unremarkable for an app, and a system extension takes the strictest validation
 path in the OS — which is what makes this the asymmetry left standing, not what
 makes it the cause.
