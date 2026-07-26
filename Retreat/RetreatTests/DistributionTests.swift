@@ -59,16 +59,49 @@ struct DistributionTests {
         }
     }
 
-    @Test("The app's entitlements are the same for development and Developer ID")
-    func theAppEntitlementsMatch() throws {
+    /// Issue #60: this test used to assert the opposite — that the app carries
+    /// no Network Extension value, "because it never runs one" — and that
+    /// reasoning shipped a build whose extension could never activate. Apple DTS
+    /// (thread 737894) requires the entitlement on the **container app** as well
+    /// as on the extension; without it `sysextd` refuses the activation by
+    /// policy and the app sees `extensionNotFound` (4).
+    ///
+    /// The development file is deliberately *not* the same: development builds
+    /// are signed for development or not at all (CI signs nothing) and never
+    /// activate the real extension, so nothing there has been observed to need
+    /// the value. If a development-signed build in developer mode ever meets the
+    /// same policy refusal, the fix is the plain `content-filter-provider` value
+    /// in `Entitlements/Retreat.entitlements` — that has not been seen.
+    @Test("The Developer ID app carries the container-app Network Extension entitlement")
+    func theAppCarriesTheContainerAppNetworkExtensionEntitlement() throws {
         let development = try Self.entitlements("Retreat.entitlements")
         let release = try Self.entitlements("DeveloperID/Retreat.entitlements")
 
         #expect(development["com.apple.developer.system-extension.install"] as? Bool == true)
         #expect(release["com.apple.developer.system-extension.install"] as? Bool == true)
-        // No Network Extension value on the app: it asks for the extension to
-        // be installed and never runs one, so there is nothing to suffix.
-        #expect(Self.networkExtensionValues(release).isEmpty)
+        #expect(
+            Self.networkExtensionValues(release) == ["content-filter-provider-systemextension"],
+            "the Developer ID container app must carry the suffixed value (issue #60)"
+        )
+    }
+
+    /// `Scripts/release.sh`'s post-sign check is the only thing standing between
+    /// a wrong entitlements file and a shipped build that can activate nothing —
+    /// and until issue #60 it looked for the suffixed value on the extension
+    /// alone. This asserts it now looks for it twice: on the extension and on
+    /// the container app. A reformatting of the script that trips this test is
+    /// meant to be re-read, not deleted.
+    @Test("The release script checks the suffixed value on the app and the extension")
+    func theReleaseScriptVerifiesBothSignedComponents() throws {
+        let script = try String(
+            contentsOf: Self.root.appending(path: "Scripts/release.sh"),
+            encoding: .utf8
+        )
+        let pattern = "grep -q 'content-filter-provider-systemextension'"
+        let checks = script.components(separatedBy: pattern).count - 1
+
+        #expect(script.contains("com.apple.developer.system-extension.install"))
+        #expect(checks == 2, "release.sh must check the suffixed value on both (issue #60)")
     }
 
     /// The alternative half of ticket 0016's open question. An empty file is

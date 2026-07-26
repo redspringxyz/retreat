@@ -229,6 +229,15 @@ say "Verifying the signature"
 codesign --verify --deep --strict --verbose=2 "$APP"
 codesign --display --entitlements :- "$APP" 2>/dev/null | grep -q 'system-extension.install' ||
 	fail "the signed app is missing com.apple.developer.system-extension.install."
+# The container app needs the Network Extension entitlement too, not just the
+# extension: without it sysextd refuses every activation by policy and logs a
+# misleading complaint about /Applications. Issue #60, Apple DTS thread 737894.
+codesign --display --entitlements :- "$APP" 2>/dev/null |
+	grep -q 'content-filter-provider-systemextension' ||
+	fail "the signed app is missing the -systemextension entitlement value. The
+       container app of a Network Extension system extension must carry it or no
+       activation can ever succeed — see issue #60 and
+       Entitlements/DeveloperID/Retreat.entitlements."
 codesign --display --entitlements :- "$SYSTEM_EXTENSION" 2>/dev/null |
 	grep -q 'content-filter-provider-systemextension' ||
 	fail "the signed system extension is missing the -systemextension entitlement value."
@@ -249,6 +258,16 @@ ln -s /Applications "$DMG_ROOT/Applications"
 hdiutil create -volname "Retreat" -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG" >/dev/null
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 echo "  $DMG"
+
+# The two staged copies existed only to build the image, and each one is another
+# Retreat.app for LaunchServices and sysextd to resolve against — real ambiguity
+# about which copy macOS is talking about when an activation goes wrong (issue
+# #60). The image is built and signed by the time this runs, and any failure
+# above exits before it, so a build that needs debugging keeps its staging.
+# The .xcarchive copy stays on purpose: it carries the dSYMs. Delete it, and the
+# other stale copies, with the recipe in docs/distribution.md.
+rm -rf "$STAGE" "$DMG_ROOT"
+echo "  removed the staged copies ($STAGE, $DMG_ROOT)"
 
 # -------------------------------------------------------------- notarize
 

@@ -35,21 +35,50 @@ Intel coverage or amend ADR 0009 rather than narrow the requirement quietly.
 | Target | Entitlement | Development value | Developer ID value |
 |---|---|---|---|
 | `Retreat` | `com.apple.developer.system-extension.install` | `true` | `true` |
+| `Retreat` | `com.apple.developer.networking.networkextension` | *absent* | `content-filter-provider-systemextension` — **the container app needs it, see below** |
 | `RetreatFilter` | `com.apple.developer.networking.networkextension` | `content-filter-provider` | `content-filter-provider-systemextension` |
 | `RetreatDaemon` | `com.apple.developer.networking.networkextension` | `content-filter-provider` | `content-filter-provider-systemextension` — **open question, see below** |
 
-Two directories, and the difference between them is exactly the suffix:
+Two directories:
 
 - `Retreat/Entitlements/` — development signing. What Xcode uses for the
   `xcodebuild` builds, the dev loop, and CI (which signs nothing at all).
 - `Retreat/Entitlements/DeveloperID/` — what `Scripts/release.sh` applies when
   it re-signs the archive.
 
+For the filter and the daemon the difference between the two is exactly the
+suffix. For the app it is not: the Developer ID file carries a Network Extension
+value the development file does not, and that asymmetry is deliberate (below).
+
 A Network Extension shipped as a **system extension** under Developer ID must
 carry the `-systemextension`-suffixed value; the plain value is for development
 and App Store signing, and the Developer ID provisioning profiles carry the
 suffixed one. The two must agree or the extension will not activate (Apple DTS,
 [forum thread 737894](https://developer.apple.com/forums/thread/737894)).
+
+### The container app carries the Network Extension entitlement too
+
+The same DTS thread requires the Network Extension entitlement on **the app that
+hosts the extension** as well as on the extension itself. Retreat's app runs no
+provider, and the entitlements file reasoned from that — "there is nothing to
+suffix" — which shipped a build whose extension could never activate (issue #60).
+`sysextd` refused every request by policy, logging `no policy, cannot allow apps
+outside /Applications` about an app that was in `/Applications`, and the app saw
+`extensionNotFound` (4). The App ID and the app's Developer ID provisioning
+profile already authorize `content-filter-provider-systemextension` — checked
+against the profile in `Signing/` — so the fix was the entitlements file alone.
+
+**The development file is left without the value.** Development builds are
+signed for development or not signed at all, and never activate the real
+extension, so nothing there has been observed to need it. That is reasoning, not
+an observation: if a development-signed build in developer mode
+(`systemextensionsctl developer on`) ever meets the same refusal, the answer is
+the plain `content-filter-provider` value in `Retreat/Entitlements/Retreat.entitlements`,
+and this paragraph should be replaced by what was seen.
+
+`Scripts/release.sh` checks the signed app for **both** entitlements after
+signing and fails the build, naming issue #60, if either is missing — before a
+disk image exists to be notarized or installed.
 
 **No Apple approval is needed.** The Network Extension request form covers
 `NEHotspotHelper`-class APIs. Content filters have been generally available for
@@ -142,6 +171,13 @@ What the script refuses to guess at, and names when it is missing:
 `--skip-notarize` signs and packages without submitting, for a dry run; it says
 loudly that the result must not ship.
 
+**The script deletes its own staged app copies** — `.build/release/stage` and
+`.build/release/dmg` — once the disk image is built and signed, so a release
+stops leaving two extra `Retreat.app`s for LaunchServices to resolve against
+(issue #60, and the stale-copies note below). Only on the success path: a run
+that fails during signing exits first and leaves the staging in place to look
+at. `.build/release/Retreat.xcarchive` is kept on purpose, for its dSYMs.
+
 **CI signs nothing.** The CI command keeps `CODE_SIGNING_ALLOWED=NO
 CODE_SIGN_IDENTITY=""`, none of the above runs there, and the development
 entitlements are untouched, so the unsigned dev path and the dev daemon loop
@@ -209,6 +245,83 @@ Developer ID key.
 Forks generate their own — of all three (ADR 0019, story 95). Retreat's signing
 identity and update key do not extend to modified distributions, and nothing in
 the build tries to make them.
+
+## Troubleshooting: `sysextd` says the app is outside /Applications
+
+```
+sysextd: … no policy, cannot allow apps outside /Applications
+```
+
+**Do not read that message literally.** It is what `sysextd` logs when it refuses
+an activation *by policy*, whatever the policy was actually about, and it says it
+about apps sitting in `/Applications`. The app side sees
+`OSSystemExtensionErrorExtensionNotFound` (4) — also not about folders. Both
+messages point away from the cause, which is what made issue #60 take two rounds
+to find.
+
+The causes seen so far, in the order worth checking:
+
+1. **The container app is missing the Network Extension entitlement** (issue
+   #60). Check it directly:
+   `codesign -d --entitlements :- /Applications/Retreat.app` must show
+   `content-filter-provider-systemextension`, not just
+   `com.apple.developer.system-extension.install`. `Scripts/release.sh` fails the
+   build when it does not, so a DMG built by the current script cannot reach a
+   Mac in this state.
+2. **The installed app is not notarized.** `spctl -a -vv /Applications/Retreat.app`
+   saying `rejected, Unnotarized Developer ID` produces the *same* refusal and
+   the *same* log line. A Developer ID system extension host takes the strictest
+   policy path there is, and notarization is part of it.
+
+   **Never re-sign the installed app in place** to add an entitlement. It works,
+   and it un-notarizes the app, so the gate simply refuses for the other reason
+   and nothing appears to have changed. Entitlement and notarization land
+   together or not at all — which means through `Scripts/release.sh`.
+
+What to look at, on the Mac that refused:
+
+```
+log show --last 15m --predicate 'process == "sysextd"' --info
+systemextensionsctl list
+spctl -a -vv /Applications/Retreat.app
+codesign -d --entitlements :- /Applications/Retreat.app
+```
+
+### Stale copies of the app
+
+Every copy of `Retreat.app` on the disk gets registered with LaunchServices, and
+which one macOS resolves is then a question rather than a fact. This repository's
+workflow produces them constantly:
+
+- `~/Library/Developer/Xcode/DerivedData/Retreat-*/Build/Products/` — one per
+  build, and one *per agent worktree*;
+- `.build/release/stage`, `.build/release/dmg` (removed by `release.sh` since
+  issue #60) and `.build/release/Retreat.xcarchive`;
+- `.build/dev-daemon` from `Scripts/dev-daemon.sh`;
+- **mounted release disk images** — each mount registers
+  `/Volumes/Retreat*/Retreat.app`;
+- the Trash, which registers like anywhere else.
+
+Cleanup, from the repository root:
+
+```
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+hdiutil detach /Volumes/Retreat                       # every mounted image
+rm -rf ~/Library/Developer/Xcode/DerivedData/Retreat-*
+rm -rf .build/release/stage .build/release/dmg .build/release/Retreat.xcarchive
+rm -rf .build/dev-daemon
+# empty the Trash of Retreat.app copies as well
+
+"$LSREGISTER" -dump | grep -i 'Retreat.app'           # what macOS still knows
+"$LSREGISTER" -u <each stale path it still lists>
+"$LSREGISTER" -f /Applications/Retreat.app            # re-register the real one
+```
+
+**This cleanup did not fix issue #60** — the missing entitlement was the gate,
+and the refusal survived a clean LaunchServices database. It is here because it
+removes a real ambiguity while you are diagnosing one, not because it is a
+remedy.
 
 ## Uninstalling
 
@@ -357,7 +470,8 @@ Nothing below has been run. Replace each box with the date and the output.
       acceptance criterion 1.**
 - [ ] `codesign -d --entitlements :- /Volumes/Retreat/Retreat.app` and the same
       for the system extension and `Contents/MacOS/RetreatDaemon` — confirm the
-      suffixed value on the extension and record what the daemon carries.
+      suffixed value on **both the app and the extension** (issue #60) and record
+      what the daemon carries.
 - [ ] Which daemon entitlement worked (`RETREAT_DAEMON_NETWORK_EXTENSION=1` or
       `0`), and what `readiness.filterIsArmed` reported for each.
 
