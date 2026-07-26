@@ -9,12 +9,20 @@ vector approximation.
 - `retreat-app-icon-master.png` is the exact 1254 × 1254 selected artwork.
 - `retreat-app-icon-transparent-master.png` contains the exact same RGB pixels
   with a clean antialiased alpha edge replacing the source's outer black canvas.
-- `Scripts/prepare-app-icon.swift` scales the transparent master to the 1024 px
-  macOS master without imposing a new geometric mask.
+- `Scripts/prepare-app-icon.swift` centers the transparent master in an 860 px
+  frame on Apple's 1024 px app-icon canvas. This places the artwork's primary
+  rounded rectangle at approximately 824 px, matching the optical bounds of
+  Apple's macOS production grid, without imposing a new geometric mask.
 
-The app's stateful menu-bar glyph remains separate. It continues to use one
-enclosure with distinct Setup, Idle, Active, and Degraded fills, as specified
-in `docs/design/menu-bar.md`.
+The inset is intentional. Scaling the artwork edge-to-edge made Retreat appear
+larger than neighboring apps in the Dock even though the PNG dimensions were
+technically correct. The centered preparation keeps the original cairn and
+background untouched while giving the icon the same visual footprint as native
+macOS icons. See Apple's [app icon guidance][apple-app-icons].
+
+The app's stateful menu-bar glyph remains separate. It uses a simplified cairn
+with the Setup, Idle, Active, and Degraded treatments specified in
+`docs/design/menu-bar.md`.
 
 ## Regenerating the AppIcon set
 
@@ -26,3 +34,5 @@ Scripts/generate-app-icons.sh
 
 The script prepares the 1024 px master and derives every macOS icon size
 referenced by `AppIcon.appiconset/Contents.json`.
+
+[apple-app-icons]: https://developer.apple.com/design/human-interface-guidelines/app-icons/

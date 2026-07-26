@@ -6,6 +6,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 private let outputSide = 1024
+private let artworkSide = 860
 
 private enum PreparationError: Error {
     case unreadableSource
@@ -37,13 +38,22 @@ private func prepare(source: URL, destination: URL) throws {
         throw PreparationError.couldNotCreateContext
     }
 
-    // The source already carries a precise antialiased alpha edge. Drawing it
-    // once at Apple's 1024 px master size retains that edge without imposing a
-    // guessed rounded-rectangle mask over the original artwork.
+    // Apple's macOS production grid gives the primary icon shape substantial
+    // breathing room inside its 1024 px canvas. The selected artwork's own
+    // rounded rectangle occupies almost its entire source, so drawing the
+    // source into an 860 px centered frame places that edge at roughly the
+    // grid's 824 px primary-shape boundary. The source's precise antialiased
+    // edge remains intact; no second rounded-rectangle mask is imposed.
+    let artworkInset = CGFloat(outputSide - artworkSide) / 2
     context.interpolationQuality = .high
     context.draw(
         sourceImage,
-        in: CGRect(x: 0, y: 0, width: outputSide, height: outputSide)
+        in: CGRect(
+            x: artworkInset,
+            y: artworkInset,
+            width: CGFloat(artworkSide),
+            height: CGFloat(artworkSide)
+        )
     )
 
     guard let outputImage = context.makeImage() else {
