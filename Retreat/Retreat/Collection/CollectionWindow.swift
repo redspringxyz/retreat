@@ -57,7 +57,10 @@ struct CollectionWindow: View {
             .navigationSplitViewStyle(.balanced)
         }
         .frame(minWidth: 820, minHeight: 520)
-        .sheet(isPresented: $viewModel.pendingAddition.isPresent()) {
+        // `quittableSheet` rather than `.sheet` on all three, for the reason
+        // given in `QuittableSheet.swift`: a window-modal sheet would otherwise
+        // refuse a quit — and a logout — before Retreat was asked (issue #55).
+        .quittableSheet(isPresented: $viewModel.pendingAddition.isPresent()) {
             if let addition = Binding($viewModel.pendingAddition) {
                 AddWebsiteSheet(
                     addition: addition,
@@ -66,7 +69,7 @@ struct CollectionWindow: View {
                 )
             }
         }
-        .sheet(isPresented: $viewModel.pendingGroupDeletion.isPresent()) {
+        .quittableSheet(isPresented: $viewModel.pendingGroupDeletion.isPresent()) {
             if let deletion = Binding($viewModel.pendingGroupDeletion) {
                 DeleteGroupSheet(
                     deletion: deletion,
@@ -75,7 +78,7 @@ struct CollectionWindow: View {
                 )
             }
         }
-        .sheet(item: $viewModel.pendingWebsiteDeletion) { deletion in
+        .quittableSheet(item: $viewModel.pendingWebsiteDeletion) { deletion in
             DeleteWebsiteSheet(
                 copy: deletion.copy,
                 onCancel: viewModel.cancelWebsiteDeletion,
