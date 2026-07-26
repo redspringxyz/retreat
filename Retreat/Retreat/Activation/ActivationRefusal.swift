@@ -7,7 +7,11 @@ import RetreatIPC
 /// Every case is something Retreat can say out loud. There is deliberately no
 /// case that means "we are not sure, but you can go ahead anyway" — a cause
 /// Retreat cannot name still refuses (``unspecified``).
-enum ActivationRefusalCause: Hashable, Sendable {
+///
+/// `nonisolated` (here and on the extensions, which do not inherit it) so the
+/// nonisolated ``DaemonEnforcementReadinessChecker`` can build one; nothing
+/// here needs an actor.
+nonisolated enum ActivationRefusalCause: Hashable, Sendable {
     /// The privileged components are not approved in System Settings yet.
     case privilegedComponentsNotApproved
     /// The filter did not answer the readiness probe.
@@ -28,7 +32,7 @@ enum ActivationRefusalCause: Hashable, Sendable {
     case unspecified
 }
 
-extension ActivationRefusalCause {
+nonisolated extension ActivationRefusalCause {
     /// Maps ticket 0007's validation refusal onto the cause the user is shown.
     ///
     /// The two failures that mean a privileged component is missing or switched
@@ -56,7 +60,10 @@ extension ActivationRefusalCause {
 /// Refused, not "offered with a warning": this value carries a title, a body
 /// that says nothing started, the named cause, and a Retry. It has no field
 /// that could render a proceed-anyway control, because no such control exists.
-struct ActivationRefusal: Hashable, Sendable {
+///
+/// `nonisolated` so the nonisolated ``DaemonEnforcementReadinessChecker`` can
+/// build one; nothing here needs an actor.
+nonisolated struct ActivationRefusal: Hashable, Sendable {
     let cause: ActivationRefusalCause
 
     init(cause: ActivationRefusalCause) {
@@ -122,7 +129,7 @@ struct ActivationRefusal: Hashable, Sendable {
 }
 
 #if DEBUG
-extension ActivationRefusalCause {
+nonisolated extension ActivationRefusalCause {
     /// Every case, for sweeps over the copy. Kept beside the type so a new
     /// case cannot quietly escape the copy tests.
     static let allSampleCauses: [ActivationRefusalCause] = [
