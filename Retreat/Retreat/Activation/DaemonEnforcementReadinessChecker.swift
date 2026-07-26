@@ -18,7 +18,14 @@ import RetreatIPC
 /// Commitment it could have started, never start one Retreat has not proven it
 /// can enforce — the daemon refuses that itself, on the same rule
 /// (``EnforcementReadinessReport/activationRefusal(asOf:)``).
-struct DaemonEnforcementReadinessChecker: EnforcementReadinessChecking {
+///
+/// `nonisolated` is stated rather than inherited, because the isolation the
+/// type lands on decides how `init`'s `@Sendable` closure parameter is
+/// mangled: under the target's MainActor default the `@Sendable` drops out of
+/// the symbol, under CI's older toolchain (which ignores that setting) it does
+/// not, and the two spellings cannot link against each other. Nothing here
+/// needs an actor, so pin the spelling every toolchain produces.
+nonisolated struct DaemonEnforcementReadinessChecker: EnforcementReadinessChecking {
     private let authority: any CommitmentAuthorityClient
     private let now: @Sendable () -> Date
 
