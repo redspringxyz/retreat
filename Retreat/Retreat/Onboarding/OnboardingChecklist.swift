@@ -66,9 +66,11 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
 /// The denied/stuck recovery panel (Hard States wireframe A2, App Map decision
 /// #4: "a distinct recovery panel names the likely cause and how to fix it").
 ///
-/// It replaces the checklist body in place rather than opening a dialog —
-/// per the App Map's dialog inventory, the setup-incomplete state has "inline
-/// recovery paths only". And detection keeps running behind it: ``tryAgainTitle``
+/// Inline, under the rows it is about, never a dialog over them — per the App
+/// Map's dialog inventory, the setup-incomplete state has "inline recovery paths
+/// only". The checklist stays visible beneath it, because the *other* component
+/// may still be moving and hiding a live row to explain a stuck one would trade
+/// one truth for another. And detection keeps running behind it: ``tryAgainTitle``
 /// is a convenience, never the mechanism, because a person who fixes this in
 /// System Settings must not have to come back and press anything.
 struct PrivilegedComponentRecovery: Hashable, Sendable {
