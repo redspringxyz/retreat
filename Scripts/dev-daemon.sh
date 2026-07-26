@@ -23,9 +23,15 @@ LABEL="com.redspring.Retreat.daemon"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DERIVED="$ROOT/.build/dev-daemon"
 APP="$DERIVED/Build/Products/Debug/Retreat.app"
-BUILT_BINARY="$APP/Contents/MacOS/RetreatDaemon"
+# The daemon ships wrapped in an app-like bundle so it can embed a provisioning
+# profile (issue #82). The wrapper travels as a unit here too: copying the bare
+# executable out of it would leave the restricted entitlement unvouched-for, and
+# AMFI kills that daemon at exec.
+BUILT_BUNDLE="$APP/Contents/Library/Helpers/RetreatDaemon.app"
+BUILT_BINARY="$BUILT_BUNDLE/Contents/MacOS/RetreatDaemon"
 BUNDLED_PLIST="$APP/Contents/Library/LaunchDaemons/$LABEL.plist"
-INSTALLED_BINARY="/Library/PrivilegedHelperTools/$LABEL"
+INSTALLED_BUNDLE="/Library/PrivilegedHelperTools/$LABEL.app"
+INSTALLED_BINARY="$INSTALLED_BUNDLE/Contents/MacOS/RetreatDaemon"
 INSTALLED_PLIST="/Library/LaunchDaemons/$LABEL.plist"
 
 usage() {
@@ -80,7 +86,12 @@ cmd_load() {
 		"$staged" >/dev/null
 
 	install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools
-	install -o root -g wheel -m 755 "$BUILT_BINARY" "$INSTALLED_BINARY"
+	# ditto, not install: the whole wrapper moves, signature, embedded profile
+	# and all. Anything that copies the executable alone strips what authorizes
+	# its entitlement.
+	rm -rf "$INSTALLED_BUNDLE"
+	ditto "$BUILT_BUNDLE" "$INSTALLED_BUNDLE"
+	chown -R root:wheel "$INSTALLED_BUNDLE"
 	install -o root -g wheel -m 644 "$staged" "$INSTALLED_PLIST"
 	rm -f "$staged"
 
@@ -92,7 +103,10 @@ cmd_load() {
 cmd_unload() {
 	require_root unload
 	launchctl bootout "system/$LABEL" 2>/dev/null || true
-	rm -f "$INSTALLED_PLIST" "$INSTALLED_BINARY"
+	rm -f "$INSTALLED_PLIST"
+	rm -rf "$INSTALLED_BUNDLE"
+	# The bare executable a pre-issue-#82 dev loop installed, if this Mac ran one.
+	rm -f "/Library/PrivilegedHelperTools/$LABEL"
 	echo "Unloaded and removed $LABEL."
 }
 

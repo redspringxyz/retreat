@@ -3,23 +3,21 @@
 <plist version="1.0">
 <dict>
 	<!-- Developer ID signing, with the `-systemextension`-SUFFIXED value, to
-	     match the extension it enables.
+	     match the extension it enables. Scripts/release.sh signs the daemon with
+	     this file by default.
 
-	     **Signing the daemon with this file produces a daemon macOS kills.**
-	     `RetreatDaemon` is a bare Mach-O, and only a bundle can embed a
-	     provisioning profile, so nothing vouches for the restricted entitlement
-	     below. Observed 2026-07-26 on macOS 15.7 (issue #73): AMFI kills the
-	     signed daemon at exec — 137/SIGKILL directly, an 822-spawn launchd loop
-	     at the 10-second throttle with `last exit code 78: EX_CONFIG` under
-	     launchd. The hope that the entitlement would be honoured on the strength
-	     of a same-team signature is falsified.
+	     The entitlement is restricted: it means nothing unless a provisioning
+	     profile authorizes it. Signed onto the bare `RetreatDaemon` Mach-O it was
+	     unvouched-for and AMFI killed the daemon at exec — observed 2026-07-26 on
+	     macOS 15.7, 137/SIGKILL directly and an 822-spawn launchd loop with
+	     `last exit code 78: EX_CONFIG` (issue #73). Only bundles embed profiles.
 
-	     Scripts/release.sh therefore signs with
-	     RetreatDaemon-NoNetworkExtension.entitlements by default and takes
-	     RETREAT_DAEMON_NETWORK_EXTENSION=1 to sign with this one, warning loudly
-	     when it does. This file is kept for a future daemon shape that CAN carry
-	     a profile — a nested bundle at Contents/Library/Helpers/RetreatDaemon.app,
-	     with the launchd plist's BundleProgram pointing inside it. See
+	     So since issue #82 the daemon ships inside an app-like wrapper bundle at
+	     Contents/Library/Helpers/RetreatDaemon.app, carrying
+	     Signing/Retreat_Daemon_Developer_ID.provisionprofile at
+	     Contents/embedded.provisionprofile — Apple's documented structure for a
+	     daemon with a restricted entitlement, and per DTS the only supported one.
+	     That is what makes this file legitimate rather than fatal. See
 	     docs/distribution.md § "The daemon's restricted entitlement". -->
 	<key>com.apple.developer.networking.networkextension</key>
 	<array>

@@ -207,7 +207,9 @@ struct UninstallTests {
         #expect(harness.collection.removals == 1)
 
         let completion = try #require(harness.dialogs.completions.first)
-        #expect(completion.command == "sudo \"/Applications/Retreat.app/Contents/MacOS/RetreatDaemon\" --uninstall")
+        #expect(
+            completion.command == "sudo \"/Applications/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon\" --uninstall"
+        )
         #expect(completion.body.contains("Trash"))
     }
 
@@ -252,7 +254,10 @@ struct UninstallTests {
         )
 
         #expect(
-            command == "sudo \"/Users/someone/My Apps/Retreat.app/Contents/MacOS/RetreatDaemon\" --uninstall"
+            command == """
+                sudo "/Users/someone/My Apps/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app\
+                /Contents/MacOS/RetreatDaemon" --uninstall
+                """
         )
     }
 

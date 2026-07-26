@@ -15,7 +15,7 @@ document is what makes them runnable.
 |---|---|---|
 | `Retreat.app` | `com.redspring.Retreat` | the bundle itself |
 | `com.redspring.Retreat.filter.systemextension` | `com.redspring.Retreat.filter` | `Contents/Library/SystemExtensions/` |
-| `RetreatDaemon` | `com.redspring.Retreat.daemon` | `Contents/MacOS/RetreatDaemon` |
+| `RetreatDaemon.app` (the daemon's wrapper) | `com.redspring.Retreat.daemon` | `Contents/Library/Helpers/RetreatDaemon.app`, holding `Contents/MacOS/RetreatDaemon` |
 | launchd job | `com.redspring.Retreat.daemon` | `Contents/Library/LaunchDaemons/com.redspring.Retreat.daemon.plist` |
 
 The extension's bundle and executable are named by its **bundle identifier**, not
@@ -30,6 +30,15 @@ activated on no Mac at all. The naming comes from
 with `PRODUCT_MODULE_NAME = RetreatFilter` pinned beside it so the Swift module
 keeps its name and `NEProviderClasses` still resolves to the real principal
 class `RetreatFilter.FilterDataProvider`.
+
+The daemon is not a bare executable in `Contents/MacOS/`. It ships wrapped in an
+app-like bundle, because that is the only structure that can carry a provisioning
+profile, and a provisioning profile is the only thing that authorizes its
+restricted entitlement — see "The daemon's restricted entitlement" below. The
+launchd job's `BundleProgram` is
+`Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon`, and
+`Scripts/uninstall.sh` and the command the in-app uninstall hands over both go
+through the same path.
 
 Team ID **TJ3XUYKKCF** (Redspring Software, LLC). The daemon's Mach service is
 `com.redspring.Retreat.daemon`; the launchd label is the same string, and
@@ -56,7 +65,7 @@ Intel coverage or amend ADR 0009 rather than narrow the requirement quietly.
 | `Retreat` | `com.apple.developer.system-extension.install` | `true` | `true` |
 | `Retreat` | `com.apple.developer.networking.networkextension` | *absent* | `content-filter-provider-systemextension` — **the container app needs it, see below** |
 | `RetreatFilter` | `com.apple.developer.networking.networkextension` | `content-filter-provider` | `content-filter-provider-systemextension` |
-| `RetreatDaemon` | `com.apple.developer.networking.networkextension` | `content-filter-provider` | `content-filter-provider-systemextension` — **open question, see below** |
+| `RetreatDaemon` | `com.apple.developer.networking.networkextension` | `content-filter-provider` | `content-filter-provider-systemextension` — **authorized by the wrapper's embedded profile, see below** |
 
 Two directories:
 
@@ -128,17 +137,18 @@ asserts that none appears.
 
 ### The daemon's restricted entitlement
 
-`RetreatDaemon` is a bare Mach-O executable. Only *bundles* embed provisioning
-profiles, so nothing on the Mac vouches for the restricted Network Extension
-entitlement it can be signed with. Ticket 0016 parked that as an experiment to
-run on real hardware, because it cannot be settled from CI. Half of it has now
-run.
+The daemon arms and disarms the content filter configuration through
+`NEFilterManager` (ADR 0014), which needs
+`com.apple.developer.networking.networkextension`. That entitlement is
+**restricted**: signing an executable with it means nothing unless a provisioning
+profile authorizes it, and only *bundles* embed provisioning profiles.
 
-**Signing the daemon with the entitlement is fatal. Observed 2026-07-26 on the
-walkthrough Mac, macOS 15.7** (issue #73; the dated comment on issue #32 carries
-the raw output). A Developer ID daemon signed with
-`content-filter-provider-systemextension` and no profile is killed by AMFI at
-exec:
+**Both shapes of a bare-executable daemon were tried, and neither ships.**
+Observed 2026-07-26 on the walkthrough Mac, macOS 15.7 (issue #73; the dated
+comments on issue #32 carry the raw output).
+
+*Signed with the entitlement*, a Developer ID daemon with no profile is killed by
+AMFI at exec:
 
 - direct execution exits **137** (SIGKILL);
 - under launchd it became a spawn loop at the 10-second throttle — `launchctl
@@ -146,32 +156,94 @@ exec:
 - onboarding's enforcement test hung forever on the XPC call queued against a
   daemon that never stayed alive.
 
-So `Scripts/release.sh` defaults `RETREAT_DAEMON_NETWORK_EXTENSION` to **`0`**,
-signing with `DeveloperID/RetreatDaemon-NoNetworkExtension.entitlements`. `=1`
-stays reachable and the script prints a loud warning when it is chosen: it exists
-for a future daemon shape that *can* carry a profile, not for anything
-shippable. The candidate answer that the entitlement might be honoured on the
-strength of a same-team signature is falsified.
+*Signed without it*, the daemon runs, answers XPC — and enforces nothing.
+`--report-status` reported `filterIsArmed: false`, `validation:
+failed(connectionNotDropped)` and `enforcement: degraded(pathUnverified)`, and
+`NEFilterManager.removeFromPreferences()` refused the uninstall path with
+**permission denied**. A root process without the entitlement can neither save
+nor remove a filter configuration.
 
-**The open half is whether the unentitled daemon can arm the filter.** Whether
-`NEFilterManager` accepts a configuration from a root process signed with no
-Network Extension entitlement has not been observed either way as of 2026-07-26;
-issue #73 carries it. What to run, and what to record here:
+#### The wrapper
+
+So the daemon is wrapped. Apple's [Signing a daemon with a restricted
+entitlement](https://developer.apple.com/documentation/xcode/signing-a-daemon-with-a-restricted-entitlement)
+documents the structure, and DTS states it is *the* way to ship a daemon that
+uses a restricted entitlement (forum threads 129596, 759103): build the daemon
+from an **app** target, strip everything app-specific out of it, and let the
+resulting bundle carry the profile.
 
 ```
-RETREAT_DAEMON_NETWORK_EXTENSION=0 ./Scripts/release.sh --skip-notarize   # the default
-./Scripts/dev-daemon.sh status                                           # readiness.filterIsArmed
+Retreat.app/Contents/Library/Helpers/RetreatDaemon.app/
+  Contents/
+    Info.plist
+    MacOS/
+      RetreatDaemon
+    PkgInfo
+    Resources/                       (RetreatCore's public-suffix-list bundle)
+    _CodeSignature/
+    embedded.provisionprofile        ← the point of the whole exercise
 ```
 
-The daemon logs an arming fault when `NEFilterManager` refuses. If arming turns
-out to require the entitlement, the remedy is the third candidate answer from the
-original experiment: the daemon becomes a nested bundle —
-`Contents/Library/Helpers/RetreatDaemon.app` — which *can* embed a profile, with
-the launchd property list's `BundleProgram` pointing at the executable inside it.
-`SMAppService` accepts any relative path inside the app bundle, so that is a
-build-phase and plist change, not a redesign. Moving the arming to some other,
-entitled process instead is an architecture decision to escalate, not one to
-settle here.
+The rules the shape has to keep, and where each is held:
+
+| Rule | Held by |
+|---|---|
+| Bundle identifier matches the App ID the profile is minted for (`com.redspring.Retreat.daemon`) | `PRODUCT_BUNDLE_IDENTIFIER`, and `release.sh` reads the signed `Identifier=` back |
+| Hardened Runtime on, App Sandbox off | `ENABLE_HARDENED_RUNTIME = YES`, `ENABLE_APP_SANDBOX = NO` |
+| No app-specific Info.plist keys — `NSPrincipalClass`, `NSMainStoryboardFile`, `NSSupportsSuddenTermination`, `NSSupportsAutomaticTermination`, `CFBundleIconFile` | no `INFOPLIST_KEY_…` setting declares any; `DistributionTests` fails if one appears |
+| `BundleProgram` points at the executable inside the wrapper | the launchd property list, checked against the staged app by `release.sh` |
+
+**The wrapper is packaging and nothing else.** The daemon is still a plain root
+process: it links no AppKit, has no principal class, opens no window, and ADR
+0013's authority split is untouched. `Bundle.main` inside it now resolves to the
+wrapper rather than to `Retreat.app`, which is why `RetreatCore`'s public suffix
+list travels in the wrapper's own `Contents/Resources`.
+
+`Scripts/release.sh` assembles it inside-out: stage the archive, copy
+`Signing/Retreat_Daemon_Developer_ID.provisionprofile` to
+`Contents/Library/Helpers/RetreatDaemon.app/Contents/embedded.provisionprofile`,
+sign the wrapper with `DeveloperID/RetreatDaemon.entitlements`, then the system
+extension, then the app. After signing it reads
+`content-filter-provider-systemextension` back off the **wrapped executable** —
+the file AMFI checks — and fails the build naming issue #82 if it is absent.
+`RETREAT_DAEMON_NETWORK_EXTENSION` now defaults to `1`; `=0` still signs the
+unentitled shape, and the script warns that it cannot arm the filter.
+
+**A third profile is needed, and it is a human step.** An App ID for
+`com.redspring.Retreat.daemon` with the Network Extensions capability, and a
+Developer ID provisioning profile minted for it, saved as
+`Signing/Retreat_Daemon_Developer_ID.provisionprofile` (gitignored like the other
+two). `./Scripts/release.sh --check` names the file, says what it is for, and
+builds nothing without it.
+
+#### The outcome
+
+**Not yet observed.** The wrapper is built, signed and checked by the pipeline;
+whether a profile-carrying daemon can actually arm `NEFilterManager` has not been
+seen on any Mac as of this writing. It needs a signed build and the walkthrough:
+
+```
+./Scripts/release.sh --skip-notarize        # or the full pipeline
+# install, run onboarding, then:
+./Scripts/dev-daemon.sh status              # readiness.filterIsArmed
+```
+
+Record the answer here and on issue #82, either way. There are two outcomes and
+both are useful:
+
+- **`filterIsArmed: true`** — the entitlement was the whole problem, and ADR 0013
+  and ADR 0014 stand unchanged.
+- **Still refused** — the first `saveToPreferences` raises a user authorization
+  dialog, and there are reports of root contexts failing for want of one; Apple's
+  own samples configure the filter from the UI app. Then the *initial* save moves
+  to onboarding while the daemon keeps `isEnabled` (issue #82's stage 2), which
+  touches ADR 0013's boundary and is the maintainer's call to make before it is
+  designed.
+
+Recorded and **not** implemented: keeping the filter permanently enabled so the
+daemon never touches `NEFilterManager`. It sidesteps the entitlement by amending
+ADR 0014 — the provider would see flows while Retreat is idle, which is the
+overhead and the privacy exposure that ADR chose against.
 
 ## The release pipeline
 
@@ -193,9 +265,11 @@ container.
 What the script refuses to guess at, and names when it is missing:
 
 - a `Developer ID Application: … (TJ3XUYKKCF)` identity in the login keychain;
-- `Signing/Retreat_App_Developer_ID.provisionprofile` and
-  `Signing/Retreat_Filter_Developer_ID.provisionprofile` (gitignored — download
-  them again on a fresh machine);
+- `Signing/Retreat_App_Developer_ID.provisionprofile`,
+  `Signing/Retreat_Filter_Developer_ID.provisionprofile` and
+  `Signing/Retreat_Daemon_Developer_ID.provisionprofile` (all gitignored —
+  download them again on a fresh machine; the daemon's has to be *created* first,
+  see "The daemon's restricted entitlement");
 - a `notarytool` keychain profile (default name `retreat-notary`).
 
 `./Scripts/release.sh --check` runs the preflight alone and builds nothing.
@@ -578,20 +652,24 @@ exists:
 
 Nothing below has been run. Replace each box with the date and the output.
 
-- [ ] `./Scripts/release.sh --check` passes (identity, both profiles, notary profile).
+- [ ] `./Scripts/release.sh --check` passes (identity, all three profiles, notary
+      profile). The daemon profile has to be created before this can pass — see
+      "The daemon's restricted entitlement".
 - [ ] `./Scripts/release.sh` completes. Record the `notarytool submit --wait` status.
 - [ ] `xcrun stapler validate dist/Retreat-<version>.dmg` — paste the output.
 - [ ] `spctl -a -vvv -t install dist/Retreat-<version>.dmg` — paste the output.
 - [ ] `spctl -a -vv /Volumes/Retreat/Retreat.app` — paste the output. **This is
       acceptance criterion 1.**
 - [ ] `codesign -d --entitlements :- /Volumes/Retreat/Retreat.app` and the same
-      for the system extension and `Contents/MacOS/RetreatDaemon` — confirm the
-      suffixed value on **both the app and the extension** (issue #60) and record
-      what the daemon carries.
-- [ ] What `readiness.filterIsArmed` reports for the default daemon signing
-      (`RETREAT_DAEMON_NETWORK_EXTENSION=0`) — the open half of the entitlement
-      experiment, issue #73. `=1` is answered and fatal; do not run it to find
-      out.
+      for the system extension and
+      `Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon` —
+      confirm the suffixed value on all three (issues #60 and #82).
+- [ ] `codesign -d --verbose=4 /Volumes/Retreat/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app`
+      — confirm `Identifier=com.redspring.Retreat.daemon` and that
+      `embedded.provisionprofile` is sealed inside.
+- [ ] What `readiness.filterIsArmed` reports from the wrapped, profile-carrying
+      daemon — issue #82's stage 1, and the observation nothing else can stand
+      in for. Record it on issue #82 either way.
 
 ## Fresh-machine walkthrough
 

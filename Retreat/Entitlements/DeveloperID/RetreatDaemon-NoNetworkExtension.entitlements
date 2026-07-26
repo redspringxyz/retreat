@@ -2,16 +2,22 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- The daemon signed with no restricted entitlement at all, and the file
-	     Scripts/release.sh signs with BY DEFAULT since issue #73: the other one
-	     produces a daemon AMFI kills at exec (observed 2026-07-26, macOS 15.7).
+	<!-- The daemon signed with no restricted entitlement at all. Empty on
+	     purpose: an entitlement nothing vouches for is worse than none, because
+	     it invites the belief that something does.
 
-	     Empty on purpose. An entitlement nothing vouches for is worse than none,
-	     because it invites the belief that something does.
+	     Scripts/release.sh signed with this by default between issues #73 and
+	     #82, when the alternative was a daemon AMFI killed at exec. The shape it
+	     produces has since been observed too: the daemon runs and answers XPC and
+	     **cannot arm the filter** — `filterIsArmed: false`, and a permission
+	     denied from `NEFilterManager.removeFromPreferences()` in the uninstall
+	     path (2026-07-26, macOS 15.7). It enforces nothing.
 
-	     The open half of ticket 0016's experiment is whether `NEFilterManager`
-	     configuration works from a root daemon signed this way. Record what
-	     `readiness.filterIsArmed` reports in docs/distribution.md
+	     Issue #82's wrapper bundle carries a provisioning profile, so the
+	     restricted entitlement is authorized and the default is now the other
+	     file. This one stays reachable through
+	     RETREAT_DAEMON_NETWORK_EXTENSION=0 to reproduce the observation above,
+	     not to ship. See docs/distribution.md
 	     § "The daemon's restricted entitlement". -->
 </dict>
 </plist>

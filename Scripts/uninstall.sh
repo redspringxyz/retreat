@@ -52,7 +52,9 @@ MESSAGE
 	exit 66
 fi
 
-DAEMON="$APP/Contents/MacOS/RetreatDaemon"
+# Inside the daemon's app-like wrapper, which is where it lives so it can embed
+# a provisioning profile (issue #82, docs/distribution.md).
+DAEMON="$APP/Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon"
 [[ -x "$DAEMON" ]] || {
 	echo "error: no RetreatDaemon inside $APP" >&2
 	exit 66

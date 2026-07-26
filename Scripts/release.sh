@@ -19,7 +19,8 @@
 #   * A "Developer ID Application: … (TJ3XUYKKCF)" identity in the keychain.
 #   * Signing/Retreat_App_Developer_ID.provisionprofile
 #     Signing/Retreat_Filter_Developer_ID.provisionprofile
-#     Both are gitignored. Re-download them from the developer portal.
+#     Signing/Retreat_Daemon_Developer_ID.provisionprofile
+#     All three are gitignored. Re-download them from the developer portal.
 #   * A notarytool keychain profile (default name: retreat-notary), stored with
 #         xcrun notarytool store-credentials retreat-notary \
 #             --apple-id <id> --team-id TJ3XUYKKCF --password <app-specific>
@@ -27,13 +28,16 @@
 # Environment overrides:
 #   RETREAT_SIGNING_IDENTITY          full identity string, if you have several
 #   RETREAT_NOTARY_PROFILE            notarytool keychain profile name
-#   RETREAT_DAEMON_NETWORK_EXTENSION  0 (default) or 1. 0 signs the daemon with
-#                                     RetreatDaemon-NoNetworkExtension.entitlements.
-#                                     1 signs it with the restricted Network
-#                                     Extension entitlement, which on macOS 15.7
-#                                     produced a daemon AMFI kills at exec
-#                                     (observed 2026-07-26, issue #73) — the
-#                                     script warns loudly and it must not ship.
+#   RETREAT_DAEMON_NETWORK_EXTENSION  1 (default) or 0. 1 signs the wrapped
+#                                     daemon with the restricted Network
+#                                     Extension entitlement, authorized by the
+#                                     profile embedded in the wrapper (issue #82).
+#                                     0 signs it with
+#                                     RetreatDaemon-NoNetworkExtension.entitlements,
+#                                     which produces a daemon that runs but
+#                                     cannot arm the filter (observed 2026-07-26,
+#                                     issue #73) — the script warns loudly and it
+#                                     must not ship.
 #   RETREAT_SPARKLE_PUBLIC_KEY        EdDSA public key for SUPublicEDKey
 #   RETREAT_SPARKLE_FEED_URL          appcast URL for SUFeedURL
 #
@@ -56,17 +60,25 @@ DIST="$ROOT/dist"
 TEAM_ID="TJ3XUYKKCF"
 APP_BUNDLE_ID="com.redspring.Retreat"
 FILTER_BUNDLE_ID="com.redspring.Retreat.filter"
+DAEMON_BUNDLE_ID="com.redspring.Retreat.daemon"
+
+# Where the daemon's app-like wrapper sits inside Retreat.app, and the launchd
+# job's BundleProgram, which must agree with it (issue #82).
+DAEMON_WRAPPER_PATH="Contents/Library/Helpers/RetreatDaemon.app"
+DAEMON_EXECUTABLE_PATH="$DAEMON_WRAPPER_PATH/Contents/MacOS/RetreatDaemon"
 
 APP_PROFILE="$ROOT/Signing/Retreat_App_Developer_ID.provisionprofile"
 FILTER_PROFILE="$ROOT/Signing/Retreat_Filter_Developer_ID.provisionprofile"
+DAEMON_PROFILE="$ROOT/Signing/Retreat_Daemon_Developer_ID.provisionprofile"
 
 ENTITLEMENTS="$ROOT/Retreat/Entitlements/DeveloperID"
 APP_ENTITLEMENTS="$ENTITLEMENTS/Retreat.entitlements"
 FILTER_ENTITLEMENTS="$ENTITLEMENTS/RetreatFilter.entitlements"
-# Defaults to 0 since issue #73: signing the bare-Mach-O daemon with the
-# restricted Network Extension entitlement produced a daemon AMFI kills at exec
-# on macOS 15.7 (observed 2026-07-26). The warning below says the rest.
-DAEMON_NETWORK_EXTENSION="${RETREAT_DAEMON_NETWORK_EXTENSION:-0}"
+# Defaults to 1 since issue #82: the daemon is now wrapped in an app-like bundle
+# that embeds its own provisioning profile, so the restricted entitlement is
+# authorized rather than unvouched-for. Issue #73's AMFI kill came from signing a
+# bare Mach-O with it; there is no bare Mach-O to sign any more.
+DAEMON_NETWORK_EXTENSION="${RETREAT_DAEMON_NETWORK_EXTENSION:-1}"
 if [[ "$DAEMON_NETWORK_EXTENSION" == "1" ]]; then
 	DAEMON_ENTITLEMENTS="$ENTITLEMENTS/RetreatDaemon.entitlements"
 else
@@ -82,7 +94,7 @@ for argument in "$@"; do
 	--skip-notarize) SKIP_NOTARIZE=1 ;;
 	--check) CHECK_ONLY=1 ;;
 	-h | --help)
-		sed -n '3,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+		sed -n '3,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 		exit 64
 		;;
 	*)
@@ -122,13 +134,30 @@ else
 	echo "  identity: $IDENTITY"
 fi
 
-for profile in "$APP_PROFILE" "$FILTER_PROFILE"; do
+for profile in "$APP_PROFILE" "$FILTER_PROFILE" "$DAEMON_PROFILE"; do
 	if [[ ! -f "$profile" ]]; then
 		note_missing "$profile
            Re-download the Developer ID provisioning profile from the developer
            portal (the file is gitignored on purpose) and save it there."
 	fi
 done
+
+# The daemon profile is the newest of the three and may not exist in the portal
+# at all yet, so the generic "re-download it" line above would send someone
+# looking for something that was never minted. Issue #82's human prerequisite.
+if [[ ! -f "$DAEMON_PROFILE" ]]; then
+	cat >&2 <<-NOTE
+
+		  The daemon profile needs an App ID for $DAEMON_BUNDLE_ID with the
+		  Network Extensions capability, and a Developer ID provisioning profile
+		  minted for it. It is what authorizes the restricted
+		  content-filter-provider-systemextension entitlement on the wrapped
+		  daemon; without it nothing vouches for that entitlement and AMFI kills
+		  the daemon at exec (issue #73). Creating it is the human prerequisite
+		  issue #82 names, and this script builds nothing until it exists.
+
+	NOTE
+fi
 
 if [[ "$SKIP_NOTARIZE" == "0" ]]; then
 	if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
@@ -142,23 +171,23 @@ fi
 
 echo "  daemon entitlements: $(basename "$DAEMON_ENTITLEMENTS")"
 
-if [[ "$DAEMON_NETWORK_EXTENSION" == "1" ]]; then
+if [[ "$DAEMON_NETWORK_EXTENSION" != "1" ]]; then
 	cat >&2 <<-'WARNING'
 
 		  ******************************* WARNING *******************************
-		  RETREAT_DAEMON_NETWORK_EXTENSION=1 signs RetreatDaemon with the
-		  restricted content-filter-provider-systemextension entitlement.
+		  RETREAT_DAEMON_NETWORK_EXTENSION=0 signs the daemon with no Network
+		  Extension entitlement at all.
 
-		  Observed 2026-07-26 on macOS 15.7: the resulting daemon is killed by
-		  AMFI at exec. Direct execution exits 137 (SIGKILL); under launchd it
-		  became a spawn loop at the 10-second throttle (launchctl print: runs =
-		  822, last exit code = 78: EX_CONFIG), and onboarding's enforcement test
-		  hung forever on the XPC call queued against it. A bare Mach-O cannot
-		  embed a provisioning profile, so nothing authorizes the entitlement.
+		  Observed 2026-07-26 on macOS 15.7 (issue #73): that daemon runs and
+		  answers XPC, and it cannot arm the filter — `--report-status` reported
+		  filterIsArmed: false, and NEFilterManager.removeFromPreferences()
+		  refused the uninstall path with permission denied. It enforces nothing.
 
-		  This value stays reachable only for a future daemon shape that can
-		  carry a profile. Do not ship a build made with it. See
-		  docs/distribution.md "The daemon's restricted entitlement" and issue #73.
+		  Since issue #82 the daemon is wrapped in an app-like bundle that embeds
+		  its own provisioning profile, which is what authorizes the restricted
+		  entitlement, so this value no longer has a reason to be chosen. It stays
+		  reachable to reproduce the observation, not to ship. See
+		  docs/distribution.md "The daemon's restricted entitlement".
 		  ***********************************************************************
 
 	WARNING
@@ -200,8 +229,23 @@ echo "  Retreat $VERSION ($BUILD_NUMBER)"
 
 SYSTEM_EXTENSION="$(find "$APP/Contents/Library/SystemExtensions" -maxdepth 1 -name '*.systemextension' | head -1)"
 [[ -n "$SYSTEM_EXTENSION" ]] || fail "no system extension inside the archived app — the Embed System Extensions phase did not run."
-DAEMON="$APP/Contents/MacOS/RetreatDaemon"
-[[ -x "$DAEMON" ]] || fail "no RetreatDaemon inside the archived app."
+DAEMON_WRAPPER="$APP/$DAEMON_WRAPPER_PATH"
+DAEMON="$APP/$DAEMON_EXECUTABLE_PATH"
+[[ -d "$DAEMON_WRAPPER" ]] || fail "no daemon wrapper at $DAEMON_WRAPPER_PATH inside the archived app.
+       The daemon ships wrapped in an app-like bundle so it can embed a
+       provisioning profile (issue #82). Check the RetreatDaemon target's product
+       type and the Embed Daemon copy phase in Retreat.xcodeproj."
+[[ -x "$DAEMON" ]] || fail "no RetreatDaemon executable inside $DAEMON_WRAPPER_PATH."
+
+# The launchd job reaches the daemon through the wrapper, and the two paths are
+# stated in two files. A disagreement is a daemon that never launches, so it is
+# checked here rather than discovered on the walkthrough Mac.
+LAUNCHD_PLIST="$APP/Contents/Library/LaunchDaemons/$DAEMON_BUNDLE_ID.plist"
+BUNDLE_PROGRAM="$(/usr/libexec/PlistBuddy -c "Print :BundleProgram" "$LAUNCHD_PLIST" 2>/dev/null || true)"
+[[ "$BUNDLE_PROGRAM" == "$DAEMON_EXECUTABLE_PATH" ]] ||
+	fail "the launchd job's BundleProgram is \"$BUNDLE_PROGRAM\", not \"$DAEMON_EXECUTABLE_PATH\".
+       SMAppService resolves it relative to the app bundle, so it must name the
+       executable inside the daemon's wrapper (issue #82)."
 
 # The floor the archive actually claims, not the setting behind it. Issue #67:
 # every configuration carried Xcode's default 15.7 while ADR 0009, the README and
@@ -209,7 +253,7 @@ DAEMON="$APP/Contents/MacOS/RetreatDaemon"
 # — a Mac on macOS 15.1 — refused the app as "not compatible with this Mac."
 # Launch Services reads LSMinimumSystemVersion, so that is what this reads.
 say "Verifying the macOS floor"
-for bundle in "$APP" "$SYSTEM_EXTENSION"; do
+for bundle in "$APP" "$SYSTEM_EXTENSION" "$DAEMON_WRAPPER"; do
 	floor="$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" \
 		"$bundle/Contents/Info.plist" 2>/dev/null || true)"
 	[[ "$floor" == "15.0" ]] ||
@@ -225,11 +269,14 @@ done
 say "Embedding provisioning profiles"
 cp "$APP_PROFILE" "$APP/Contents/embedded.provisionprofile"
 cp "$FILTER_PROFILE" "$SYSTEM_EXTENSION/Contents/embedded.provisionprofile"
+# The whole point of the wrapper: a bundle can carry a profile, and the profile
+# is what authorizes the daemon's restricted Network Extension entitlement.
+# Apple's documented structure puts it beside Contents/Info.plist — see
+# "Signing a daemon with a restricted entitlement" and issue #82.
+cp "$DAEMON_PROFILE" "$DAEMON_WRAPPER/Contents/embedded.provisionprofile"
 echo "  app:    $(basename "$APP_PROFILE")"
 echo "  filter: $(basename "$FILTER_PROFILE")"
-# The daemon is a bare Mach-O and cannot carry one, which is why it is signed
-# without the restricted Network Extension entitlement by default (issue #73);
-# see docs/distribution.md.
+echo "  daemon: $(basename "$DAEMON_PROFILE") → $DAEMON_WRAPPER_PATH/Contents/"
 
 if [[ -n "${RETREAT_SPARKLE_PUBLIC_KEY:-}" ]]; then
 	say "Writing Sparkle keys into Info.plist"
@@ -276,7 +323,10 @@ if [[ -d "$APP/Contents/Frameworks" ]]; then
 	done < <(find "$APP/Contents/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0)
 fi
 
-sign "$DAEMON" "$DAEMON_ENTITLEMENTS" "com.redspring.Retreat.daemon"
+# The wrapper, not the executable inside it: signing a bundle seals its contents
+# and stamps the entitlements onto its main executable, and it is the bundle that
+# holds the embedded profile authorizing them.
+sign "$DAEMON_WRAPPER" "$DAEMON_ENTITLEMENTS" "$DAEMON_BUNDLE_ID"
 sign "$SYSTEM_EXTENSION" "$FILTER_ENTITLEMENTS"
 sign "$APP" "$APP_ENTITLEMENTS"
 
@@ -296,7 +346,28 @@ codesign --display --entitlements :- "$APP" 2>/dev/null |
 codesign --display --entitlements :- "$SYSTEM_EXTENSION" 2>/dev/null |
 	grep -q 'content-filter-provider-systemextension' ||
 	fail "the signed system extension is missing the -systemextension entitlement value."
-echo "  entitlements present on the app and the extension."
+# Read off the *executable inside the wrapper*, which is the code AMFI checks and
+# the code NEFilterManager asks about. Reading the wrapper directory would answer
+# the same question by inference; this answers it about the file that runs.
+if [[ "$DAEMON_NETWORK_EXTENSION" == "1" ]]; then
+	codesign --display --entitlements :- "$DAEMON" 2>/dev/null |
+		grep -q 'content-filter-provider-systemextension' ||
+		fail "the wrapped daemon executable is missing the -systemextension entitlement value.
+       The daemon arms and disarms the content filter through NEFilterManager
+       (ADR 0014), and a root process without this entitlement cannot: observed
+       2026-07-26, filterIsArmed: false and a permission-denied from
+       removeFromPreferences() (issue #73). The wrapper at $DAEMON_WRAPPER_PATH
+       and the profile inside it exist to make the entitlement legitimate —
+       issue #82. Check Signing/Retreat_Daemon_Developer_ID.provisionprofile
+       really authorizes it, and that RETREAT_DAEMON_NETWORK_EXTENSION is 1."
+	echo "  entitlements present on the app, the extension and the wrapped daemon."
+else
+	echo "  entitlements present on the app and the extension."
+	echo "  (the daemon was signed without the Network Extension entitlement — it cannot arm the filter)"
+fi
+codesign --display --verbose=2 "$DAEMON_WRAPPER" 2>&1 | grep -q "^Identifier=$DAEMON_BUNDLE_ID\$" ||
+	fail "the signed daemon wrapper does not identify itself as $DAEMON_BUNDLE_ID.
+       The embedded profile is minted for that App ID and authorizes nothing else."
 
 # ------------------------------------------------------------------- DMG
 
