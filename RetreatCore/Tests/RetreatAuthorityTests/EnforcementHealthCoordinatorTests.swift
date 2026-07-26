@@ -148,18 +148,28 @@ struct EnforcementHealthCoordinatorTests {
         return (store, current, lastKnownGood)
     }
 
+    /// A coordinator for the tests that drive recovery by hand.
+    ///
+    /// **The retry loop is parked.** Every test built on this one is about what
+    /// a single decision does — one fault, one attempt, one path change — and a
+    /// loop whose backoff has been collapsed to nothing would race that
+    /// decision: consuming a scripted verification before the test asks for it,
+    /// or rewriting the stated Degraded reason before the test can read it.
+    /// Parking it makes the attempt the test makes the only attempt there is.
+    /// The cadence itself is not lost: ``recoveryRetriesWithBackoff`` builds its
+    /// coordinator directly, with a nap that returns, and is the test that owns
+    /// the schedule.
     func coordinator(
         authority: CommitmentAuthority,
         verifier: ScriptedEnforcementVerifier = ScriptedEnforcementVerifier(),
         paths: ManualNetworkPathObserver = ManualNetworkPathObserver(),
-        nap: NapLog = NapLog(),
         events: HealthEventLog
     ) -> EnforcementHealthCoordinator {
         EnforcementHealthCoordinator(
             authority: authority,
             verifier: verifier,
             paths: paths,
-            nap: { try await nap.nap($0) },
+            nap: { _ in try await Task.sleep(for: .seconds(60)) },
             onHealthEvent: { events.append($0) }
         )
     }
@@ -349,7 +359,7 @@ struct EnforcementHealthCoordinatorTests {
 
         await health.reportEnforcementFault(.pathUnverified)
 
-        try await waitUntil { await health.health.isHealthy }
+        await waitUntil { await health.health.isHealthy }
         #expect(naps.delays == [5, 10, 20])
         #expect(events.degradedTransitions == 1)
     }
@@ -445,7 +455,7 @@ struct EnforcementHealthCoordinatorTests {
         paths.send(NetworkPathSnapshot(isSatisfied: true, usesVPN: false, interfaces: ["en0"]))
         paths.send(NetworkPathSnapshot(isSatisfied: true, usesVPN: true, interfaces: ["utun4"]))
 
-        try await waitUntil { await health.health == .degraded(.pathUnverified) }
+        await waitUntil { await health.health == .degraded(.pathUnverified) }
         await health.stop()
     }
 
@@ -632,10 +642,50 @@ struct EnforcementHealthCoordinatorTests {
         // The request still succeeded — refusing it would be the one outcome
         // that weakens the Commitment — and the strengthened Scope is in force.
         #expect(await authority.status().commitment.activeGeneration == 2)
-        try await waitUntil {
+        await waitUntil {
             await authority.status().enforcement == .degraded(.recoveringFromCorruption)
         }
         #expect(events.degradedTransitions == 1)
+    }
+
+    /// The repair half of ADR 0018 is a *write*. A volume that will not take one
+    /// leaves the state in force unwritten, and the previous record still
+    /// sitting readably in the slot is not evidence to the contrary — it is the
+    /// stale thing a restart would come back to. Retreat may not verify its way
+    /// back to healthy over it, however well the network probes.
+    @Test("A volume that will not take a write is not repaired by reading it back")
+    func unwritableVolumeIsNotRepairedByAReadableStaleRecord() async throws {
+        let current = FaultInjectingCheckpointStore()
+        let authority = CommitmentAuthority(
+            durableState: DurableCommitmentStore(
+                current: current, lastKnownGood: FaultInjectingCheckpointStore()),
+            clock: { self.activation }
+        )
+        let events = HealthEventLog()
+        // A verifier that confirms the Scope is enforced — because it is. The
+        // network path is fine here; the volume is what broke.
+        let health = coordinator(
+            authority: authority,
+            verifier: ScriptedEnforcementVerifier(thereafter: .verified),
+            events: events
+        )
+        await health.restoreEnforcement()
+        await authority.setFaultReporter(health)
+        _ = try await authority.activate(try request("reddit.com"))
+
+        current.inject(.unwritable)
+        _ = try await authority.strengthen(.websites([try domain("youtube.com")]))
+        await waitUntil { await health.health == .degraded(.recoveringFromCorruption) }
+
+        // The record in the slot still reads back perfectly — and it is the
+        // generation *before* the strengthening, so nothing has been repaired.
+        let stale = try #require(current.storedCheckpoint)
+        #expect(stale.state.activeCommitment?.scope.generation == 1)
+        #expect(await authority.repairDurableState() == false)
+        #expect(await health.attemptRecovery() == false)
+
+        #expect(await authority.status().enforcement == .degraded(.recoveringFromCorruption))
+        #expect(events.events == [.enteredDegraded(.recoveringFromCorruption)])
     }
 
     // MARK: - Stale verdicts
@@ -693,18 +743,6 @@ struct EnforcementHealthCoordinatorTests {
         #expect(now.scope == was.scope)
         #expect(now.projectedEndTime == was.projectedEndTime)
         #expect(now.latestPermittedEndTime == was.latestPermittedEndTime)
-    }
-
-    func waitUntil(
-        timeout: Duration = .seconds(5),
-        _ condition: @Sendable () async -> Bool
-    ) async throws {
-        let giveUpAt = ContinuousClock.now.advanced(by: timeout)
-        while ContinuousClock.now < giveUpAt {
-            if await condition() { return }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        Issue.record("Timed out")
     }
 }
 

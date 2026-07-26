@@ -112,16 +112,33 @@ public actor CommitmentAuthority {
         // the repair writes that. It can never reinstate a Scope smaller than
         // the one in force.
         let checkpoint = nextCheckpoint(at: clock())
-        try? durableState.repair(with: checkpoint)
+        do {
+            try durableState.repair(with: checkpoint)
+        } catch {
+            // The volume still will not take a write. Walking the ladder from
+            // here would find the *previous* record sitting in the slot,
+            // perfectly readable, and report the daemon repaired — while the
+            // state actually in force went on not being written down. A
+            // Commitment nobody can write is one a restart would lose, so this
+            // stays Degraded and the loop keeps trying (ADR 0018, story 72).
+            return false
+        }
 
         // Read the ladder again rather than trust the write: a `save` that did
         // not throw is not evidence that what came back is readable, and this
         // is the one place where believing it would let Retreat call itself
         // repaired on a record it has never successfully read.
         let recovered = durableState.recover()
+
+        // A sound ladder only says *something* readable is in the slot. Repaired
+        // means the state in memory is the state on the volume, so the record
+        // that came back has to be the one just written — anything else is a
+        // slot that is being written by something other than this daemon, and
+        // calling that repaired would hand issue #8 a silent rollback.
+        guard recovered.isSound, recovered.checkpoint == checkpoint else { return false }
         recovery = recovered
-        if recovered.isSound { lastCheckpoint = checkpoint }
-        return recovered.isSound
+        lastCheckpoint = checkpoint
+        return true
     }
 
     /// Retries the ladder from disk after Retreat failed open.
