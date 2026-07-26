@@ -13,6 +13,35 @@ public enum RetreatDaemonService {
 
     /// The bundle identifier of the presentation app that ships the daemon.
     public static let appBundleIdentifier = "com.redspring.Retreat"
+
+    /// The code-signing identifier the daemon executable is signed with
+    /// (`Scripts/release.sh`).
+    ///
+    /// The same string as ``machServiceName`` and ``launchDaemonLabel``, named
+    /// separately because they are three different namespaces that happen to
+    /// agree: a Mach service name, a launchd label, and a signing identifier.
+    /// A code-signing requirement must name the third one.
+    public static let daemonSigningIdentifier = "com.redspring.Retreat.daemon"
+
+    /// The code-signing identifier of the `NEFilterDataProvider` system
+    /// extension.
+    ///
+    /// The extension *bundle* is named after this identifier plus the
+    /// `.systemextension` suffix — `sysextd` requires that — but the code
+    /// inside it is signed with this identifier (see `docs/distribution.md`).
+    public static let filterSigningIdentifier = "com.redspring.Retreat.filter"
+
+    /// Every code-signing identifier Retreat's own components carry: the app,
+    /// the daemon, and the filter system extension.
+    ///
+    /// The one list a code-signing requirement is built from, so the set of
+    /// identifiers Retreat's components demand of each other cannot drift from
+    /// the identifiers those components are actually signed with.
+    public static let componentSigningIdentifiers = [
+        appBundleIdentifier,
+        daemonSigningIdentifier,
+        filterSigningIdentifier,
+    ]
 }
 
 /// The reply every daemon operation makes: an encoded ``DaemonStatus``, or a
