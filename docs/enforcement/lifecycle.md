@@ -123,14 +123,50 @@ story 57's confirmation still appears when a Commitment is running, still runs
 app-modal from inside `applicationShouldTerminate(_:)`, and logout still quits
 in silence.
 
+### Nor may a SwiftUI alert
+
+A SwiftUI `.alert` is a sheet too, and it carried the same veto — issue #57,
+reproduced on this Mac. With the collection's **New Group** prompt open,
+`osascript -e 'quit app id "com.redspring.Retreat"'` came back `User canceled.
+(-128)`, the process stayed, and `applicationShouldTerminate(_:)` was never
+reached. On macOS 15 the prompt lands as an `_NSAlertPanel` with `isSheet ==
+true` and `preventsApplicationTerminationWhenModal == true` — which is *not* the
+default an `NSAlert` presented by hand arrives with, so SwiftUI's alert is the
+thing that turns it on.
+
+It could not be fixed the same way. `.alert`'s content builder takes buttons, so
+there is nowhere inside an alert for the zero-sized view that a sheet carries;
+the panel has to be found from outside. So the two naming prompts go through
+`quittableAlert(…)` (`Retreat/Lifecycle/QuittableAlert.swift`), which puts that
+zero-sized view in the *presenting* window instead and clears the veto on every
+sheet that window takes. `.alert(` appearing anywhere outside that file is the
+tell that a third prompt was added without it.
+
+Two boundaries in that sentence are load-bearing:
+
+- **The sheet's flag, not the parent's.** Which window AppKit reads was settled
+  by experiment, not assumed: with a sheet up, clearing the flag on the parent
+  changes nothing and clearing it on the sheet is what lets the quit through.
+  The presenting window keeps its own default, and `QuittableAlertTests` pins
+  that so a later tidy-up cannot put the veto back.
+- **Sheets only.** The app-modal `NSAlert` dialogs — the quit confirmation, the
+  uninstall dialogs, the update notices — are no window's sheet, so they never
+  appear in that list. They go on blocking termination while they are up, which
+  is exactly what an app-modal question is for.
+
 ## Manual verification checklist
 
-**Nothing below has been observed yet. This is the checklist, not a record.**
-The ticket's acceptance criterion asks for a recorded matrix on a dev machine;
-every cell here is an *expectation* derived from the code and its automated
-tests, and none of it has been run against a live daemon. Say so wherever this
-table is cited, and replace the Expected column with observations — dated, with
-the `dev-daemon.sh status` output — once someone has actually run it.
+**Almost nothing below has been observed yet. This is the checklist, not a
+record.** The ticket's acceptance criterion asks for a recorded matrix on a dev
+machine; every cell here is an *expectation* derived from the code and its
+automated tests, and none of it has been run against a live daemon. Say so
+wherever this table is cited, and replace the Expected column with observations —
+dated, with the `dev-daemon.sh status` output — once someone has actually run it.
+
+The one exception, and it is a narrow one: the `osascript` quit in case 13 has
+been driven for real against the two naming prompts, before and after the issue
+#57 fix, on a Debug build with no daemon installed. Nothing else in the table
+has been run.
 
 Automated coverage stops at the process boundary: `swift test` exercises the
 real `NSXPCConnection` path over an anonymous listener, but not the privileged
@@ -162,9 +198,9 @@ sudo ./Scripts/dev-daemon.sh load
 | 10 | Daemon restart under a live app | `sudo launchctl kickstart -k system/com.redspring.Retreat.daemon` | Within a few seconds the app's status returns, and `filterIsArmed: true` again — the session re-announced |
 | 11 | Logout / restart during | Log out and back in, or restart, during a Commitment | **No dialog** — Retreat must not stand in the way of the system's own lifecycle (story 59). Commitment intact, `curl` to a scoped domain still fails |
 | 12 | Deleting the app bundle during | Move `Retreat.app` to the Trash during a Commitment | Enforcement continues (story 60) |
-| 13 | Quit with a sheet open, idle | With no Commitment, open each sheet in turn — onboarding, the activation flow, strengthen, add-Website, delete-Group, delete-Website — and quit from each with ⌘Q, the Quit menu item, and `osascript -e 'quit app id "com.redspring.Retreat"'` | Retreat quits without ceremony from every one of them; the `osascript` exits 0 and the process is gone. Before the fix this failed with `User canceled. (-128)` (issue #55) |
-| 14 | Quit with a sheet open, during a Commitment | Start a Commitment, open a sheet, ⌘Q | The story 57 confirmation appears *over* the sheet and behaves: "Keep Open" cancels, "Quit Retreat" quits and enforcement continues |
-| 15 | Logout with a sheet open | Open a sheet, then log out | The logout completes — **no dialog, no cancelled logout** (story 59). Log back in, `dev-daemon.sh status`: any Commitment intact |
+| 13 | Quit with a sheet or a naming prompt open, idle | With no Commitment, open each in turn — onboarding, the activation flow, strengthen, add-Website, delete-Group, delete-Website, **New Group**, **Rename Group** — and quit from each with ⌘Q, the Quit menu item, and `osascript -e 'quit app id "com.redspring.Retreat"'` | Retreat quits without ceremony from every one of them; the `osascript` exits 0 and the process is gone. Before the fix this failed with `User canceled. (-128)` — for the six sheets (issue #55) and for the two naming prompts (issue #57). The `osascript` half has been observed for **New Group** and **Rename Group**, both directions, on a Debug build; ⌘Q, the menu item, and the six sheets have not |
+| 14 | Quit with a sheet or a naming prompt open, during a Commitment | Start a Commitment, open a sheet or a naming prompt, ⌘Q | The story 57 confirmation appears *over* it and behaves: "Keep Open" cancels, "Quit Retreat" quits and enforcement continues |
+| 15 | Logout with a sheet or a naming prompt open | Open a sheet or a naming prompt, then log out | The logout completes — **no dialog, no cancelled logout** (story 59). Log back in, `dev-daemon.sh status`: any Commitment intact |
 
 Cases 11 and 12 depend on the daemon being installed the supported way, so they
 are only meaningful once the signed build exists; run them then.

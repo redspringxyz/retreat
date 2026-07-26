@@ -69,7 +69,11 @@ struct GroupSidebar: View {
             .buttonStyle(.accessoryBar)
             .padding(8)
         }
-        .alert("New Group", isPresented: $isNamingNewGroup) {
+        // `quittableAlert` rather than `.alert` on both, for the reason given in
+        // `QuittableAlert.swift`: a SwiftUI alert is a window-modal sheet, and it
+        // would otherwise refuse a quit — and a logout — before Retreat was ever
+        // asked (issue #57).
+        .quittableAlert("New Group", isPresented: $isNamingNewGroup) {
             TextField("Name", text: $newGroupName)
             Button("Cancel", role: .cancel) {}
             Button("Create") {
@@ -80,7 +84,7 @@ struct GroupSidebar: View {
         } message: {
             Text("A Group is a label over your one collection of Websites.")
         }
-        .alert("Rename Group", isPresented: $renamingGroup.isPresent()) {
+        .quittableAlert("Rename Group", isPresented: $renamingGroup.isPresent()) {
             TextField("Name", text: $renamedGroupName)
             Button("Cancel", role: .cancel) { renamingGroup = nil }
             Button("Rename") {
