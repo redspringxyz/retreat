@@ -6,7 +6,7 @@ Apple Developer portal on a fresh machine:
 
 | File | App ID | Carries |
 |---|---|---|
-| `Retreat_App_Developer_ID.provisionprofile` | `com.redspring.Retreat` | `com.apple.developer.system-extension.install` |
+| `Retreat_App_Developer_ID.provisionprofile` | `com.redspring.Retreat` | `com.apple.developer.system-extension.install`, and `com.apple.developer.networking.networkextension` including `content-filter-provider-systemextension` — the container app is signed with that value too (issue #60) |
 | `Retreat_Filter_Developer_ID.provisionprofile` | `com.redspring.Retreat.filter` | `com.apple.developer.networking.networkextension` = `content-filter-provider-systemextension` |
 
 `Scripts/release.sh` embeds the first at `Retreat.app/Contents/embedded.provisionprofile`
