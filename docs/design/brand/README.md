@@ -1,24 +1,20 @@
-# Retreat brand mark
+# Retreat app icon
 
-The Retreat mark is a three-stone cairn: calm enough to feel native to macOS,
-but balanced deliberately enough to express a Commitment that holds.
+The Retreat icon uses the selected original three-stone cairn artwork. The
+source image is kept byte-for-byte so the shipping icon does not drift into a
+vector approximation.
 
-## Sources
+## Source
 
-- `retreat-app-icon.svg` is the editable 1024 × 1024 vector artwork.
-- `retreat-cairn-template.svg` is the single-colour derivative for small,
-  template-rendered contexts.
-- `Scripts/render-app-icon.swift` mirrors the vector geometry in Core Graphics
-  so the shipping PNGs can be regenerated with only macOS system tools.
+- `retreat-app-icon-master.png` is the exact 1254 × 1254 selected artwork.
+- `retreat-app-icon-transparent-master.png` contains the exact same RGB pixels
+  with a clean antialiased alpha edge replacing the source's outer black canvas.
+- `Scripts/prepare-app-icon.swift` scales the transparent master to the 1024 px
+  macOS master without imposing a new geometric mask.
 
-The app icon uses forest `#173A2E`, warm ivory `#FFF9E9`, and quiet sage
-highlights. It contains exactly three stones, keeps generous negative space,
-and avoids text or enforcement clichés such as locks and shields.
-
-The template cairn is available in the asset catalog as `RetreatCairn`, but it
-does not replace the app's stateful menu-bar glyph. The menu-bar glyph continues
-to use one enclosure with distinct Setup, Idle, Active, and Degraded fills, as
-specified in `docs/design/menu-bar.md`.
+The app's stateful menu-bar glyph remains separate. It continues to use one
+enclosure with distinct Setup, Idle, Active, and Degraded fills, as specified
+in `docs/design/menu-bar.md`.
 
 ## Regenerating the AppIcon set
 
@@ -28,5 +24,5 @@ Run:
 Scripts/generate-app-icons.sh
 ```
 
-The script renders the 1024 px master and derives every macOS icon size
+The script prepares the 1024 px master and derives every macOS icon size
 referenced by `AppIcon.appiconset/Contents.json`.

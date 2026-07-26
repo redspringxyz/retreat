@@ -3,19 +3,19 @@
 set -euo pipefail
 
 repo_root=${0:A:h:h}
-source_svg="$repo_root/docs/design/brand/retreat-app-icon.svg"
+source_png="$repo_root/docs/design/brand/retreat-app-icon-transparent-master.png"
 icon_set="$repo_root/Retreat/Retreat/Assets.xcassets/AppIcon.appiconset"
 master_png="$icon_set/retreat-icon-1024.png"
-renderer="$repo_root/Scripts/render-app-icon.swift"
+preparer="$repo_root/Scripts/prepare-app-icon.swift"
 module_cache="/private/tmp/retreat-swift-module-cache"
 
-if [[ ! -f "$source_svg" ]]; then
-  print -u2 "Missing icon source: $source_svg"
+if [[ ! -f "$source_png" ]]; then
+  print -u2 "Missing icon source: $source_png"
   exit 1
 fi
 
 mkdir -p "$module_cache"
-xcrun swift -module-cache-path "$module_cache" "$renderer" "$master_png"
+xcrun swift -module-cache-path "$module_cache" "$preparer" "$source_png" "$master_png"
 
 typeset -A sizes=(
   retreat-icon-16.png 16
@@ -34,4 +34,4 @@ for filename pixels in ${(kv)sizes}; do
     --out "$icon_set/$filename" >/dev/null
 done
 
-print "Generated macOS AppIcon assets for $source_svg"
+print "Generated macOS AppIcon assets from $source_png"
