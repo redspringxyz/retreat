@@ -176,7 +176,7 @@ every run returns `extensionNotApproved`. That is the honest answer, and it is
 what the check is *supposed* to say in that state. Run the rest once the signed
 build exists; record the transcript on issue #23.
 
-Prerequisites: steps 1–4 of the manual verification in
+Prerequisites: steps 1–5 of the manual verification in
 `docs/enforcement/network-extension.md` (signed build, approved extension,
 loaded daemon). The signed build comes from `Scripts/release.sh` — see
 `docs/distribution.md` § Release checklist, which is the step that unblocks

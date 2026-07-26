@@ -83,34 +83,59 @@ human. Record transcripts on issue #21.
    `Retreat.app` to `/Applications`, and launch it. macOS shows the system
    extension approval prompt.
 2. **Approve.** System Settings ▸ General ▸ Login Items & Extensions ▸ Network
-   Extensions. Confirm `systemextensionsctl list` shows the extension as
-   `[activated enabled]`.
-3. **Load the daemon.** `Scripts/dev-daemon.sh load` (needs `sudo`).
-4. **Arm.** Activate a Commitment whose Scope contains a **project-controlled
+   Extensions (press the ⓘ). Confirm `systemextensionsctl list` shows the
+   extension as `[activated enabled]`.
+3. **Re-verify the deep-link identifiers.** With Retreat closed, open a pane
+   Retreat does *not* link to, then run each identifier below and record where
+   System Settings actually lands. An identifier macOS no longer recognises
+   opens the app at whatever pane it was last on rather than failing, which is
+   why the previous pane must be somewhere else — and why no automated test can
+   do this.
+
+   | Identifier | Expected pane |
+   |---|---|
+   | `x-apple.systempreferences:com.apple.LoginItems-Settings.extension` | General ▸ Login Items & Extensions |
+
+   **Observed 2026-07-26 (macOS 15.x, from the screen recording on issue #55):**
+   `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension`
+   opens Privacy & Security, and that pane carries **no system-extension Allow
+   UI at all** — the user scrolled the whole pane looking for something to allow
+   and found nothing about Retreat. On macOS 15 system-extension approval moved
+   to General ▸ Login Items & Extensions ([Apple,
+   HT120363](https://support.apple.com/en-us/120363)), so that identifier is
+   gone from the app and this table has one row. If a later macOS moves it
+   again, this is the step that catches it.
+
+   There is deliberately no identifier for the Network Extensions sheet itself:
+   Apple documents none (DTS, [developer forums thread
+   764604](https://developer.apple.com/forums/thread/764604)), so Retreat names
+   the sheet in its numbered steps instead of pretending to open it.
+4. **Load the daemon.** `Scripts/dev-daemon.sh load` (needs `sudo`).
+5. **Arm.** Activate a Commitment whose Scope contains a **project-controlled
    test domain**. Confirm the filter configuration is enabled (System Settings
    shows Retreat under Network Extensions as on).
-5. **Blocked domain fails at connection level.** `curl -v https://<scoped test
+6. **Blocked domain fails at connection level.** `curl -v https://<scoped test
    domain>/` must fail at connect, not with an HTTP error page (ADR 0002). Try
    the apex, a nested subdomain, IPv4 and IPv6.
-6. **Unrelated domain succeeds.** `curl -v https://<unscoped control domain>/`
+7. **Unrelated domain succeeds.** `curl -v https://<unscoped control domain>/`
    must succeed unchanged (story 51).
-7. **Sibling of a narrow subdomain.** With only `old.<test domain>` in Scope,
+8. **Sibling of a narrow subdomain.** With only `old.<test domain>` in Scope,
    `curl` to `new.<test domain>` must succeed and `curl` to
    `deep.old.<test domain>` must fail (ADR 0002, story 4).
-8. **Strengthening takes effect without collateral.** Strengthen the Commitment
+9. **Strengthening takes effect without collateral.** Strengthen the Commitment
    to add a second domain; new connections to it must fail while an in-progress
    download from an unrelated domain continues uninterrupted.
-9. **Disarmed means zero callbacks.** With no Commitment and no Retreat user
-   interface running, confirm the filter configuration is disabled and that
-   `log stream --predicate 'subsystem == "com.redspring.Retreat.filter"'`
-   reports nothing while browsing.
-10. **No history.** Confirm `/Library/Application Support/Retreat/` contains
+10. **Disarmed means zero callbacks.** With no Commitment and no Retreat user
+    interface running, confirm the filter configuration is disabled and that
+    `log stream --predicate 'subsystem == "com.redspring.Retreat.filter"'`
+    reports nothing while browsing.
+11. **No history.** Confirm `/Library/Application Support/Retreat/` contains
     only `commitment-checkpoint.json`,
     `commitment-checkpoint.last-known-good.json` and
     `enforcement-directive.json`, and that neither the directive nor either
     record holds anything beyond the Scope's domains and the Commitment's own
     metadata (ADR 0011, stories 81 and 84).
-11. **Recovery from a damaged record.** With a Commitment active, corrupt
+12. **Recovery from a damaged record.** With a Commitment active, corrupt
     `commitment-checkpoint.json` (flip a byte) and restart the daemon. It must
     come back enforcing the last-known-good Scope, report Degraded with reason
     `recoveringFromCorruption`, and rewrite the current record. Then corrupt
@@ -118,7 +143,7 @@ human. Record transcripts on issue #21.
     `failedOpen`, and say so exactly once (ADR 0018, stories 67–71).
 
 Ticket 0007's end-to-end validation has its own checklist in
-`docs/enforcement/validation.md`; run it after step 4 here.
+`docs/enforcement/validation.md`; run it after step 5 here.
 
 The full enforcement matrix — Safari, Chrome, Firefox, curl, Network.framework
 and a BSD-socket harness against a controlled DNS zone with CNAMEs, shared

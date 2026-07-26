@@ -74,23 +74,95 @@ is stuck. It names the likely cause, numbers the fix, and offers a deep link
 plus "Try again". Detection keeps running behind it, so Try again is a
 convenience rather than the mechanism. One panel at a time, in checklist order.
 
+### Never a cause Retreat cannot attribute
+
+Both mechanisms have a failure that *might* mean "the app is in the wrong place",
+and Retreat used to read both of them that way: `OSSystemExtensionError`'s
+`extensionNotFound` alongside `unsupportedParentBundleLocation`, and
+`SMAppService`'s `notFound`. On the first real walkthrough all of that came out as
+**"Retreat needs to be in your Applications folder"** on a Mac running
+`/Applications/Retreat.app` — a numbered fix whose reader had already done it
+(issue #55).
+
+So `AppBundleLocation.isUnderApplications(_:)` is now the one answer to that
+question, and every path to `appNotInApplications` consults it with the bundle it
+is actually running from:
+
+| macOS said | Retreat is outside `/Applications` | Retreat is in `/Applications` |
+|---|---|---|
+| `unsupportedParentBundleLocation` | `appNotInApplications` — move it | `unattributed(code:)` — the code, named, because the claim contradicts reality |
+| `extensionNotFound` | `extensionNotFound(code:)` | `extensionNotFound(code:)` — it ships inside the app, so this is not about folders |
+| `SMAppService.notFound` | `appNotInApplications` | `registrationNotFound` — no usable record of the background item |
+
+None of the new panels attributes a cause. They say what macOS reported, with its
+code, and stop — which is ui-spec §2 principle 2, and the reason the raw
+`OSSystemExtensionError` code is now logged beside the classification rather than
+discarded by it.
+
+`registrationNotFound` also fixed a dead end: `requestApproval()` used to guard on
+`state == .notRegistered`, so `notFound` — a Mac whose Background Task Management
+holds no record of the daemon, or a stale one from an earlier install — was the one
+state in which Retreat would never even *attempt* registration, which is the only
+call that could create the record or return a real reason it cannot.
+
+### "Try again" says that it ran
+
+Detection never stops, so asking macOS again usually changes nothing, and
+`apply()`'s equality guard meant nothing on screen moved — the button read as
+broken. It now leaves an `ApprovalsRecheck` beat on the panel ("Checked just now —
+macOS still reports the same thing"), which fades, and which live detection clears
+the moment a row moves underneath it. It reports; it never asserts. Nothing there
+can flip a row: only macOS granting the approval does that.
+
+### The sheet fits or scrolls
+
+The sheet is a fixed 580×560, and with a recovery panel the approvals step used to
+overflow it: the footer was drawn half off the bottom edge with nothing to scroll.
+Every step now lays itself out through `OnboardingStepLayout` — a scrolling body
+with the title bar above it and, where a step has one, a footer pinned below where
+content cannot push it out of the sheet. The rule is that **no state of any step
+may render a control the sheet cannot show**. `OnboardingSheetLayoutTests` drives
+that container through a real AppKit layout pass; what no test here does is
+exercise the composed scene graph at every step and text size, which is case 15.
+
 ### The deep links
 
-`SystemSettingsDestination` holds three macOS 15 pane identifiers:
+`SystemSettingsDestination` holds **one** pane identifier, because on macOS 15 —
+the product's floor — both approvals live in one pane:
 
 | Destination | URL |
 |---|---|
-| Login Items & Extensions | `x-apple.systempreferences:com.apple.LoginItems-Settings.extension` |
-| Privacy & Security | `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension` |
-| Network Extensions | `x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.system_extension.network_extension.extension-point` |
+| General ▸ Login Items & Extensions | `x-apple.systempreferences:com.apple.LoginItems-Settings.extension` |
 
-**None of them is verified by an automated test, and none can be.** Nothing in a
-test process may open System Settings, and an identifier macOS no longer
-recognises opens the app at whatever pane it was last on rather than failing —
-so a test would pass on a link that goes nowhere useful. What is tested is that
-each destination is a well-formed `x-apple.systempreferences:` URL, that they
-are distinct, and that the right one is offered for each obstacle. Walking them
-is case 4 below.
+The daemon is under "Allow in the Background"; the filter is behind the ⓘ next to
+"Network Extensions". System extensions left Privacy & Security in Sequoia
+([Apple, HT120363](https://support.apple.com/en-us/120363)), and the copy on every
+row and every recovery panel names that one pane and the row within it.
+
+**This is what issue #55 was, twice over.** Retreat used to hold three
+identifiers and send the system extension to Privacy & Security — where, on
+macOS 15, there is nothing about Retreat to find. The person on the first real
+walkthrough scrolled the whole pane looking for something to allow. The two that
+went with it are gone for stated reasons: Privacy & Security because the approval
+is not there any more, and the `com.apple.ExtensionsPreferences?extensionPointIdentifier=…`
+link into the Network Extensions sheet because Apple documents no URL for that
+sheet (DTS, [forum thread 764604](https://developer.apple.com/forums/thread/764604))
+and nobody has walked that macOS 13-era identifier on Sequoia. Retreat names the
+sheet in its numbered steps rather than pretending to open it.
+
+**The identifier is still not verified by an automated test, and cannot be.**
+Nothing in a test process may open System Settings, and an identifier macOS no
+longer recognises opens the app at whatever pane it was last on rather than
+failing — so a test would pass on a link that goes nowhere useful. What *is*
+tested: that it is a well-formed `x-apple.systempreferences:` URL, that the exact
+identifier string is pinned, that the right destination — or **none** — is offered
+for each obstacle, and that no sentence anywhere in onboarding still names Privacy
+& Security. Walking it is case 4 below and step 3 of
+`docs/enforcement/network-extension.md`.
+
+An obstacle whose fix is not in System Settings — an app outside `/Applications`,
+a restart — offers no pane at all, and the step's *persistent* footer goes quiet
+with it. A button to the wrong pane is a wrong turn with a label on it.
 
 ## Step 3 · The end-to-end test
 
@@ -136,7 +208,7 @@ Replace the Expected column with dated observations once someone has run it.
 Cases 1–6 need the signed, un-sandboxed build: a system extension cannot be
 installed and `SMAppService` cannot register without it. `Scripts/release.sh`
 (ticket 0016) produces it; `docs/distribution.md` § Release checklist comes
-first, and `docs/enforcement/network-extension.md` steps 1–4 are the
+first, and `docs/enforcement/network-extension.md` steps 1–5 are the
 prerequisites. **Acceptance criterion "approval detection is live on a dev
 machine" is case 1 and cannot be closed until that build exists.**
 
@@ -145,8 +217,8 @@ machine" is case 1 and cannot be closed until that build exists.**
 | 1 | Live detection | On a fresh Mac, open Retreat from `/Applications`, reach step 2, and approve the extension in System Settings **without touching Retreat** | The row flips to "Approved" within a second; when both are approved the step advances to the test on its own |
 | 2 | Denied recovery | At the macOS approval prompt, let it time out or press Don't Allow | Step 2 replaces the checklist with the amber recovery panel naming the Allow button and MDM as causes; detection keeps running behind it |
 | 3 | Recovery clears itself | With the recovery panel showing, grant the approval in System Settings | The panel disappears and the row flips, with no press on "Try again" |
-| 4 | Deep links | Press "Open System Settings", then each recovery panel's button | Each lands on the named pane: Login Items & Extensions, Privacy & Security |
-| 5 | Not in `/Applications` | Run Retreat from `~/Downloads` and reach step 2 | The "needs to be in your Applications folder" panel, no System Settings button, and no approval prompt from macOS |
+| 4 | Deep links | Press "Open System Settings", then each recovery panel's button, having left System Settings on some *other* pane first | Every one lands on General ▸ Login Items & Extensions — the only pane Retreat names on macOS 15. An identifier macOS no longer knows opens the pane it was last on, which is why the previous pane matters (issue #55) |
+| 5 | Not in `/Applications` | Run Retreat from `~/Downloads` and reach step 2 | The "needs to be in your Applications folder" panel, **no System Settings button anywhere on the step — including the persistent footer** — and no approval prompt from macOS |
 | 6 | Restart-required | Install over an older approved extension so macOS reports `willCompleteAfterReboot` | The restart panel, and the flow does not advance to the test |
 | 7 | Test passes | With both approvals granted and the daemon loaded, reach step 3 | Running state with the two log lines, then "Enforcement works."; the setup gate on the main window behind it is gone |
 | 8 | Offline is named | Disable networking, then reach step 3 (or press Run test again) | Did-not-pass, cause names being offline, retry offered, no way forward |
@@ -156,11 +228,22 @@ machine" is case 1 and cannot be closed until that build exists.**
 | 12 | Aged-out check | Leave a set-up Retreat idle past the 120-second validation window, then use the gate | Onboarding opens at step 3 and passes — no walk back through the approvals |
 | 13 | No skip | Try every control on every state of steps 2–4 | Nothing anywhere completes setup without a passing test; closing the sheet leaves the gate down |
 | 14 | Launch at login | Turn the switch on at step 4, then check Settings | Settings shows it on; turning it off in System Settings and reopening Settings corrects it (ticket 0013's rule) |
+| 15 | Nothing is clipped | Walk all four steps, with a recovery panel showing on step 2, at the default text size and at the largest accessibility text size | Every control is visible and clickable; the title bar and the step's footer stay put and the body scrolls under them. This is the case that would have caught issue #55's clipped footer |
+| 16 | The "Try again" beat | With a recovery panel showing and nothing changed in System Settings, press "Try again" | A "Checked just now — macOS still reports the same thing" line appears under the button and fades; no row changes, nothing is marked approved |
+| 17 | A stale developer record | On a Mac whose Background Task Management holds a disabled record for this developer (`sfltool dumpbtm`), reach step 2 | The "macOS has no record of Retreat's background item" panel — never "move it to Applications" — and Retreat has *attempted* registration (a `notFound` state no longer blocks the attempt) |
+| 18 | Quitting with the sheet open | With onboarding on screen, press ⌘Q; then repeat during an active Commitment | Retreat quits without ceremony; during a Commitment the story 57 confirmation appears over the sheet. See `docs/enforcement/lifecycle.md` cases 13–15 (issue #55, defect 8) |
 
 ## Seams left
 
-- **The `x-apple.systempreferences:` identifiers** are unverified until case 4 is
-  walked (see above).
+- **The `x-apple.systempreferences:` identifier** is unverified until case 4 is
+  walked (see above). One identifier now instead of three, and the last time this
+  seam was left open it rotted into issue #55 — Retreat sending people to a pane
+  with nothing about Retreat in it. Walk it on the next real Mac.
+- **The composed sheet is exercised by nobody.** Cases 15 and 18 are the coverage
+  for "no control outside the sheet" and "an open sheet does not block a quit";
+  automated tests reach the layout container and the one line of AppKit
+  respectively, not the scene graph they sit in. That gap is how both defects
+  shipped.
 - **`BackgroundItemApprovalSource` remembers a refused `register()`** because
   `SMAppService.status` reports `notRegistered` afterwards, which is
   indistinguishable from never having asked. If issue #8's privileged-state work
