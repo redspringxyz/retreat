@@ -36,6 +36,26 @@ struct DistributionTests {
         entitlements["com.apple.developer.networking.networkextension"] as? [String] ?? []
     }
 
+    /// The `XCBuildConfiguration` blocks that build `identifier`, as raw project
+    /// text. Splitting on the `isa` line gives one chunk per configuration,
+    /// because a configuration's settings always follow its own `isa`.
+    static func configurations(building identifier: String, in project: String) -> [String] {
+        project
+            .components(separatedBy: "isa = XCBuildConfiguration;")
+            .dropFirst()
+            .filter { $0.contains("PRODUCT_BUNDLE_IDENTIFIER = \(identifier);") }
+    }
+
+    /// One build setting's value, quotes stripped. `nil` when the configuration
+    /// does not state it — an unstated setting is exactly what these tests are
+    /// for, so it is never silently read as a default.
+    static func setting(_ name: String, in configuration: String) -> String? {
+        let parts = configuration.components(separatedBy: "\(name) = ")
+        guard parts.count == 2 else { return nil }
+        let value = String(parts[1].prefix { $0 != ";" })
+        return value.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+    }
+
     // MARK: - Entitlements
 
     /// The one transformation that separates a development signature from a
@@ -185,6 +205,89 @@ struct DistributionTests {
         #expect(plist.contains(RetreatDaemonService.appBundleIdentifier))
     }
 
+    /// Issue #69, and the reason Retreat's filter activated on no Mac at all:
+    /// `sysextd` requires a system extension's bundle and executable to be named
+    /// by its **bundle identifier**. Ours were named by the target —
+    /// `RetreatFilter.systemextension` holding `RetreatFilter` — and sysextd's
+    /// internal validation, which compares the identifier against the service
+    /// path, refused every activation with the uninformative
+    /// `extensionNotFound` (4) (Apple DTS [forum thread
+    /// 133499](https://developer.apple.com/forums/thread/133499)).
+    ///
+    /// `PRODUCT_NAME` is what produces the name, and it is Xcode's most
+    /// ordinary-looking setting: `$(TARGET_NAME)` is the template default, so
+    /// any new target, any settings sweep, any "helpful" tidy restores the
+    /// broken value. `PRODUCT_MODULE_NAME` is pinned beside it because
+    /// `PRODUCT_NAME` otherwise names the Swift module too — the identifier,
+    /// sanitised, would silently make the extension's own Info.plist name a
+    /// principal class that does not exist.
+    @Test("The filter's system extension is named by its bundle identifier")
+    func theFilterProductIsNamedByItsBundleIdentifier() throws {
+        let project = try String(contentsOf: Self.projectFile, encoding: .utf8)
+        let identifier = SystemExtensionActivator.providerBundleIdentifier
+        let configurations = Self.configurations(building: identifier, in: project)
+
+        try #require(
+            configurations.count == 2,
+            "expected the filter's Debug and Release configurations; found \(configurations.count)"
+        )
+
+        for configuration in configurations {
+            let productName = try #require(
+                Self.setting("PRODUCT_NAME", in: configuration),
+                "the filter configuration states no PRODUCT_NAME"
+            )
+            #expect(
+                productName == identifier || productName == "$(PRODUCT_BUNDLE_IDENTIFIER)",
+                """
+                the filter's PRODUCT_NAME must be its bundle identifier, not \
+                \(productName) — sysextd refuses anything else (issue #69)
+                """
+            )
+
+            let moduleName = try #require(
+                Self.setting("PRODUCT_MODULE_NAME", in: configuration),
+                "the filter must pin PRODUCT_MODULE_NAME, or PRODUCT_NAME renames the module"
+            )
+            #expect(moduleName == "RetreatFilter")
+        }
+
+        #expect(
+            project.contains("path = \(identifier).systemextension;"),
+            "the embedded product reference must name the bundle the target now builds"
+        )
+    }
+
+    /// The other half of the same fix. `NEProviderClasses` names the class macOS
+    /// instantiates inside the extension; it is stated once, as
+    /// `$(PRODUCT_MODULE_NAME).FilterDataProvider`, and resolves to
+    /// `RetreatFilter.FilterDataProvider` only while the module name stays
+    /// pinned. A wrong name here is not a build failure — it is an extension
+    /// that installs and then does nothing.
+    ///
+    /// `NSSystemExtensionUsageDescription` is the sentence macOS shows when it
+    /// asks for approval. Its wording is not reachable by the copy sweep tests,
+    /// which read Swift sources; this only holds it to existing.
+    @Test("The filter's Info.plist names its principal class through the pinned module name")
+    func theFilterPlistNamesItsPrincipalClass() throws {
+        let url = Self.root.appending(path: "Retreat/RetreatFilter/Info.plist")
+        let plist = try PropertyListSerialization.propertyList(
+            from: try Data(contentsOf: url),
+            format: nil
+        ) as? [String: Any] ?? [:]
+
+        let networkExtension = try #require(plist["NetworkExtension"] as? [String: Any])
+        let providers = try #require(networkExtension["NEProviderClasses"] as? [String: String])
+        #expect(providers["com.apple.networkextension.filter-data"]
+            == "$(PRODUCT_MODULE_NAME).FilterDataProvider")
+
+        let usage = try #require(
+            plist["NSSystemExtensionUsageDescription"] as? String,
+            "macOS asks for approval with this sentence (issue #69)"
+        )
+        #expect(!usage.isEmpty)
+    }
+
     // MARK: - The macOS floor
 
     /// Issue #67. ADR 0009 promises macOS 15 or later, the README says `macOS
@@ -270,6 +373,7 @@ struct DistributionTests {
         for name in [
             "com.redspring.Retreat",
             "com.redspring.Retreat.filter",
+            "com.redspring.Retreat.filter.systemextension",
             "com.redspring.Retreat.daemon",
             "TJ3XUYKKCF",
             "com.apple.developer.system-extension.install",

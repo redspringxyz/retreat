@@ -14,10 +14,14 @@ not accept it.
 | Component | Bundle identifier | Role |
 |---|---|---|
 | `Retreat.app` | `com.redspring.Retreat` | Requests activation of the extension. Holds no Commitment authority. |
-| `RetreatFilter.systemextension` | `com.redspring.Retreat.filter` | `NEFilterDataProvider`. Classifies flows, drops the ones it can positively attribute to the Scope. |
+| `com.redspring.Retreat.filter.systemextension` | `com.redspring.Retreat.filter` | `NEFilterDataProvider`. Classifies flows, drops the ones it can positively attribute to the Scope. |
 | `RetreatDaemon` | `com.redspring.Retreat.daemon` | Publishes the Scope and arms/disarms the filter configuration. |
 
 The extension is embedded at `Retreat.app/Contents/Library/SystemExtensions/`.
+Its bundle and executable are named by its bundle identifier rather than by the
+`RetreatFilter` target, because `sysextd` refuses an extension whose identifier
+and service path disagree — see the naming note in
+[docs/distribution.md](../distribution.md) (issue #69).
 
 ## Entitlements and provisioning
 

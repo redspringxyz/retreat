@@ -20,7 +20,7 @@ commands, the daemon decides):
 |---|---|---|
 | `Retreat.app` | The SwiftUI app: main window, menu bar extra, Settings, onboarding | No Commitment authority at all — it renders `DaemonStatus` and sends requests |
 | `RetreatDaemon` | A root `launchd` daemon (SMAppService) | The sole authority: Commitment state, durable records, timing, filter arming, the uninstall refusal |
-| `RetreatFilter.systemextension` | A firewall-grade `NEFilterDataProvider` | Enforcement: drops flows attributed to the Scope; keeps no history |
+| `com.redspring.Retreat.filter.systemextension` | A firewall-grade `NEFilterDataProvider` (the `RetreatFilter` target) | Enforcement: drops flows attributed to the Scope; keeps no history |
 
 The logic lives in the `RetreatCore` Swift package so `swift test` proves it
 without signed binaries:
