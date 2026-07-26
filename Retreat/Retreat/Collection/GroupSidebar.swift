@@ -14,6 +14,13 @@ struct GroupSidebar: View {
     @State private var renamingGroup: RetreatCore.Group.ID?
     @State private var renamedGroupName = ""
 
+    /// Which Group the rename prompt is about, kept so the prompt's own action
+    /// never has to re-read state that may already have been cleared. The
+    /// prompt is `isPresented:`-shaped because `.alert` on macOS 15 offers no
+    /// `item:` form that takes a text field, so the tolerance has to live in the
+    /// reads instead (issue #72, ``StagedPresentation``).
+    @State private var stagedRename = StagedPresentation<RetreatCore.Group.ID>()
+
     var body: some View {
         List(selection: $viewModel.sidebarSelection) {
             Section {
@@ -43,6 +50,7 @@ struct GroupSidebar: View {
                         Button("Rename Group…") {
                             renamedGroupName = group.name
                             renamingGroup = group.id
+                            stagedRename.staged(group.id)
                         }
                         Button("Delete Group…") {
                             viewModel.requestGroupDeletion(group.id)
@@ -88,7 +96,7 @@ struct GroupSidebar: View {
             TextField("Name", text: $renamedGroupName)
             Button("Cancel", role: .cancel) { renamingGroup = nil }
             Button("Rename") {
-                if let id = renamingGroup {
+                if let id = stagedRename.staged(renamingGroup) {
                     viewModel.renameGroup(id, to: renamedGroupName)
                 }
                 renamingGroup = nil

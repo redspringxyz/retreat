@@ -27,6 +27,12 @@ func durationProse(minutes totalMinutes: Int) -> String {
 extension Binding {
     /// A `Bool` binding that is true while an optional value is staged and
     /// clears it when set to false — the shape sheets and alerts want.
+    ///
+    /// **The content it presents must never force-unwrap the same optional.**
+    /// `Binding($staged)` is the trap: presentation outlives the clearing by a
+    /// frame, and the body that runs in that gap reads nil and traps
+    /// (issue #72). Take the value through ``StagedPresentation`` instead, or
+    /// present with `item:` and let the content hold a snapshot.
     func isPresent<Staged>() -> Binding<Bool> where Value == Staged? {
         Binding<Bool>(
             get: { wrappedValue != nil },
