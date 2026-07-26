@@ -10,6 +10,20 @@ import SwiftUI
 /// (ADR 0005). The active status card, the activation flow, and the setup gate
 /// are tickets 0010, 0009, and 0011.
 struct CollectionWindow: View {
+    /// The narrowest the main window may be: the sidebar, the Website list and
+    /// the footer's Start entry point side by side.
+    ///
+    /// Stated here and read by ``MainWindow``, because the scene declares
+    /// `.windowResizability(.contentMinSize)` — so this number *is* the
+    /// window's minimum width, and everything the window composes has to be
+    /// measured at it rather than at whatever the layout system proposes while
+    /// working that minimum out (issue #81).
+    static let minimumWidth: CGFloat = 820
+
+    /// The shortest this collection may be, header or no header. The window's
+    /// minimum height is this plus whatever the status header above it needs.
+    static let minimumHeight: CGFloat = 520
+
     @Bindable var viewModel: CollectionViewModel
 
     /// Routes to the deliberate activation flow (ticket 0009) or, while a
@@ -65,7 +79,7 @@ struct CollectionWindow: View {
             }
             .navigationSplitViewStyle(.balanced)
         }
-        .frame(minWidth: 820, minHeight: 520)
+        .frame(minWidth: Self.minimumWidth, minHeight: Self.minimumHeight)
         // `quittableSheet` rather than `.sheet` on all three, for the reason
         // given in `QuittableSheet.swift`: a window-modal sheet would otherwise
         // refuse a quit — and a logout — before Retreat was asked (issue #55).

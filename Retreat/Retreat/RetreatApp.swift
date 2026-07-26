@@ -217,6 +217,21 @@ struct RetreatApp: App {
             )
             .task { systemExtension.activateIfSupported() }
         }
+        // Kept, deliberately, over a window that can be squashed to any size.
+        //
+        // The header changes with status, and the Degraded one is the worst
+        // state the product has: a window shrunk until "Retreat is not blocking
+        // anything" is clipped would be lying by omission (ADR 0018, ui-spec
+        // §11). `.contentMinSize` is what guarantees the window is always at
+        // least as tall as the truth it is showing.
+        //
+        // The obligation that comes with it: **everything this scene composes
+        // must state a width floor**, because AppKit works the minimum out by
+        // proposing a zero-width size to the content. A view left outside a
+        // floor is measured at width 0, and text measured at width 0 is
+        // effectively unbounded in height — which is exactly how the Degraded
+        // header made the window 3327pt tall and unshrinkable (issue #81).
+        // ``MainWindow`` carries that floor for this scene.
         .windowResizability(.contentMinSize)
 
         // The same `active` the window reads, so the two surfaces render one

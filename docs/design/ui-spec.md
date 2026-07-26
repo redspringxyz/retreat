@@ -219,7 +219,7 @@ Nothing else. No progress notifications, no encouragement, no blocked-attempt al
 6. **Menu bar iconography** — three-state legibility (Idle / Active / Degraded) at menu-bar size, light and dark.
 7. **Expiry moment** — acknowledging completion respectfully with zero gamification.
 
-## 17. Manual verification checklist — the collection window's dialogs under live status churn
+## 17. Manual verification checklist — the main window under live status churn
 
 **Nothing below has been observed yet. This is the checklist, not a record.**
 Every row is an expectation derived from the code and its automated tests.
@@ -239,6 +239,15 @@ body is handed; **the re-evaluation itself is only provable in the composed
 scene graph, which nothing automated here assembles.** These cases are that
 coverage.
 
+Cases 9 and 10 are the same lesson about a different property. The main window's
+minimum size is computed from whatever the status header currently is, and the
+first live Degraded state made that window 3327pt tall and unshrinkable
+(issue #81) — the second defect, after #72, that only appeared once a daemon was
+pushing real status. `MainWindowGeometryTests` now measures the composed window's
+minimum in all four status states, so what is left to a person is the live
+window: how it opens, how it resizes, and what happens when the status changes
+underneath it.
+
 | # | Case | Steps | Expected |
 |---|---|---|---|
 | 1 | Add a Website, repeatedly | With the daemon running and Retreat Idle, add ten Websites in a row, pressing Add Website the instant the sheet appears | Every one lands, the sheet closes each time, and Retreat does not crash. This is the exact repro on issue #72 |
@@ -249,3 +258,5 @@ coverage.
 | 6 | Delete Website in an active Scope | With a Commitment running, remove a Website the Scope covers | The stays-blocked warning appears, and confirming closes the dialog without a crash |
 | 7 | Rename a Group | Rename a Group from the sidebar context menu, then rename it again immediately | Both renames land; Cancel leaves the name alone |
 | 8 | Answer a dialog while the status is moving | Time a confirm to land within a second of a status transition — an expiry, or a `dev-daemon.sh` push into Degraded | The dialog closes, the action lands once, and the ribbon or status card updates behind it. A crash here is issue #72 returning |
+| 9 | Window geometry in each status state | Open the window in each of the four states in turn — Idle, a Commitment running, the expiry acknowledgment, and Degraded with no Commitment — and in each one drag the bottom-right corner as small as it will go | The window opens at its remembered size, well inside the screen, and shrinks to roughly 820 × (520 + the header): about 520pt tall in Idle, 625 in Degraded, 767 with a Commitment running. No state opens taller than the screen or refuses to shrink. This is issue #81 |
+| 10 | The Degraded header arriving under a small window | Shrink the window to its minimum in Idle, then push the daemon into `degraded(pathUnverified)` with nothing running | The window grows by the header's height — about 100pt — and no more, and the whole Degraded banner is legible without scrolling. `.windowResizability(.contentMinSize)` is what guarantees the state cannot be squashed out of sight (ADR 0018, § 11) |
