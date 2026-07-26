@@ -166,6 +166,23 @@ SYSTEM_EXTENSION="$(find "$APP/Contents/Library/SystemExtensions" -maxdepth 1 -n
 DAEMON="$APP/Contents/MacOS/RetreatDaemon"
 [[ -x "$DAEMON" ]] || fail "no RetreatDaemon inside the archived app."
 
+# The floor the archive actually claims, not the setting behind it. Issue #67:
+# every configuration carried Xcode's default 15.7 while ADR 0009, the README and
+# RetreatCore/Package.swift all promised macOS 15, and the first external install
+# — a Mac on macOS 15.1 — refused the app as "not compatible with this Mac."
+# Launch Services reads LSMinimumSystemVersion, so that is what this reads.
+say "Verifying the macOS floor"
+for bundle in "$APP" "$SYSTEM_EXTENSION"; do
+	floor="$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" \
+		"$bundle/Contents/Info.plist" 2>/dev/null || true)"
+	[[ "$floor" == "15.0" ]] ||
+		fail "$(basename "$bundle") declares LSMinimumSystemVersion \"$floor\", not 15.0.
+       ADR 0009 promises macOS 15 or later; a higher floor refuses the install on
+       every Mac below it. Correct MACOSX_DEPLOYMENT_TARGET in
+       Retreat/Retreat.xcodeproj — see issue #67 — rather than this check."
+	echo "  $(basename "$bundle"): LSMinimumSystemVersion $floor"
+done
+
 # ------------------------------------------------- provisioning + Info.plist
 
 say "Embedding provisioning profiles"

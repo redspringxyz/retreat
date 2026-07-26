@@ -16,6 +16,7 @@ import Testing
 ///
 /// It reads the repository through `#filePath`, so it checks the sources a
 /// release is actually built from rather than a copy inside the test bundle.
+@MainActor
 struct DistributionTests {
     static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // RetreatTests
@@ -182,6 +183,54 @@ struct DistributionTests {
         )
         #expect(plist.contains(RetreatDaemonService.machServiceName))
         #expect(plist.contains(RetreatDaemonService.appBundleIdentifier))
+    }
+
+    // MARK: - The macOS floor
+
+    /// Issue #67. ADR 0009 promises macOS 15 or later, the README says `macOS
+    /// 15+` and `RetreatCore/Package.swift` says `.macOS(.v15)` — but every
+    /// build configuration carried `15.7`, Xcode's default from the Mac the
+    /// project was created on. `MACOSX_DEPLOYMENT_TARGET` becomes the
+    /// `LSMinimumSystemVersion` Launch Services reads, so the first external
+    /// install found the disagreement: a Mac running macOS 15.1 refused the
+    /// release DMG's app as "not compatible with this Mac."
+    ///
+    /// The number lives in eight configurations, which is exactly the shape an
+    /// Xcode settings sweep restores in one click. Raising it removes Macs from
+    /// the supported set, and which Macs Retreat supports is ADR 0009's to
+    /// decide — so a change here belongs in that ADR before it belongs in the
+    /// project file.
+    @Test("Every build configuration targets macOS 15.0")
+    func everyConfigurationTargetsTheDocumentedFloor() throws {
+        let project = try String(contentsOf: Self.projectFile, encoding: .utf8)
+        let declared = project
+            .components(separatedBy: "MACOSX_DEPLOYMENT_TARGET = ")
+            .dropFirst()
+            .map { String($0.prefix { character in character != ";" }) }
+
+        #expect(!declared.isEmpty, "the project declares no deployment target at all")
+        #expect(
+            Set(declared) == ["15.0"],
+            "every configuration must target 15.0 (ADR 0009, issue #67); found \(Set(declared))"
+        )
+    }
+
+    /// The project file holds the setting; the built bundle carries the claim,
+    /// and the claim is what a Mac refuses to launch. The two can part company —
+    /// an "update to recommended settings" accepted in Xcode, a per-target
+    /// override typed into the build settings editor, an older archive re-signed
+    /// — so `release.sh` reads `LSMinimumSystemVersion` off the app and the
+    /// extension it is about to notarize. A wrong floor stops the release on the
+    /// build machine instead of arriving on someone else's Mac (issue #67).
+    @Test("The release script checks the shipped floor on the app and the extension")
+    func theReleaseScriptVerifiesTheShippedFloor() throws {
+        let script = try String(
+            contentsOf: Self.root.appending(path: "Scripts/release.sh"),
+            encoding: .utf8
+        )
+
+        #expect(script.contains("LSMinimumSystemVersion"))
+        #expect(script.contains("\"15.0\""), "release.sh must name the floor it enforces")
     }
 
     // MARK: - What ships beside the app
