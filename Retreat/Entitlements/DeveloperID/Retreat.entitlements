@@ -6,10 +6,21 @@
 	     the archived app inside-out; the plain files one directory up are for
 	     development signing (see docs/distribution.md).
 
-	     Identical to Entitlements/Retreat.entitlements: no Network Extension
-	     value appears here, so there is nothing to suffix. The app asks for the
-	     extension to be installed and never runs one. -->
+	     The Network Extension value is here because a *container app* needs it,
+	     not because the app runs a provider. Apple DTS (forum thread 737894 —
+	     the thread release.sh's re-sign flow is built on) requires the Network
+	     Extension entitlement on both the system extension and the app that
+	     hosts it, with the `-systemextension` suffix for Developer ID. Without
+	     it sysextd refuses every activation by policy and logs "no policy,
+	     cannot allow apps outside /Applications" — a misleading message; the app
+	     was in /Applications. Issue #60. The earlier comment here reasoned the
+	     opposite ("the app … never runs one, so there is nothing to suffix") and
+	     shipped a build whose extension could never activate. -->
 	<key>com.apple.developer.system-extension.install</key>
 	<true/>
+	<key>com.apple.developer.networking.networkextension</key>
+	<array>
+		<string>content-filter-provider-systemextension</string>
+	</array>
 </dict>
 </plist>
