@@ -58,6 +58,17 @@ public enum DaemonError: Error, Hashable, Sendable, Codable {
     /// connection was interrupted. Client-side only.
     case daemonUnavailable(detail: String)
 
+    /// The request was accepted by the Mach service and no answer came back
+    /// within the call's deadline (``DaemonCallDeadlines``). Client-side only,
+    /// and distinct from ``daemonUnavailable(detail:)``: nothing refused this
+    /// request and nothing failed it — it was never answered, which is the shape
+    /// a registered-but-unspawnable daemon takes (issue #76).
+    ///
+    /// **No answer, not a verdict.** Retreat did not decide anything here, so
+    /// this case carries no permission and no state; every caller treats it the
+    /// way it treats a daemon it could not reach, which refuses.
+    case daemonDidNotAnswer(afterSeconds: Double)
+
     /// An unexpected failure inside the daemon. Carries a short, non-personal
     /// detail string; diagnostics must never become a user-activity record
     /// (ADR 0011, story 85).
@@ -140,6 +151,8 @@ extension DaemonError {
             "The connection's code-signing requirement could not be established."
         case .daemonUnavailable(let detail):
             "The Retreat daemon is unavailable: \(detail)"
+        case .daemonDidNotAnswer(let seconds):
+            "The Retreat daemon did not answer within \(seconds) seconds."
         case .internalFailure(let detail):
             "The Retreat daemon reported an internal failure: \(detail)"
         }

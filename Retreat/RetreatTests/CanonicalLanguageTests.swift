@@ -174,6 +174,7 @@ struct CanonicalLanguageTests {
             .extensionExceedsActivationBoundary(latestPermittedEndTime: .now),
             .noActiveCommitment,
             .daemonUnavailable(detail: "not installed"),
+            .daemonDidNotAnswer(afterSeconds: 5),
             .internalFailure(detail: "unexpected"),
         ]
         lines.append(contentsOf: refusals.map(ActiveCommitmentCopy.problem))

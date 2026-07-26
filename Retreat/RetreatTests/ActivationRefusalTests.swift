@@ -86,6 +86,19 @@ struct ActivationRefusalTests {
         #expect(refusal.causeDetail.contains("couldn’t reach"))
     }
 
+    /// Nor is accepted-and-silent (issue #76): something took the request, so
+    /// "couldn't reach it" would be a guess. Either way nothing starts.
+    @Test func aDaemonThatNeverAnsweredIsNotReportedAsUnreachable() throws {
+        let refusal = try #require(
+            ActivationRefusal(daemonError: .daemonDidNotAnswer(afterSeconds: 5))
+        )
+
+        #expect(refusal.cause == .daemonDidNotAnswer)
+        #expect(refusal.causeDetail.contains("didn’t answer"))
+        #expect(!refusal.causeDetail.contains("couldn’t reach"))
+        #expect(refusal.causeDetail.contains("nothing has started"))
+    }
+
     /// Reached-and-refused is not the same as unreachable, and the copy must
     /// not conflate them.
     @Test func anUnauthorizedConnectionIsNotReportedAsAnUnreachableDaemon() throws {

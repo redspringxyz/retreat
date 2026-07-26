@@ -21,6 +21,12 @@ nonisolated enum ActivationRefusalCause: Hashable, Sendable {
     case enforcementUnproven
     /// The daemon could not be reached at all.
     case daemonUnavailable
+    /// The daemon took the request and did not answer it within the call's
+    /// bounded wait (issue #76). Kept apart from ``daemonUnavailable`` for the
+    /// same reason ``connectionNotAuthorized`` is: something was there, and
+    /// saying "couldn't reach it" about a component that accepted the request
+    /// would be a guess dressed as a diagnosis.
+    case daemonDidNotAnswer
     /// The daemon was reached, but the connection's code-signing requirement
     /// could not be established, so neither end would talk over it. Reached and
     /// refused is not the same as unreachable, and the copy must not conflate
@@ -81,6 +87,8 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
             self.init(cause: .scopeResolvedEmpty)
         case .daemonUnavailable:
             self.init(cause: .daemonUnavailable)
+        case .daemonDidNotAnswer:
+            self.init(cause: .daemonDidNotAnswer)
         case .notAuthorized:
             self.init(cause: .connectionNotAuthorized)
         case .enforcementNotValidated(let refusal):
@@ -113,6 +121,9 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
             "Retreat couldn’t confirm that blocking works on this network right now."
         case .daemonUnavailable:
             "Retreat couldn’t reach the part of it that holds Commitments."
+        case .daemonDidNotAnswer:
+            "The part of Retreat that holds Commitments took the request and didn’t answer, so "
+                + "nothing has started."
         case .connectionNotAuthorized:
             "Retreat couldn’t confirm it was talking to its own genuine components, so it "
                 + "didn’t hand over the Commitment."
@@ -137,6 +148,7 @@ nonisolated extension ActivationRefusalCause {
         .filterNotResponding,
         .enforcementUnproven,
         .daemonUnavailable,
+        .daemonDidNotAnswer,
         .connectionNotAuthorized,
         .scopeResolvedEmpty,
         .unspecified,

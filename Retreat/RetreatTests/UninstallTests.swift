@@ -165,6 +165,21 @@ struct UninstallTests {
         #expect(!refusal.body.contains("~"), "no End Time may be named for a Commitment unseen")
     }
 
+    /// Issue #76's shape, in the app: the daemon took the question and answered
+    /// nothing. No answer is not "no Commitment" — it refuses here exactly as an
+    /// unreachable daemon does, and removes nothing.
+    @Test("A daemon that never answers is refused too")
+    func aDaemonThatNeverAnswersIsRefused() async throws {
+        let harness = harness()
+        harness.authority.statusFailure = .daemonDidNotAnswer(afterSeconds: 2)
+
+        await harness.coordinator.uninstall()
+
+        #expect(!harness.touchedAnything)
+        let refusal = try #require(harness.dialogs.refusals.first)
+        #expect(!refusal.body.contains("~"), "no End Time may be named for a Commitment unseen")
+    }
+
     /// The gap a single check would leave: a dialog stays open for as long as a
     /// person takes to read it.
     @Test("A Commitment that starts while the confirmation is open still refuses")

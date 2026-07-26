@@ -64,6 +64,15 @@ enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
     /// conflate them.
     case daemonNotAuthorized
 
+    /// It took the request and never answered it, so the check never ran
+    /// (issue #76). A third thing again: unreachable is "nothing is there",
+    /// unauthorized is "something is there and Retreat won't trust it", and this
+    /// is "something is there, it accepted the request, and it said nothing".
+    /// Onboarding keeps them apart because the fix differs — this one is a
+    /// background item that macOS has registered but cannot start, which no
+    /// amount of approving repairs.
+    case daemonDidNotAnswer
+
     /// Whether clearing this obstacle starts back at the approval step, rather
     /// than with another run of the same check.
     ///
@@ -73,7 +82,7 @@ enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
         switch self {
         case .extensionNotApproved, .filterNotArmed: true
         case .connectionNotDropped, .networkUnavailable, .inconclusive, .daemonUnavailable,
-            .daemonNotAuthorized:
+            .daemonNotAuthorized, .daemonDidNotAnswer:
             false
         }
     }
@@ -144,9 +153,17 @@ struct DaemonEnforcementTest: EnforcementTesting {
     }
 
     /// Translates a failure to *reach* the check.
+    ///
+    /// A deadline arrives here as its own obstacle rather than folded into
+    /// ``EnforcementTestObstacle/inconclusive``: "the check ran and Retreat
+    /// can't attribute the result" and "the check never ran because nothing
+    /// answered" are different situations with different fixes, and the step
+    /// that exists to get things working has to say which one it met. Either
+    /// way it is a did-not-pass — silence is never a pass (ADR 0014).
     static func obstacle(for error: DaemonError) -> EnforcementTestObstacle {
         switch error {
         case .daemonUnavailable: .daemonUnavailable
+        case .daemonDidNotAnswer: .daemonDidNotAnswer
         case .notAuthorized: .daemonNotAuthorized
         default: .inconclusive
         }
