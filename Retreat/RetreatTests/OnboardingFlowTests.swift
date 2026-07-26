@@ -1,0 +1,484 @@
+import Foundation
+import RetreatCore
+import RetreatIPC
+import Testing
+
+@testable import Retreat
+
+/// The four-step onboarding flow (ticket 0012, ui-spec §6, ADR 0014).
+///
+/// The acceptance criteria are mostly *negative* — no skip anywhere, the gate
+/// cannot lift without a real pass, a stored position cannot outlive the state
+/// it described — so most of these tests try to break out of the flow and fail
+/// to.
+///
+/// `@MainActor` is stated rather than inherited from the target's default
+/// isolation, because the toolchain that honours that setting is newer than the
+/// one CI builds with.
+@MainActor
+struct OnboardingFlowTests {
+    // MARK: - Building the flow
+
+    /// Everything a flow is made of, so a test can reach in and drive macOS's
+    /// half of it.
+    struct Flow {
+        let model: OnboardingModel
+        let systemExtension: StubSystemExtensionApproval
+        let backgroundItem: StubBackgroundItemApproval
+        let settings: RecordedSystemSettings
+        let enforcement: StubEnforcementStatusSource
+        let launchAtLogin: StubLaunchAtLogin
+        let closes: Closes
+    }
+
+    /// How many times the flow asked to be dismissed.
+    final class Closes {
+        private(set) var count = 0
+        func record() { count += 1 }
+    }
+
+    func flow(
+        systemExtension: PrivilegedComponentApproval = .notRequested,
+        backgroundItem: PrivilegedComponentApproval = .notRequested,
+        outcome: EnforcementTestOutcome = .passed,
+        status: EnforcementStatus = .setupIncomplete,
+        test: (any EnforcementTesting)? = nil
+    ) -> Flow {
+        let extensionApproval = StubSystemExtensionApproval(approval: systemExtension)
+        let itemApproval = StubBackgroundItemApproval(approval: backgroundItem)
+        let openings = RecordedSystemSettings()
+        let enforcement = StubEnforcementStatusSource(status: status)
+        let launchAtLogin = StubLaunchAtLogin()
+        let closes = Closes()
+
+        return Flow(
+            model: OnboardingModel(
+                systemExtension: extensionApproval,
+                backgroundItem: itemApproval,
+                enforcementTest: test ?? StubEnforcementTest(outcome: outcome),
+                enforcement: enforcement,
+                settings: openings,
+                launchAtLogin: launchAtLogin,
+                refreshEnforcement: { enforcement.status = .idle },
+                onClose: closes.record
+            ),
+            systemExtension: extensionApproval,
+            backgroundItem: itemApproval,
+            settings: openings,
+            enforcement: enforcement,
+            launchAtLogin: launchAtLogin,
+            closes: closes
+        )
+    }
+
+    /// A flow standing on the test step with both approvals granted.
+    func approvedFlow(outcome: EnforcementTestOutcome = .passed) -> Flow {
+        let flow = flow(systemExtension: .approved, backgroundItem: .approved, outcome: outcome)
+        flow.model.begin()
+        return flow
+    }
+
+    // MARK: - The gate: no way past the test
+
+    @Test("The flow cannot reach Done without a passing end-to-end test")
+    func doneIsUnreachableWithoutAPass() async {
+        let flow = approvedFlow(outcome: .didNotPass(.connectionNotDropped))
+        await flow.model.runEnforcementTestIfNeeded()
+
+        #expect(flow.model.step == .enforcementTest)
+        #expect(!flow.model.canContinueFromTest)
+
+        // Every forward-looking call there is, tried from a did-not-pass. None
+        // of them is a way through.
+        flow.model.continueFromTest()
+        flow.model.continueFromWelcome()
+        flow.model.finish()
+
+        #expect(flow.model.step == .enforcementTest)
+        #expect(flow.closes.count == 0)
+    }
+
+    @Test("A passing test is what opens the last step, and nothing else is")
+    func aPassOpensTheLastStep() async {
+        let flow = approvedFlow()
+        await flow.model.runEnforcementTestIfNeeded()
+
+        #expect(flow.model.test == .passed)
+        #expect(flow.model.canContinueFromTest)
+
+        flow.model.continueFromTest()
+        #expect(flow.model.step == .done)
+
+        flow.model.finish()
+        #expect(flow.closes.count == 1)
+    }
+
+    /// The gate is the daemon's readiness, not this flow's opinion of itself.
+    @Test("A pass is reported to the daemon-backed status, which is what lifts the gate")
+    func aPassRefreshesTheStatusTheGateReads() async {
+        let flow = approvedFlow()
+        #expect(flow.enforcement.status == .setupIncomplete)
+
+        await flow.model.runEnforcementTestIfNeeded()
+
+        #expect(flow.enforcement.status == .idle)
+    }
+
+    @Test("A did-not-pass leaves the gate exactly where it was")
+    func aDidNotPassLeavesTheGateDown() async {
+        let flow = approvedFlow(outcome: .didNotPass(.networkUnavailable))
+        await flow.model.runEnforcementTestIfNeeded()
+
+        #expect(flow.enforcement.status == .setupIncomplete)
+    }
+
+    @Test("Closing the flow is not finishing it: nothing is proven and nothing lifts")
+    func closingIsNotFinishing() {
+        let flow = flow()
+        flow.model.begin()
+        flow.model.close()
+
+        #expect(flow.closes.count == 1)
+        #expect(flow.enforcement.status == .setupIncomplete)
+        #expect(flow.model.test == .notRun)
+    }
+
+    // MARK: - Resumability, from detected state
+
+    @Test("A Mac that has never been asked opens at the welcome")
+    func aFreshMacOpensAtTheWelcome() {
+        let flow = flow()
+        flow.model.begin()
+
+        #expect(flow.model.step == .welcome)
+    }
+
+    @Test("A Mac partway through the hand-off resumes at the approvals, not the welcome")
+    func aPartwayMacResumesAtTheApprovals() {
+        for approvals in [
+            (PrivilegedComponentApproval.waiting, PrivilegedComponentApproval.notRequested),
+            (.approved, .waiting),
+            (.needsRecovery(.notAllowed), .approved),
+            (.notRequested, .approved),
+        ] {
+            let flow = flow(systemExtension: approvals.0, backgroundItem: approvals.1)
+            flow.model.begin()
+
+            #expect(flow.model.step == .installAndAuthorize)
+        }
+    }
+
+    @Test("Both components approved but nothing proven resumes at the test")
+    func bothApprovedResumesAtTheTest() {
+        let flow = flow(systemExtension: .approved, backgroundItem: .approved)
+        flow.model.begin()
+
+        #expect(flow.model.step == .enforcementTest)
+    }
+
+    @Test("A daemon already holding a passing check resumes at the last step")
+    func aProvenMacResumesAtDone() {
+        let flow = flow(
+            systemExtension: .approved,
+            backgroundItem: .approved,
+            status: .idle
+        )
+        flow.model.begin()
+
+        #expect(flow.model.step == .done)
+    }
+
+    /// The resumption rule itself, over every combination — the ticket asks for
+    /// the step to come from *detected* state rather than a stored index, so
+    /// the function that decides it is worth pinning on its own.
+    @Test("Resumption reads the components, never a remembered position")
+    func resumptionIsDerivedFromDetection() {
+        for systemExtension in PrivilegedComponentApproval.allSampleApprovals {
+            for backgroundItem in PrivilegedComponentApproval.allSampleApprovals {
+                var approvals = PrivilegedComponentApprovals()
+                approvals[.systemExtension] = systemExtension
+                approvals[.backgroundItem] = backgroundItem
+
+                let unproven = OnboardingResumption.step(
+                    approvals: approvals,
+                    hasProvenEnforcement: false
+                )
+                let proven = OnboardingResumption.step(
+                    approvals: approvals,
+                    hasProvenEnforcement: true
+                )
+
+                if approvals.allAreApproved {
+                    #expect(unproven == .enforcementTest)
+                    #expect(proven == .done)
+                } else {
+                    // Never Done, however recently something was proven: a
+                    // component that is no longer approved is the App Map's
+                    // "privileged components lost" re-entry.
+                    #expect(unproven == proven)
+                    #expect(unproven != .done)
+                    #expect(unproven != .enforcementTest)
+                }
+            }
+        }
+    }
+
+    // MARK: - Live detection
+
+    @Test("An approval granted in System Settings advances the step with no click here")
+    func approvalGrantedElsewhereAdvancesTheStep() {
+        let flow = flow()
+        flow.model.begin()
+        flow.model.continueFromWelcome()
+        #expect(flow.model.step == .installAndAuthorize)
+
+        flow.systemExtension.approval = .approved
+        flow.backgroundItem.approval = .approved
+        flow.model.refreshApprovals()
+
+        #expect(flow.model.step == .enforcementTest)
+    }
+
+    @Test("The extension's own observer flips the row without the checklist being polled")
+    func theExtensionObserverFlipsTheRow() async throws {
+        let flow = flow(systemExtension: .waiting, backgroundItem: .approved)
+        flow.model.begin()
+        #expect(flow.model.step == .installAndAuthorize)
+
+        flow.systemExtension.approval = .approved
+
+        // The observer hops to the main actor, so the flip lands on a later
+        // turn rather than inside the assignment.
+        try await pollUntil { flow.model.step == .enforcementTest }
+    }
+
+    @Test("Revoking an approval later re-enters at the approvals and discards the pass")
+    func revokingAnApprovalReEntersAtStepTwo() async {
+        let flow = approvedFlow()
+        await flow.model.runEnforcementTestIfNeeded()
+        flow.model.continueFromTest()
+        #expect(flow.model.step == .done)
+
+        flow.backgroundItem.approval = .waiting
+        flow.model.refreshApprovals()
+
+        #expect(flow.model.step == .installAndAuthorize)
+        // The verdict was established against components this Mac no longer
+        // has. Keeping it would be resting on evidence known to be out of date.
+        #expect(flow.model.test == .notRun)
+    }
+
+    @Test("Retreat asks macOS once, not on every redraw")
+    func approvalsAreAskedForOnce() {
+        let flow = flow()
+        flow.model.begin()
+        flow.model.continueFromWelcome()
+
+        flow.model.requestApprovals()
+        flow.model.requestApprovals()
+
+        #expect(flow.systemExtension.requests == 1)
+        #expect(flow.backgroundItem.requests == 1)
+
+        // Try again is the one thing that asks afresh.
+        flow.model.tryApprovalsAgain()
+        #expect(flow.systemExtension.requests == 2)
+    }
+
+    @Test("Opening at the approvals asks macOS straight away")
+    func resumingAtTheApprovalsAsksImmediately() {
+        let flow = flow(systemExtension: .waiting)
+        flow.model.begin()
+
+        #expect(flow.model.step == .installAndAuthorize)
+        #expect(flow.systemExtension.requests == 1)
+    }
+
+    @Test("Nothing is asked of macOS while the welcome is on screen")
+    func theWelcomeAsksForNothing() {
+        let flow = flow()
+        flow.model.begin()
+
+        #expect(flow.model.step == .welcome)
+        #expect(flow.systemExtension.requests == 0)
+        #expect(flow.backgroundItem.requests == 0)
+    }
+
+    // MARK: - The recovery panel and the deep link
+
+    @Test("A stuck component produces one recovery panel, in checklist order")
+    func oneRecoveryPanelAtATime() {
+        let flow = flow(
+            systemExtension: .needsRecovery(.notAllowed),
+            backgroundItem: .needsRecovery(.appNotInApplications)
+        )
+        flow.model.begin()
+
+        let recovery = flow.model.recovery
+        #expect(recovery?.component == .systemExtension)
+        #expect(recovery?.obstacle == .notAllowed)
+    }
+
+    @Test("No recovery panel when nothing is stuck")
+    func noPanelWhenNothingIsStuck() {
+        let flow = flow(systemExtension: .waiting, backgroundItem: .approved)
+        flow.model.begin()
+
+        #expect(flow.model.recovery == nil)
+    }
+
+    @Test("The deep link lands on the pane the stuck component is actually in")
+    func theDeepLinkFollowsTheObstacle() {
+        let denied = flow(systemExtension: .needsRecovery(.notAllowed), backgroundItem: .approved)
+        denied.model.begin()
+        denied.model.openSystemSettings()
+        #expect(denied.settings.opened == [.privacyAndSecurity])
+
+        let item = flow(systemExtension: .approved, backgroundItem: .needsRecovery(.notAllowed))
+        item.model.begin()
+        item.model.openSystemSettings()
+        #expect(item.settings.opened == [.loginItemsAndExtensions])
+    }
+
+    @Test("The deep link is offered even when nothing is stuck")
+    func theDeepLinkIsPersistent() {
+        let flow = flow(systemExtension: .waiting, backgroundItem: .waiting)
+        flow.model.begin()
+        flow.model.openSystemSettings()
+
+        #expect(flow.settings.opened == [.privacyAndSecurity])
+    }
+
+    /// A pane that cannot help is worse than no button: the recovery for an app
+    /// outside /Applications is to move it, and System Settings has nothing to
+    /// do with that.
+    @Test("Obstacles System Settings cannot fix offer no pane")
+    func obstaclesWithoutAPaneOfferNone() {
+        for obstacle in [PrivilegedComponentObstacle.appNotInApplications, .restartRequired] {
+            let recovery = PrivilegedComponentRecovery(
+                component: .systemExtension,
+                obstacle: obstacle
+            )
+            #expect(recovery.destination == nil)
+            #expect(recovery.openTitle == nil)
+        }
+    }
+
+    // MARK: - The test step
+
+    @Test("Arriving at the test step runs the check without being asked")
+    func theTestRunsOnArrival() async {
+        let flow = approvedFlow()
+        #expect(flow.model.test == .notRun)
+
+        await flow.model.runEnforcementTestIfNeeded()
+
+        #expect(flow.model.test == .passed)
+    }
+
+    @Test("A did-not-pass names the cause and offers a retry")
+    func aDidNotPassNamesTheCause() async throws {
+        for obstacle in EnforcementTestObstacle.allCases {
+            let flow = approvedFlow(outcome: .didNotPass(obstacle))
+            await flow.model.runEnforcementTestIfNeeded()
+
+            #expect(try #require(flow.model.test.obstacle) == obstacle)
+            #expect(!OnboardingCopy.cause(obstacle).isEmpty)
+            #expect(!flow.model.canContinueFromTest)
+        }
+    }
+
+    @Test("Retrying runs the check again rather than remembering the last answer")
+    func retryingRunsTheCheckAgain() async {
+        let counting = CountingEnforcementTest(outcome: .didNotPass(.inconclusive))
+        let flow = flow(
+            systemExtension: .approved,
+            backgroundItem: .approved,
+            test: counting
+        )
+        flow.model.begin()
+
+        await flow.model.runEnforcementTestIfNeeded()
+        await flow.model.runEnforcementTest()
+        await flow.model.runEnforcementTest()
+
+        #expect(counting.runs == 3)
+    }
+
+    @Test("A cause that points at an approval offers the way back to step 2")
+    func approvalCausesOfferTheWayBack() async {
+        let flow = approvedFlow(outcome: .didNotPass(.extensionNotApproved))
+        await flow.model.runEnforcementTestIfNeeded()
+
+        #expect(flow.model.offersApprovalReview)
+
+        flow.model.reviewApprovals()
+        #expect(flow.model.step == .installAndAuthorize)
+        #expect(flow.model.test == .notRun)
+    }
+
+    @Test("A cause that does not point at an approval offers only the retry")
+    func otherCausesOfferOnlyRetry() async {
+        for obstacle in EnforcementTestObstacle.allCases where !obstacle.pointsAtAnApproval {
+            let flow = approvedFlow(outcome: .didNotPass(obstacle))
+            await flow.model.runEnforcementTestIfNeeded()
+
+            #expect(!flow.model.offersApprovalReview)
+        }
+    }
+
+    @Test("The test cannot be run from a step that is not the test step")
+    func theTestBelongsToItsStep() async {
+        let flow = flow()
+        flow.model.begin()
+        #expect(flow.model.step == .welcome)
+
+        await flow.model.runEnforcementTest()
+        await flow.model.runEnforcementTestIfNeeded()
+
+        #expect(flow.model.test == .notRun)
+    }
+
+    // MARK: - Done
+
+    @Test("Launch at login is off to begin with and is the flow's only preference")
+    func launchAtLoginIsOffByDefault() async {
+        let flow = approvedFlow()
+        await flow.model.runEnforcementTestIfNeeded()
+        flow.model.continueFromTest()
+
+        #expect(flow.model.offersLaunchAtLogin)
+        #expect(!flow.model.launchesAtLogin)
+
+        flow.model.launchesAtLogin = true
+        #expect(flow.launchAtLogin.launchesAtLogin)
+    }
+
+    @Test("A preference macOS refused is repeated rather than shown as taken")
+    func aRefusedPreferenceIsSaidOutLoud() {
+        let flow = flow()
+        flow.launchAtLogin.loginItemProblem = SettingsCopy.loginItemRefused
+
+        #expect(flow.model.launchAtLoginProblem == SettingsCopy.loginItemRefused)
+    }
+
+    // MARK: - Doubles
+
+    /// A test that counts its runs, for the retry assertions.
+    final class CountingEnforcementTest: EnforcementTesting, @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        let outcome: EnforcementTestOutcome
+
+        init(outcome: EnforcementTestOutcome) {
+            self.outcome = outcome
+        }
+
+        var runs: Int { lock.withLock { count } }
+
+        func runEnforcementTest() async -> EnforcementTestOutcome {
+            lock.withLock { count += 1 }
+            return outcome
+        }
+    }
+}

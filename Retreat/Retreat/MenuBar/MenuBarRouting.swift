@@ -3,9 +3,13 @@ import Observation
 
 /// Where a menu bar entry lands once the window is up.
 enum MenuBarDestination: Hashable, Sendable {
-    /// The window as it stands — the collection, the status card, or ticket
-    /// 0012's setup gate, whichever the state calls for.
+    /// The window as it stands — the collection, the status card, or the setup
+    /// gate, whichever the state calls for.
     case mainWindow
+
+    /// The four onboarding steps: Welcome → Install & authorize → End-to-end
+    /// test → Done (ui-spec §6, ticket 0012).
+    case onboarding
 
     /// The four beats: What → How long → Preview → Confirm (ui-spec §8).
     case activationFlow
@@ -32,7 +36,12 @@ enum MenuBarRouting {
         in status: EnforcementStatus
     ) -> MenuBarDestination {
         switch intent {
-        case .finishSetup, .openRetreat:
+        case .finishSetup:
+            // Re-read, like every other entry here: setup finished between the
+            // menu being drawn and the click lands on the window it is now
+            // showing, rather than on four steps with nothing left to do.
+            return status == .setupIncomplete ? .onboarding : .mainWindow
+        case .openRetreat:
             return .mainWindow
         case .openSettings:
             return .settings

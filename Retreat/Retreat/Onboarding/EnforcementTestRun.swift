@@ -1,0 +1,196 @@
+import Foundation
+import RetreatCore
+import RetreatIPC
+
+/// Where onboarding's end-to-end test step stands (ui-spec §6 step 3).
+///
+/// Four states, and the missing fifth is the point: there is no "skipped".
+enum EnforcementTestState: Hashable, Sendable {
+    case notRun
+    case running
+    case passed
+    case didNotPass(EnforcementTestObstacle)
+
+    var didPass: Bool { self == .passed }
+
+    var isRunning: Bool { self == .running }
+
+    var obstacle: EnforcementTestObstacle? {
+        guard case .didNotPass(let obstacle) = self else { return nil }
+        return obstacle
+    }
+}
+
+/// Why the end-to-end test did not pass, in terms onboarding can name.
+///
+/// **Why this is not ``ActivationRefusalCause``.** That vocabulary is the
+/// activation flow's, and it deliberately folds `connectionNotDropped`,
+/// `networkUnavailable` and `inconclusive` together into "Retreat couldn't
+/// confirm the path is enforced" — the right answer at the moment someone is
+/// trying to start a Commitment, where the outcome is the same refusal either
+/// way. Onboarding is the one surface whose whole job is to get the thing
+/// *fixed*, so it keeps the distinctions: "a VPN is routing around the filter"
+/// and "this Mac is offline" have different fixes, and since ADR 0017 was
+/// amended (2026-07-25) the offline one has to be nameable — an offline Mac is
+/// refused activation, and onboarding has to be able to say so honestly rather
+/// than implying Retreat is at fault.
+enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
+    /// The filter system extension is not approved, so nothing is on the path.
+    case extensionNotApproved
+
+    /// The extension is approved but the filter did not come up when Retreat
+    /// asked for it.
+    case filterNotArmed
+
+    /// The controlled domain answered anyway — the one obstacle that says the
+    /// mechanism is being routed around rather than being absent.
+    case connectionNotDropped
+
+    /// Neither the controlled domain nor the control host could be reached, so
+    /// "nothing got through" is equally explained by a working filter and a Mac
+    /// that is offline. **Not a pass** (ADR 0014), and since ADR 0017's
+    /// amendment, the honest reason an offline Mac cannot start a Commitment.
+    case networkUnavailable
+
+    /// Something answered in the controlled domain's place, or the check could
+    /// not be completed. Retreat cannot attribute the result and says so.
+    case inconclusive
+
+    /// The privileged component that runs the check could not be reached.
+    case daemonUnavailable
+
+    /// It was reached, but Retreat could not establish that it was the genuine
+    /// one — which is not the same as unreachable, and the copy must not
+    /// conflate them.
+    case daemonNotAuthorized
+
+    /// Whether clearing this obstacle starts back at the approval step, rather
+    /// than with another run of the same check.
+    ///
+    /// Retry is offered either way (ADR 0014: retry, never skip); this decides
+    /// whether a second, quieter route back to step 2 is offered beside it.
+    var pointsAtAnApproval: Bool {
+        switch self {
+        case .extensionNotApproved, .filterNotArmed: true
+        case .connectionNotDropped, .networkUnavailable, .inconclusive, .daemonUnavailable,
+            .daemonNotAuthorized:
+            false
+        }
+    }
+}
+
+/// The outcome of one run of ADR 0014's end-to-end enforcement validation.
+enum EnforcementTestOutcome: Hashable, Sendable {
+    case passed
+    case didNotPass(EnforcementTestObstacle)
+
+    var state: EnforcementTestState {
+        switch self {
+        case .passed: .passed
+        case .didNotPass(let obstacle): .didNotPass(obstacle)
+        }
+    }
+}
+
+/// Onboarding's seam onto ticket 0007's validator.
+///
+/// Separate from ``EnforcementReadinessChecking`` only in its vocabulary — both
+/// end at the same `validateEnforcement()` over XPC, and neither can say yes on
+/// its own. The verdict comes from the daemon; the app translates it.
+protocol EnforcementTesting: Sendable {
+    func runEnforcementTest() async -> EnforcementTestOutcome
+}
+
+/// The real test: ask the daemon to run ADR 0014's validation and read the
+/// verdict out of the readiness it comes back with.
+struct DaemonEnforcementTest: EnforcementTesting {
+    private let authority: any CommitmentAuthorityClient
+    private let now: @Sendable () -> Date
+
+    init(
+        authority: any CommitmentAuthorityClient,
+        now: @escaping @Sendable () -> Date = { .now }
+    ) {
+        self.authority = authority
+        self.now = now
+    }
+
+    func runEnforcementTest() async -> EnforcementTestOutcome {
+        do {
+            let status = try await authority.validateEnforcement()
+            return Self.outcome(for: status.readiness, asOf: now())
+        } catch {
+            return .didNotPass(Self.obstacle(for: DaemonError.mapping(error)))
+        }
+    }
+
+    /// Translates the daemon's readiness report into the step's outcome.
+    ///
+    /// A report that comes back `neverValidated` or already stale from a call
+    /// that just *ran* the check is not a pass and not a named failure either —
+    /// Retreat asked for a verdict and did not get one, which is exactly what
+    /// ``EnforcementTestObstacle/inconclusive`` is for.
+    static func outcome(
+        for report: EnforcementReadinessReport,
+        asOf now: Date
+    ) -> EnforcementTestOutcome {
+        guard let refusal = report.activationRefusal(asOf: now) else { return .passed }
+        switch refusal {
+        case .validationFailed(let failure):
+            return .didNotPass(EnforcementTestObstacle(failure))
+        case .neverValidated, .validationStale:
+            return .didNotPass(.inconclusive)
+        }
+    }
+
+    /// Translates a failure to *reach* the check.
+    static func obstacle(for error: DaemonError) -> EnforcementTestObstacle {
+        switch error {
+        case .daemonUnavailable: .daemonUnavailable
+        case .notAuthorized: .daemonNotAuthorized
+        default: .inconclusive
+        }
+    }
+}
+
+extension EnforcementTestObstacle {
+    /// One-to-one with ticket 0007's verdict vocabulary. Nothing is collapsed
+    /// here: onboarding is where the distinctions get acted on.
+    init(_ failure: EnforcementValidationFailure) {
+        switch failure {
+        case .extensionNotApproved: self = .extensionNotApproved
+        case .filterNotArmed: self = .filterNotArmed
+        case .connectionNotDropped: self = .connectionNotDropped
+        case .networkUnavailable: self = .networkUnavailable
+        case .inconclusive: self = .inconclusive
+        }
+    }
+}
+
+/// A stand-in test for previews and for the surfaces that have to be renderable
+/// without a daemon.
+///
+/// It reports what it was told to report and probes nothing — and defaults to
+/// ``EnforcementTestObstacle/inconclusive`` rather than to a pass, because a
+/// stub that said "proven" would let an unverified path look verified, which is
+/// the one thing this whole step exists to prevent (ADR 0014).
+struct StubEnforcementTest: EnforcementTesting {
+    let outcome: EnforcementTestOutcome
+
+    /// How long the run appears to take, so a preview or a test can hold the
+    /// running state still and look at it.
+    let duration: Duration
+
+    init(
+        outcome: EnforcementTestOutcome = .didNotPass(.inconclusive),
+        duration: Duration = .zero
+    ) {
+        self.outcome = outcome
+        self.duration = duration
+    }
+
+    func runEnforcementTest() async -> EnforcementTestOutcome {
+        if duration != .zero { try? await Task.sleep(for: duration) }
+        return outcome
+    }
+}

@@ -75,6 +75,7 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: hardStatesCopy())
         lines.append(contentsOf: quitCopy())
         lines.append(contentsOf: menuBarCopy())
+        lines.append(contentsOf: OnboardingCorpus.everyLine)
         lines.append(contentsOf: SettingsCopy.everyLine)
         lines.append(contentsOf: UpdateCopy.everyLine)
         lines.append(contentsOf: UninstallCopy.everyLine)

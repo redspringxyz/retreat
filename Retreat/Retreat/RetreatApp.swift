@@ -41,14 +41,14 @@ struct RetreatApp: App {
     /// this ticket stops at the request so 0012 has a real activation state to
     /// render rather than a mock.
     ///
-    /// **The seam ticket 0012 (issue #28) picks up.** An extension that is
-    /// missing, denied, or stuck waiting for System Settings all reach the
-    /// window the same way today: the daemon's readiness never reports a passing
-    /// end-to-end check, so ``EnforcementStatus`` collapses to
-    /// `setupIncomplete` and ``SetupGate`` offers one undifferentiated way
-    /// forward. Telling those causes apart, naming them, and routing back into
-    /// onboarding is 0012's detection — this ticket deliberately does not guess
-    /// at a cause it cannot observe.
+    /// **Where the causes are told apart.** An extension that is missing,
+    /// denied, or stuck waiting for System Settings all reach the window the
+    /// same way — the daemon's readiness never reports a passing end-to-end
+    /// check, so ``EnforcementStatus`` collapses to `setupIncomplete` and
+    /// ``SetupGate`` offers one way forward. What that way forward *opens* is
+    /// ticket 0012's onboarding, which reads this activator's state directly
+    /// and can therefore name which component is waiting on what
+    /// (``OnboardingModel``).
     private let systemExtension = SystemExtensionActivator()
 
     /// Installs the termination policy: quitting during a Commitment states
@@ -212,7 +212,8 @@ struct RetreatApp: App {
                 active: active,
                 authority: authority,
                 readinessChecker: readinessChecker,
-                router: router
+                router: router,
+                makeOnboarding: makeOnboarding
             )
             .task { systemExtension.activateIfSupported() }
         }
@@ -236,6 +237,31 @@ struct RetreatApp: App {
         Settings {
             SettingsView(model: settings)
         }
+    }
+
+    /// Composes ticket 0012's onboarding flow (ui-spec §6).
+    ///
+    /// Built here because it is the only place that holds all four things it
+    /// needs: the ``SystemExtensionActivator`` this process already owns — the
+    /// same one, so the flow watches the request the app made at launch rather
+    /// than starting a second one — the daemon registration, the authority that
+    /// runs ADR 0014's end-to-end check, and the launch-at-login preference
+    /// Settings shares with it.
+    ///
+    /// Note what it is *not* given: any way to declare setup finished. The flow
+    /// asks the daemon to validate and reads the verdict; the gate lifts when
+    /// the daemon's own readiness says so.
+    @MainActor
+    private func makeOnboarding(_ dismissal: OnboardingDismissal) -> OnboardingModel {
+        OnboardingModel(
+            systemExtension: SystemExtensionApprovalSource(activator: systemExtension),
+            backgroundItem: BackgroundItemApprovalSource(),
+            enforcementTest: DaemonEnforcementTest(authority: authority),
+            enforcement: active,
+            launchAtLogin: settings,
+            refreshEnforcement: { [active] in await active.refresh() },
+            onClose: dismissal.close
+        )
     }
 
     /// A binding built by hand: a scene body cannot declare the `@Bindable` a
