@@ -24,8 +24,10 @@ struct OnboardingApprovalsView: View {
                 }
             }
 
-            // In place of the checklist body, never over it: the App Map's
-            // dialog inventory gives this state "inline recovery paths only".
+            // Inline, under the rows, never a sheet over them: the App Map's
+            // dialog inventory gives this state "inline recovery paths only",
+            // and the checklist has to stay readable — the other component may
+            // still be moving while this one is stuck.
             if let recovery = model.recovery {
                 PrivilegedComponentRecoveryView(
                     recovery: recovery,

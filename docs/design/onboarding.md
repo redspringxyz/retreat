@@ -67,11 +67,12 @@ anywhere on the step.
 the restart there is nothing on the network path, and a row reading "Approved"
 would send someone into a test that cannot pass with no idea why.
 
-The **recovery panel** replaces the checklist body in place (the App Map gives
-this state "inline recovery paths only"), names the likely cause, numbers the
-fix, and offers a deep link plus "Try again". Detection keeps running behind it,
-so Try again is a convenience rather than the mechanism. One panel at a time, in
-checklist order.
+The **recovery panel** appears inline under the rows — never a dialog over them
+(the App Map gives this state "inline recovery paths only") and never in place
+of the checklist, because the other component may still be moving while this one
+is stuck. It names the likely cause, numbers the fix, and offers a deep link
+plus "Try again". Detection keeps running behind it, so Try again is a
+convenience rather than the mechanism. One panel at a time, in checklist order.
 
 ### The deep links
 
