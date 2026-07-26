@@ -94,8 +94,8 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
     var title: String { "Can’t start right now." }
 
     var body: String {
-        "Retreat checks enforcement before every Commitment. This check didn’t pass, so "
-            + "nothing has started — your Websites are still available."
+        "Retreat checks that blocking works before every Commitment. This check didn’t pass, "
+            + "so nothing has started — your Websites are still available."
     }
 
     var causeHeading: String { "What didn’t pass" }
@@ -105,22 +105,22 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
     var causeDetail: String {
         switch cause {
         case .privilegedComponentsNotApproved:
-            "Retreat’s privileged components aren’t approved in System Settings yet."
+            "Retreat isn’t approved in System Settings yet."
         case .filterNotResponding:
-            "The privileged filter didn’t respond to the readiness probe. It may be restarting "
+            "The part of Retreat that blocks Websites didn’t respond. It may be restarting "
                 + "after a macOS update."
         case .enforcementUnproven:
-            "Retreat couldn’t confirm that the real network path is being enforced end to end."
+            "Retreat couldn’t confirm that blocking works on this network right now."
         case .daemonUnavailable:
-            "Retreat couldn’t reach the privileged component that holds Commitments."
+            "Retreat couldn’t reach the part of it that holds Commitments."
         case .connectionNotAuthorized:
-            "Retreat reached its privileged component but couldn’t establish that it was the "
-                + "genuine one, so it didn’t hand over the Commitment."
+            "Retreat couldn’t confirm it was talking to its own genuine components, so it "
+                + "didn’t hand over the Commitment."
         case .scopeResolvedEmpty:
             "What you chose doesn’t contain any Websites right now."
         case .unspecified:
             "Retreat can’t name the cause this time. Retry, and if it keeps happening, check "
-                + "that Retreat’s privileged components are still approved in System Settings."
+                + "that Retreat is still approved in System Settings."
         }
     }
 

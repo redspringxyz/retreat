@@ -47,8 +47,8 @@ enum UninstallCopy {
     static let menuItem = "Uninstall Retreat…"
 
     static let settingsNote =
-        "Uninstalling removes Retreat’s content filter and background components from this Mac. "
-        + "While a Commitment is active, Retreat refuses to remove them until the End Time."
+        "Uninstalling removes all of what Retreat installed on this Mac. While a Commitment is "
+        + "active, Retreat refuses to uninstall until the End Time."
 
     // MARK: - The refusal
 
@@ -64,8 +64,8 @@ enum UninstallCopy {
             return UninstallRefusalNotice(
                 title: "Retreat can’t be uninstalled during a Commitment",
                 body: """
-                    A Commitment is running, so Retreat keeps enforcing it and won’t remove the \
-                    components that do. You can uninstall Retreat once the Commitment ends \
+                    A Commitment is running, so Retreat keeps it going and won’t remove itself. \
+                    You can uninstall Retreat once the Commitment ends \
                     (\(formatter.text(for: endsAt, asOf: now))). \
                     \(ProjectedEndTimeFormatter.poweredOffCaveat)
                     """,
@@ -78,9 +78,8 @@ enum UninstallCopy {
             return UninstallRefusalNotice(
                 title: "Retreat can’t be uninstalled right now",
                 body: """
-                    Retreat can’t reach its background components, so it can’t confirm whether a \
-                    Commitment is running. Nothing has been removed. Try again once Retreat can \
-                    see them — a Commitment may still be in force.
+                    Retreat can’t confirm whether a Commitment is running right now. Nothing has \
+                    been removed. Try again in a moment — a Commitment may still be in force.
                     """,
                 acknowledgeTitle: refusalAcknowledge
             )
@@ -92,9 +91,9 @@ enum UninstallCopy {
     static let prompt = UninstallPrompt(
         title: "Uninstall Retreat?",
         body: """
-            This turns off Retreat’s content filter, unregisters its background components, and \
-            deletes your Websites and Groups from this Mac. No Commitment is running, so nothing \
-            being enforced is affected. You’ll move Retreat to the Trash at the end.
+            This removes what Retreat installed on this Mac and deletes your Websites and \
+            Groups. No Commitment is running, so nothing is cut short. You’ll move Retreat to \
+            the Trash at the end.
             """,
         confirmTitle: "Uninstall",
         cancelTitle: "Cancel"
@@ -117,15 +116,15 @@ enum UninstallCopy {
 
         lines.append(
             outcome.systemExtensionProblem.map {
-                "Retreat’s content filter is still installed — \($0). "
+                "Retreat’s system extension is still installed — \($0). "
                     + "You can turn it off under Login Items & Extensions in System Settings."
-            } ?? "Retreat’s content filter has been deactivated."
+            } ?? "Retreat’s system extension has been turned off."
         )
 
         lines.append(
             outcome.daemonProblem.map {
-                "Retreat’s background components are still registered — \($0)."
-            } ?? "Retreat’s background components have been unregistered."
+                "Retreat’s background item is still registered — \($0)."
+            } ?? "Retreat’s background item has been removed."
         )
 
         lines.append(
@@ -136,8 +135,8 @@ enum UninstallCopy {
 
         lines.append(
             """
-            Retreat’s Commitment records are owned by the system and need an administrator to \
-            take away. Run this in Terminal to finish, then move Retreat to the Trash:
+            Retreat’s Commitment records are protected and need an administrator to remove. \
+            Run this in Terminal to finish, then move Retreat to the Trash:
             """
         )
 

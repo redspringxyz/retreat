@@ -186,14 +186,14 @@ enum SettingsCopy {
 
     static let showMenuBarExtraNote =
         "The menu bar shows the same status as the main window. Hiding it changes what you see, "
-        + "not what Retreat enforces."
+        + "not what Retreat blocks."
 
     static let launchAtLogin = "Open Retreat at login"
 
     /// Story 66, said where the switch is.
     static let launchAtLoginNote =
         "This affects visibility only. A Commitment keeps running whether Retreat is open or "
-        + "not — enforcement never depends on this preference."
+        + "not — blocking never depends on this preference."
 
     static let loginItemRefused =
         "macOS didn’t allow Retreat to open at login. Nothing about a Commitment has changed — "
@@ -217,8 +217,8 @@ enum SettingsCopy {
     /// replaces anything.
     static let updatesNote =
         "An update found while a Commitment is active is downloaded and set aside. Retreat "
-        + "offers to install it once the Commitment ends, so updating can never open a gap in "
-        + "enforcement."
+        + "offers to install it once the Commitment ends, so updating can never interrupt a "
+        + "Commitment."
 
     // MARK: - About
 

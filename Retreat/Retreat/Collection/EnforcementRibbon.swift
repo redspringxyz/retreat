@@ -48,7 +48,7 @@ struct EnforcementRibbon: Hashable, Sendable {
             EnforcementRibbon(
                 tone: .ready,
                 label: "Ready",
-                detail: "Enforcement armed & verified. No active Commitment."
+                detail: "No active Commitment. Nothing is blocked right now."
             )
         case .enforcementUnverified(let reason):
             // No Commitment running *and* enforcement unverified: ADR 0018's
@@ -70,7 +70,7 @@ struct EnforcementRibbon: Hashable, Sendable {
                 EnforcementRibbon(
                     tone: .active,
                     label: "Commitment active",
-                    detail: "Enforcement verified. Ends "
+                    detail: "Blocking verified. Ends "
                         + formatter.text(for: commitment.projectedEndTime(asOf: now), asOf: now)
                         + " (\(ProjectedEndTimeFormatter.projectedQualifier)).",
                     namesAnEndTime: true

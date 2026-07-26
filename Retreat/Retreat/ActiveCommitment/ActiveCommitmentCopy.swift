@@ -12,7 +12,7 @@ enum ActiveCommitmentCopy {
     // MARK: - Status card
 
     static let healthyBadge = "Active"
-    static let healthyDetail = "Enforcement verified."
+    static let healthyDetail = "Blocking verified."
 
     // The Degraded slot's words live in `DegradedCopy`, because Degraded is not
     // only a state of a Commitment: the same treatment has to cover a Mac that
@@ -66,7 +66,7 @@ enum ActiveCommitmentCopy {
     static let addWebsitesEmptyCollection =
         "Every Website in your collection is already in Scope. Enter another one to add it."
     static let typedWebsitePrompt = "A domain, URL, or www. address"
-    static let typedWebsiteAdd = "Stage"
+    static let typedWebsiteAdd = "Add"
     static let typedWebsiteAlsoSaved =
         "A Website you enter here is also saved to your collection, so you can reuse it in "
         + "future Commitments."
@@ -101,9 +101,8 @@ enum ActiveCommitmentCopy {
     /// Why extension is unavailable, shown in place of the control rather than
     /// the control quietly vanishing (ui-spec §9, ADR 0004).
     static func boundaryReached(latestPermittedEndTime: String) -> String {
-        "This Commitment is already running to the 24-hour limit from when it started "
-        + "(\(latestPermittedEndTime)). Retreat caps a v1 Commitment there, so there’s no more "
-        + "End Time to add."
+        "This Commitment is already set to run to the 24-hour limit from when it started "
+        + "(\(latestPermittedEndTime)), so there’s no more End Time to add."
     }
 
     static func extensionOptionTitle(minutes: Int) -> String {
@@ -131,7 +130,7 @@ enum ActiveCommitmentCopy {
             "That End Time isn’t later than the one running now. A Commitment can only be "
                 + "made stricter."
         case .extensionExceedsActivationBoundary:
-            "That’s past 24 hours from when this Commitment started, which is as far as a v1 "
+            "That’s past 24 hours from when this Commitment started, which is as far as a "
                 + "Commitment can run."
         case .noActiveCommitment:
             "No Commitment is running now."

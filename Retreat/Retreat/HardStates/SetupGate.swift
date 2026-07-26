@@ -54,7 +54,7 @@ enum SetupGateCopy {
     /// demonstrate that blocking actually works on this Mac (ADR 0014).
     static let body =
         "Retreat needs macOS permission to make Websites unavailable system-wide, and it runs "
-        + "an end-to-end test that blocks one controlled domain to prove the real path works. "
+        + "a quick test that blocks one of its own test domains to prove blocking really works. "
         + "Until that test passes, Retreat won’t offer to take on a Commitment it can’t keep."
 
     static let action = "Finish setup…"

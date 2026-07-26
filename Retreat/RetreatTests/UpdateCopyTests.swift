@@ -43,7 +43,7 @@ struct UpdateCopyTests {
             .text(for: endTime, asOf: endTime.date.addingTimeInterval(-3600))
 
         #expect(body.contains("Retreat 1.2"))
-        #expect(body.contains("staged"))
+        #expect(body.contains("downloaded and ready"))
         #expect(body.contains("Commitment"))
         #expect(body.contains(endTimeText))
     }

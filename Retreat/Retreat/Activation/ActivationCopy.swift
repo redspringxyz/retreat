@@ -32,11 +32,11 @@ enum ActivationCopy {
     static let oneWayPermitted =
         "You can add Websites and Groups, and extend up to 24 hours from now."
     static let oneWayForbidden = "You cannot stop early, shorten, or remove anything."
-    static let readinessChecking = "Checking enforcement…"
-    static let readinessReady = "Enforcement verified & ready."
+    static let readinessChecking = "Checking that blocking is ready…"
+    static let readinessReady = "Blocking verified & ready."
     /// The readiness answer aged out while the user was reading. Says what is
     /// happening rather than leaving the beat blank and the button dead.
-    static let readinessExpired = "Checking enforcement again…"
+    static let readinessExpired = "Checking again…"
     static let reviewAndConfirm = "Review & Confirm"
 
     // Beat 4 — Confirm

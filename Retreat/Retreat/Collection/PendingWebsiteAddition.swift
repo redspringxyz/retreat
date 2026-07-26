@@ -74,10 +74,11 @@ struct PendingWebsiteAddition: Hashable, Sendable, Identifiable {
     func candidateDetail(for choice: SubdomainChoice) -> String {
         switch choice {
         case .registrableDomain:
-            "Registrable domain — covers \(registrableCandidate.name) and all subdomains. "
+            "The whole domain — covers \(registrableCandidate.name) and all its subdomains. "
                 + "Suggested."
         case .narrowerSubdomain:
-            "Narrow — covers only \(narrowCandidate?.name ?? registrableCandidate.name) and below."
+            "Just this subdomain — covers only "
+                + "\(narrowCandidate?.name ?? registrableCandidate.name) and below."
         }
     }
 }

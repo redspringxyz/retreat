@@ -48,12 +48,12 @@ struct ActivationRefusalTests {
     @Test func aKnownCauseIsNamed() {
         #expect(
             ActivationRefusal(cause: .filterNotResponding).causeDetail
-                == "The privileged filter didn’t respond to the readiness probe. It may be "
+                == "The part of Retreat that blocks Websites didn’t respond. It may be "
                 + "restarting after a macOS update."
         )
         #expect(
             ActivationRefusal(cause: .privilegedComponentsNotApproved).causeDetail
-                == "Retreat’s privileged components aren’t approved in System Settings yet."
+                == "Retreat isn’t approved in System Settings yet."
         )
         #expect(
             ActivationRefusal(cause: .scopeResolvedEmpty).causeDetail
@@ -92,7 +92,7 @@ struct ActivationRefusalTests {
         let refusal = try #require(ActivationRefusal(daemonError: .notAuthorized))
 
         #expect(refusal.cause == .connectionNotAuthorized)
-        #expect(refusal.causeDetail.contains("reached its privileged component"))
+        #expect(refusal.causeDetail.contains("didn’t hand over the Commitment"))
         #expect(!refusal.causeDetail.contains("couldn’t reach"))
     }
 

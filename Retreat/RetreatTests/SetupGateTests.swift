@@ -46,7 +46,7 @@ struct SetupGateTests {
 
         #expect(gate.title == "Finish setting up Retreat")
         #expect(gate.actionTitle == "Finish setup…")
-        #expect(gate.body.contains("end-to-end"))
+        #expect(gate.body.contains("test"))
         #expect(gate.body.contains("Commitment"))
 
         let corpus = gate.everyLine.joined(separator: " ").lowercased()

@@ -80,7 +80,7 @@ enum UpdateCopy {
         case .commitmentActive(let endsAt):
             let endTime = formatter.text(for: endsAt, asOf: now)
             return """
-                Retreat \(update.version) is downloaded and staged. To keep your Commitment \
+                Retreat \(update.version) is downloaded and ready. To keep your Commitment \
                 intact, it installs once the current one ends (\(endTime)) — Retreat asks \
                 before it restarts.
                 """
@@ -90,7 +90,7 @@ enum UpdateCopy {
             // "it installs after your Commitment" here would be a promise about
             // a Commitment nobody has confirmed exists (ui-spec §2 principle 2).
             return """
-                Retreat \(update.version) is downloaded and staged. Retreat can’t confirm \
+                Retreat \(update.version) is downloaded and ready. Retreat can’t confirm \
                 whether a Commitment is running right now, so it replaces nothing yet. It \
                 installs once Retreat can see that none is — and it asks before it restarts.
                 """
@@ -103,8 +103,8 @@ enum UpdateCopy {
         UpdateInstallPrompt(
             title: "Install Retreat \(update.version)?",
             body: """
-                Your Commitment has ended, so the staged update can be installed now. Retreat \
-                will restart to finish.
+                Your Commitment has ended, so the update can be installed now. Retreat will \
+                restart to finish.
                 """,
             confirmTitle: "Install and Restart",
             deferTitle: "Later"

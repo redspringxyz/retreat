@@ -37,7 +37,7 @@ struct EnforcementRibbonTests {
 
         #expect(ribbon.tone == .ready)
         #expect(ribbon.label == "Ready")
-        #expect(ribbon.detail == "Enforcement armed & verified. No active Commitment.")
+        #expect(ribbon.detail == "No active Commitment. Nothing is blocked right now.")
     }
 
     @Test func setupIncompleteSaysWhatIsMissing() {
@@ -65,7 +65,7 @@ struct EnforcementRibbonTests {
         #expect(ribbon.tone == .active)
         #expect(ribbon.label == "Commitment active")
         #expect(
-            normalizingSpaces(ribbon.detail) == "Enforcement verified. Ends ~3:30 PM (projected)."
+            normalizingSpaces(ribbon.detail) == "Blocking verified. Ends ~3:30 PM (projected)."
         )
     }
 

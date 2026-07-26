@@ -54,11 +54,11 @@ struct PendingWebsiteAdditionTests {
         #expect(pending.narrowCandidate?.name == "old.reddit.com")
         #expect(
             pending.candidateDetail(for: .registrableDomain)
-                == "Registrable domain — covers reddit.com and all subdomains. Suggested."
+                == "The whole domain — covers reddit.com and all its subdomains. Suggested."
         )
         #expect(
             pending.candidateDetail(for: .narrowerSubdomain)
-                == "Narrow — covers only old.reddit.com and below."
+                == "Just this subdomain — covers only old.reddit.com and below."
         )
     }
 

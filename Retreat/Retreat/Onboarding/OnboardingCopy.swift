@@ -54,12 +54,12 @@ enum OnboardingCopy {
         + "more than it can keep."
 
     static let welcomeNext =
-        "Setting up takes two macOS approvals and one end-to-end test that proves this really "
-        + "works on this Mac."
+        "Setting up takes two macOS approvals and a quick test that proves this really works on "
+        + "this Mac."
 
     // MARK: - Step 2 · Install & authorize
 
-    static let approvalsTitle = "Approve Retreat’s privileged components"
+    static let approvalsTitle = "Approve Retreat in System Settings"
 
     static let approvalsSubtitle =
         "Retreat needs two approvals from macOS to make Websites unavailable system-wide. Open "
@@ -73,15 +73,15 @@ enum OnboardingCopy {
 
     // MARK: - Step 3 · End-to-end test
 
-    static let testTitle = "Testing real enforcement…"
+    static let testTitle = "Testing that blocking works…"
 
     static let testBody =
-        "Retreat is temporarily making one controlled domain unavailable and checking that the "
-        + "connection is actually dropped, through the same path a Commitment uses."
+        "Retreat is briefly blocking one of its own test domains and checking that this Mac "
+        + "really can’t reach it — the same way a Commitment blocks a Website."
 
-    static let testLogFilterEngaged = "Filter path engaged"
+    static let testLogFilterEngaged = "Blocking switched on"
 
-    static let testLogProbing = "Probing the controlled domain…"
+    static let testLogProbing = "Trying to reach the test domain…"
 
     /// The amended ADR 0017, said where it is first relevant. The carve-out is
     /// stated honestly: this check needs the network, so *starting* a
@@ -89,19 +89,19 @@ enum OnboardingCopy {
     /// one on unproven enforcement.
     static let testNeedsNetwork =
         "This step needs an internet connection, and so does starting a Commitment — Retreat runs "
-        + "this same check first, every time, and refuses if it can’t prove the path. A "
+        + "this same check first, every time, and refuses if it can’t prove blocking works. A "
         + "Commitment that is already running keeps going with or without a connection."
 
-    static let testPassedTitle = "Enforcement works."
+    static let testPassedTitle = "Blocking works."
 
     static let testPassedBody =
-        "Retreat watched the real filter path drop a connection to a domain it was making "
-        + "unavailable. You can make a Commitment."
+        "Retreat blocked a test domain and confirmed this Mac couldn’t reach it. You can make a "
+        + "Commitment."
 
     static let testDidNotPassTitle = "The test didn’t pass."
 
     static let testDidNotPassBody =
-        "Retreat couldn’t confirm the connection was dropped, so it won’t offer to take on a "
+        "Retreat couldn’t confirm the test domain was blocked, so it won’t offer to take on a "
         + "Commitment yet. Nothing is wrong with your Mac — this is the check doing its job."
 
     static let likelyCauseHeading = "LIKELY CAUSE"
@@ -115,28 +115,28 @@ enum OnboardingCopy {
     nonisolated static func cause(_ obstacle: EnforcementTestObstacle) -> String {
         switch obstacle {
         case .extensionNotApproved:
-            "Retreat’s system extension isn’t approved in System Settings, so there is nothing on "
-                + "the network path to drop a connection."
+            "Retreat’s system extension isn’t approved in System Settings yet, so macOS isn’t "
+                + "letting Retreat block anything."
         case .filterNotArmed:
-            "The system extension is approved, but the filter didn’t come up when Retreat asked "
-                + "for it. A macOS update part-way through installing can leave it like this."
+            "The system extension is approved, but blocking didn’t switch on when Retreat asked. "
+                + "A macOS update part-way through installing can leave it like this."
         case .connectionNotDropped:
-            "The connection went through anyway. Something is carrying traffic around the filter "
-                + "— a VPN or a proxy is the usual reason."
+            "This Mac reached the test domain anyway. Something is carrying traffic around "
+                + "Retreat — a VPN or a proxy is the usual reason."
         case .networkUnavailable:
             "This Mac couldn’t reach the internet, so “nothing got through” is equally explained "
-                + "by a filter that works and a Mac that is offline. Retreat won’t count that as "
+                + "by blocking that works and a Mac that is offline. Retreat won’t count that as "
                 + "proof."
         case .inconclusive:
-            "Something answered in the controlled domain’s place — a captive portal or an "
-                + "intercepting proxy — or the check couldn’t be completed. Retreat can’t "
-                + "attribute the result, so it won’t claim one."
+            "Something answered in the test domain’s place — a captive portal or a proxy — or "
+                + "the check couldn’t finish. Retreat can’t tell what happened, so it won’t claim "
+                + "a result."
         case .daemonUnavailable:
-            "Retreat couldn’t reach the privileged component that holds Commitments. It may not "
-                + "have been approved yet."
+            "Retreat couldn’t reach its background item — the part that keeps Commitments "
+                + "running. It may not be approved yet."
         case .daemonNotAuthorized:
-            "Retreat reached its privileged component but couldn’t establish that it was the "
-                + "genuine one, so it didn’t trust what it said."
+            "Retreat couldn’t confirm it was talking to its own background item, so it didn’t "
+                + "trust the answer."
         }
     }
 
@@ -145,9 +145,8 @@ enum OnboardingCopy {
     static let doneTitle = "Retreat is ready."
 
     static let doneBody =
-        "Both privileged components are approved, and Retreat proved end to end that it can make "
-        + "a Website unavailable on this Mac. Nothing is unavailable yet — that starts when you "
-        + "make a Commitment."
+        "macOS has approved Retreat, and the test proved it can make a Website unavailable on "
+        + "this Mac. Nothing is unavailable yet — that starts when you make a Commitment."
 
     /// Repeated here because Done is the screen someone will remember, and the
     /// pre-Commitment check is the one surprise left (ADR 0017, amended).

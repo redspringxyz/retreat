@@ -107,8 +107,7 @@ struct NormalizationSummary: Hashable, Sendable {
 
         if !host.allSatisfy(\.isASCII) {
             notes.append(
-                "Saved \(domain.name) — the punycode form of the name, which is what Retreat "
-                    + "sees on the network."
+                "Saved \(domain.name) — how this name is written on the network."
             )
         }
 

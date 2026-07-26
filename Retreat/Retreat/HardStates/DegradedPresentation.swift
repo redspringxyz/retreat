@@ -170,13 +170,13 @@ enum DegradedCopy {
     /// The wireframe's line (Hard States D1), used when no reason accompanied
     /// the verdict.
     static let commitmentHeadline = "Degraded — can’t verify protection"
-    static let noCommitmentHeadline = "Degraded — can’t verify enforcement"
+    static let noCommitmentHeadline = "Degraded — can’t verify blocking"
 
     // A headline per reason, because the headline is also the notification's
     // title: two causes that read identically there would be two notifications
     // a person cannot tell apart (ticket 0011 scope item 5).
-    static let pathHeadline = "Degraded — can’t verify through this network path"
-    static let recoveringHeadline = "Degraded — restoring what it enforces"
+    static let pathHeadline = "Degraded — can’t verify on this network"
+    static let recoveringHeadline = "Degraded — restoring what it blocks"
     static let failedOpenHeadline = "Degraded — not blocking right now"
 
     /// The sentence ui-spec §11 and the Hard States wireframe both lead with.
@@ -192,16 +192,16 @@ enum DegradedCopy {
         + "your Commitment right now. It will keep trying until the End Time."
 
     static let noCommitmentCannotVerify =
-        "Retreat can’t currently verify that it is enforcing anything on this Mac, so it won’t "
-        + "take on a Commitment right now. It will keep trying."
+        "Retreat can’t currently verify that its blocking works on this Mac, so it won’t take "
+        + "on a Commitment right now. It will keep trying."
 
     static let noCommitmentPathUnverified =
-        "Retreat can’t verify enforcement through the network path in front of this Mac, so it "
-        + "won’t take on a Commitment right now. It will keep trying."
+        "Retreat can’t verify blocking on the network this Mac is using, so it won’t take on a "
+        + "Commitment right now. It will keep trying."
 
     static let noCommitmentRecovering =
-        "Retreat is restoring the record of what it enforces, so it can’t verify enforcement "
-        + "and won’t take on a Commitment right now. It will keep trying."
+        "Retreat is restoring its record of what to block, so it can’t verify blocking and "
+        + "won’t take on a Commitment right now. It will keep trying."
 
     static let noCommitmentFailedOpen =
         "Retreat has no Scope it can verify, so it isn’t blocking anything and won’t take on a "
@@ -221,7 +221,7 @@ enum DegradedCopy {
         + "its own until the End Time."
 
     static let commitmentRecoveringHint =
-        "Retreat is rebuilding the record of what this Commitment covers, and is enforcing the "
+        "Retreat is rebuilding its record of what this Commitment covers, and is blocking the "
         + "last copy it verified while it does — nothing is needed from you: Retreat retries on "
         + "its own until the End Time."
 
@@ -235,7 +235,7 @@ enum DegradedCopy {
         + "retries on its own."
 
     static let noCommitmentRecoveringHint =
-        "Retreat is rebuilding the record of what it enforces — nothing is needed from you: "
+        "Retreat is rebuilding its record of what to block — nothing is needed from you: "
         + "Retreat retries on its own."
 
     static let noCommitmentFailedOpenHint =

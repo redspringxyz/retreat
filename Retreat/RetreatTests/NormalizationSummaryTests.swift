@@ -53,7 +53,7 @@ struct NormalizationSummaryTests {
         #expect(summary.removedParts.isEmpty)
         #expect(summary.notes.count == 1)
         #expect(summary.notes[0].contains("xn--bcher-kva.de"))
-        #expect(summary.notes[0].contains("punycode"))
+        #expect(summary.notes[0].contains("on the network"))
     }
 
     /// A host whose registrable domain *is* `www.…` keeps its label, so nothing

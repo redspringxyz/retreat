@@ -25,8 +25,8 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
         switch approval {
         case .approved:
             switch component {
-            case .systemExtension: "Approved — the network filter is installed."
-            case .backgroundItem: "Approved — Retreat’s privileged component can start."
+            case .systemExtension: "Approved — the part that blocks Websites is installed."
+            case .backgroundItem: "Approved — the part that keeps Commitments running can start."
             }
         case .waiting:
             // Both approvals live in one pane on macOS 15, so both rows name it
@@ -119,14 +119,13 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             "The system extension ships inside Retreat, and macOS still reported it as not found "
                 + "(code \(code)). Retreat can’t see why from here, so it won’t guess at a reason."
         case .registrationNotFound:
-            "The launchd property list ships inside Retreat, and macOS still reports no usable "
-                + "record of the background item. That can happen when an earlier install from "
-                + "this developer left one behind. Retreat can’t tell from here, so it won’t say "
-                + "which."
+            "The background item ships inside Retreat, and macOS still reports no usable record "
+                + "of it. That can happen when an earlier install from this developer left one "
+                + "behind. Retreat can’t tell from here, so it won’t say which."
         case .restartRequired:
             "macOS has accepted Retreat’s system extension and will finish installing it the next "
-                + "time this Mac starts up. Until then there is nothing on the network path, so "
-                + "Retreat can’t prove anything yet."
+                + "time this Mac starts up. Until then Retreat can’t block anything, so it can’t "
+                + "prove anything yet."
         case .unattributed(let code):
             "Retreat can’t name the reason this time. macOS reported code \(code), which doesn’t "
                 + "map to anything Retreat knows how to explain."
