@@ -1,0 +1,28 @@
+// The project-controlled test domain (issue #23 / ticket 0007, and the manual
+// enforcement verification on issue #21).
+//
+// One Worker answering HTTP 200 on four hostnames, shaped so the DomainMatcher's
+// subdomain/sibling behaviour is observable from curl:
+//
+//   blocktest.redspring.dev            the test domain (apex of the test tree)
+//   old.blocktest.redspring.dev        a narrow subdomain to put in Scope
+//   new.blocktest.redspring.dev        its sibling — must stay reachable
+//   deep.old.blocktest.redspring.dev   nested under the narrow subdomain — must fail
+//
+// Custom Domains (not routes) on purpose: Cloudflare creates the DNS records
+// and mints per-hostname certificates, which the free universal cert cannot do
+// for multi-level names like deep.old.*.
+//
+// Deploy: npx wrangler deploy  (from this directory; needs the Redspring
+// Cloudflare account — wrangler login as loren@redspring.xyz)
+{
+  "name": "retreat-blocktest",
+  "main": "worker.js",
+  "compatibility_date": "2026-07-01",
+  "routes": [
+    { "pattern": "blocktest.redspring.dev", "custom_domain": true },
+    { "pattern": "old.blocktest.redspring.dev", "custom_domain": true },
+    { "pattern": "new.blocktest.redspring.dev", "custom_domain": true },
+    { "pattern": "deep.old.blocktest.redspring.dev", "custom_domain": true }
+  ]
+}
