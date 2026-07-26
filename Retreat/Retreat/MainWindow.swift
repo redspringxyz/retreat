@@ -56,6 +56,26 @@ struct MainWindow: View {
                 onFinishSetup: finishSetup
             )
         }
+        // The window's width floor, stated where the *whole* window is composed
+        // rather than only around the collection — the fix for issue #81.
+        //
+        // The scene declares `.windowResizability(.contentMinSize)`, so AppKit
+        // asks this content how small it can be by proposing nothing at all. A
+        // zero-width proposal reaches every child that is not behind a width
+        // floor, and the status header is text: at width 0 its wrapping lines
+        // (`fixedSize(horizontal: false, vertical: true)`) break to roughly one
+        // character each, and the header's *minimum* height came back in the
+        // thousands of points — 3327 for Degraded with no Commitment, 2237 for
+        // an active Commitment, against 520 for Idle. That number became the
+        // window's minimum height, which is both why it opened taller than the
+        // screen and why it would not shrink.
+        //
+        // `CollectionWindow` already carried this floor, which is why the
+        // collection measured a sane 520 throughout and only the header ran
+        // away. Stating it here puts the header behind the same clamp, so every
+        // status state is measured at a width the window can actually have.
+        // Measured after: Idle 520, expiry 568, Degraded 625, Active 767.
+        .frame(minWidth: CollectionWindow.minimumWidth)
         // Neither the ticker nor the subscription belongs to this window. Both
         // are started once by the app scene: the subscription carries this
         // process's presence (ticket 0014), and the countdown feeds a menu bar
