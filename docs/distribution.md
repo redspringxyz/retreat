@@ -14,9 +14,22 @@ document is what makes them runnable.
 | Component | Bundle identifier | Where it lives in the bundle |
 |---|---|---|
 | `Retreat.app` | `com.redspring.Retreat` | the bundle itself |
-| `RetreatFilter.systemextension` | `com.redspring.Retreat.filter` | `Contents/Library/SystemExtensions/` |
+| `com.redspring.Retreat.filter.systemextension` | `com.redspring.Retreat.filter` | `Contents/Library/SystemExtensions/` |
 | `RetreatDaemon` | `com.redspring.Retreat.daemon` | `Contents/MacOS/RetreatDaemon` |
 | launchd job | `com.redspring.Retreat.daemon` | `Contents/Library/LaunchDaemons/com.redspring.Retreat.daemon.plist` |
+
+The extension's bundle and executable are named by its **bundle identifier**, not
+by its target: `com.redspring.Retreat.filter.systemextension`, containing
+`Contents/MacOS/com.redspring.Retreat.filter`. `sysextd` requires that — its
+internal validation compares the identifier against the service path and refuses
+a mismatch, which the app sees as the uninformative `extensionNotFound` (4) (DTS
+[thread 133499](https://developer.apple.com/forums/thread/133499)). Retreat
+shipped as `RetreatFilter.systemextension` until issue #69 and its extension
+activated on no Mac at all. The naming comes from
+`PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)"` on the `RetreatFilter` target,
+with `PRODUCT_MODULE_NAME = RetreatFilter` pinned beside it so the Swift module
+keeps its name and `NEProviderClasses` still resolves to the real principal
+class `RetreatFilter.FilterDataProvider`.
 
 Team ID **TJ3XUYKKCF** (Redspring Software, LLC). The daemon's Mach service is
 `com.redspring.Retreat.daemon`; the launchd label is the same string, and
