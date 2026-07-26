@@ -266,6 +266,16 @@ struct RetreatApp: App {
 
     /// A binding built by hand: a scene body cannot declare the `@Bindable` a
     /// view would use.
+    ///
+    /// **This is a scene-level observation, and what it writes it also reads.**
+    /// `MenuBarExtra` echoes the status item's current visibility back through
+    /// this binding on every scene update, so the setter runs constantly with
+    /// the value the preference already holds. That is only survivable because
+    /// ``CollectionStore/preferences`` refuses to publish an assignment that
+    /// changes nothing — without that, each echo invalidates the scene that
+    /// read it and the graph spins forever (issue #52). Anything else read
+    /// here owes the same guarantee; anything that cannot give it belongs in a
+    /// view, the way ``MenuBarStatusLabel`` holds the status.
     private var showsMenuBarExtra: Binding<Bool> {
         Binding(
             get: { settings.showsMenuBarExtra },

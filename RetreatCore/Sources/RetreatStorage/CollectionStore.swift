@@ -21,12 +21,38 @@ public final class CollectionStore {
     public private(set) var groups: [Group] = []
 
     /// App preferences (ui-spec §13). Assigning saves.
+    ///
+    /// **Assigning an equal value is not a change: it saves nothing and, just
+    /// as load-bearing, publishes nothing to observers.** Written by hand for
+    /// that second half — the `@Observable` macro's generated setter announces
+    /// every assignment, equal or not, and a preference read by a *scene*
+    /// cannot survive that.
+    ///
+    /// The loop it closes, seen on the first launch of the composed app
+    /// (issue #52): `MenuBarExtra(isInserted:)` echoes the status item's
+    /// current visibility back through its binding on every scene update, that
+    /// binding writes ``Preferences/showsMenuBarExtra`` straight back at the
+    /// value it already held, an unconditional announcement invalidates the
+    /// scene that read it, the invalidation rebuilds the menu bar, and the
+    /// rebuild echoes again — a runloop-observer spin at 100% CPU that never
+    /// settles. Deduplicating here breaks the edge for every preference a
+    /// scene may ever read, which is the only place it can be broken once.
+    ///
+    /// The same discipline is why the app's `MenuBarStatusLabel` exists a
+    /// level down: what a scene observes, it re-renders whole.
     public var preferences: Preferences {
-        didSet {
-            guard preferences != oldValue else { return }
+        get {
+            access(keyPath: \.preferences)
+            return storedPreferences
+        }
+        set {
+            guard newValue != storedPreferences else { return }
+            withMutation(keyPath: \.preferences) { storedPreferences = newValue }
             savePreferences()
         }
     }
+
+    @ObservationIgnored private var storedPreferences: Preferences
 
     /// Problems the UI can surface. Never fatal: the store always comes up.
     public private(set) var recoverableErrors: [CollectionStoreError] = []
@@ -43,7 +69,7 @@ public final class CollectionStore {
         preferencesFile = JSONFile(url: directory.appendingPathComponent("preferences.json"))
 
         let loadedPreferences = preferencesFile.load()
-        preferences = loadedPreferences.value?.preferences ?? Preferences()
+        storedPreferences = loadedPreferences.value?.preferences ?? Preferences()
 
         let loadedCollection = collectionFile.load()
         if let stored = loadedCollection.value {
@@ -265,7 +291,9 @@ public final class CollectionStore {
     }
 
     private func savePreferences() {
-        if let error = preferencesFile.save(StoredPreferences(preferences: preferences)) {
+        // The backing store, not the property: saving is a consequence of a
+        // write and has no business registering a read dependency on it.
+        if let error = preferencesFile.save(StoredPreferences(preferences: storedPreferences)) {
             recoverableErrors.append(error)
         }
     }

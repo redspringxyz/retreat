@@ -170,6 +170,31 @@ struct SettingsTests {
         #expect(loginItem.changes.isEmpty)
     }
 
+    /// Setting the preference to what it already is announces nothing.
+    ///
+    /// The scene depends on this. ``RetreatApp`` hands
+    /// `MenuBarExtra(isInserted:)` a binding onto this property, and SwiftUI
+    /// echoes the status item's current visibility back through it on every
+    /// scene update — so this exact no-op write runs constantly. Announcing it
+    /// would invalidate the scene that read the preference, which rebuilds the
+    /// menu bar, which echoes again: the launch spin of issue #52. Pinned here
+    /// as well as at the store because this is the path the scene writes
+    /// through.
+    @Test func settingTheMenuBarPreferenceToWhatItAlreadyIsAnnouncesNothing() {
+        let settings = model()
+        let announced = Announcement()
+
+        withObservationTracking {
+            _ = settings.showsMenuBarExtra
+        } onChange: {
+            announced.happened = true
+        }
+
+        settings.showsMenuBarExtra = settings.showsMenuBarExtra
+
+        #expect(announced.happened == false)
+    }
+
     // MARK: - Updates
 
     /// The toggle's whole job in this ticket: reach ticket 0015's seam and
@@ -244,4 +269,10 @@ final class StubUpdateChecks: AutomaticUpdateChecking {
     func setChecksAutomatically(_ enabled: Bool) {
         changes.append(enabled)
     }
+}
+
+/// Whether an observation fired, reachable from the `@Sendable` callback
+/// `withObservationTracking` hands the change to.
+private final class Announcement: @unchecked Sendable {
+    var happened = false
 }
