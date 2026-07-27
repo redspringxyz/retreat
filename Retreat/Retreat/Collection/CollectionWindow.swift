@@ -121,6 +121,13 @@ struct CollectionWindow: View {
                     }
                 }
 
+                // The click path beside the Return path — same submit, so the
+                // subdomain question and the add note behave identically.
+                Button("Add", action: viewModel.submitDraftWebsite)
+                    .disabled(
+                        viewModel.draftWebsite.trimmingCharacters(in: .whitespaces).isEmpty
+                    )
+
                 TextField("Filter", text: $viewModel.filterText)
                     .paletteField()
                     .frame(width: 150)
