@@ -73,10 +73,17 @@ struct WebsiteListView: View {
         } else if !viewModel.filterText.isEmpty {
             ContentUnavailableView.search(text: viewModel.filterText)
         } else {
+            // The mechanics live elsewhere — the rows are in All Websites —
+            // so the how-to points there rather than at this empty pane
+            // (ADR 0003: groups are labels over one collection).
             ContentUnavailableView {
                 Label("No websites in “\(viewModel.selectedSidebarTitle)”", systemImage: "tray")
             } description: {
-                Text("Drag a website here, or use the + on a row.")
+                Text(
+                    "A group collects websites from All Websites. Drag one onto "
+                        + "“\(viewModel.selectedSidebarTitle)” in the sidebar, or click "
+                        + "the + on a website’s row."
+                )
             }
         }
     }
