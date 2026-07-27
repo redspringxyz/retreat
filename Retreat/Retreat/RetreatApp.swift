@@ -274,6 +274,7 @@ struct RetreatApp: App {
             enforcementTest: DaemonEnforcementTest(authority: authority),
             enforcement: active,
             launchAtLogin: settings,
+            approvedBeat: .seconds(1.5),
             refreshEnforcement: { [active] in await active.refresh() },
             onClose: dismissal.close
         )

@@ -1,48 +1,43 @@
+import AppKit
 import SwiftUI
 
-/// Step 1 — what a Commitment is, that it only goes one way, and where
-/// Retreat's resistance ends (ui-spec §6.1, ADR 0001, story 63).
+/// Step 1 — the three facts that matter, one line each (ux-overhaul
+/// wireframes, Setup step 1).
 ///
-/// The boundary is on the *first* screen rather than in a footnote or an About
-/// box. Someone deciding whether to hand a tool this much power over their Mac
-/// is owed the limits before they start, not after they discover one.
+/// The resistance boundary is on the *first* screen as one clause — someone
+/// deciding whether to hand a tool this much power over their Mac is owed the
+/// limit before they start. The full statement lives in Settings ▸ About.
 struct OnboardingWelcomeView: View {
     @Bindable var model: OnboardingModel
 
     var body: some View {
         OnboardingStepLayout {
             VStack(alignment: .leading, spacing: 22) {
-                OnboardingHeader(
-                    title: OnboardingCopy.welcomeTitle,
-                    subtitle: OnboardingCopy.welcomeSubtitle
-                )
+                VStack(spacing: 12) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 56, height: 56)
+                        .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 16) {
-                    point(
-                        systemImage: "calendar.badge.clock",
-                        heading: OnboardingCopy.commitmentHeading,
-                        body: OnboardingCopy.commitmentBody
-                    )
-                    point(
-                        systemImage: "arrow.forward.circle",
-                        heading: OnboardingCopy.oneWayHeading,
-                        body: OnboardingCopy.oneWayBody
-                    )
-                    point(
-                        systemImage: "shield.lefthalf.filled",
-                        heading: OnboardingCopy.boundaryHeading,
-                        body: OnboardingCopy.boundaryBody
-                    )
-                }
-
-                OnboardingNote {
-                    Text(OnboardingCopy.welcomeNext)
-                        .font(.system(size: 12))
+                    Text(OnboardingCopy.welcomeTitle)
+                        .font(.title2.bold())
+                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 6)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    fact(systemImage: "clock", OnboardingCopy.chooseFact)
+                    fact(systemImage: "arrow.forward.circle", OnboardingCopy.oneWayFact)
+                    fact(systemImage: "shield.lefthalf.filled", OnboardingCopy.boundaryFact)
                 }
             }
         } footer: {
             HStack {
+                Text(OnboardingCopy.welcomeFooter)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 Button(OnboardingCopy.continueTitle, action: model.continueFromWelcome)
                     .buttonStyle(.borderedProminent)
@@ -51,22 +46,14 @@ struct OnboardingWelcomeView: View {
         }
     }
 
-    private func point(systemImage: String, heading: String, body: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+    private func fact(systemImage: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: systemImage)
-                .font(.system(size: 15))
                 .foregroundStyle(.secondary)
                 .frame(width: 20)
                 .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(heading)
-                    .font(.system(size: 13.5, weight: .semibold))
-                Text(body)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }

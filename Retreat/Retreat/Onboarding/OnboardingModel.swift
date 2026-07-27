@@ -50,8 +50,8 @@ struct OnboardingDismissal {
     }
 }
 
-/// The four-step onboarding flow: Welcome → Install & authorize → End-to-end
-/// test → Done (ui-spec §6, ADR 0014, stories 27–28, 63, 88).
+/// The three-step setup flow: Welcome → Allow in System Settings → Test, then
+/// ready (ux-overhaul wireframes, ADR 0014, stories 27–28, 63, 88).
 ///
 /// Everything the acceptance criteria call impossible lives here rather than in
 /// the views, so it stays impossible whichever surface drives the flow:
@@ -94,8 +94,8 @@ final class OnboardingModel {
     /// the window that is gated on it without either side polling.
     private let refreshEnforcement: @MainActor () async -> Void
 
-    /// The one preference Done offers, or `nil` in a preview — the row is
-    /// hidden rather than shown backed by nothing.
+    /// The one preference the ready state offers, or `nil` in a preview — the
+    /// row is hidden rather than shown backed by nothing.
     private let launchAtLogin: (any LaunchAtLoginPreference)?
 
     private let onClose: () -> Void
@@ -103,6 +103,11 @@ final class OnboardingModel {
     /// How long the "checked just now" beat stays on screen. Injected so a test
     /// can watch it go without waiting for it.
     private let recheckLinger: Duration
+
+    /// How long the "Both approved" beat holds step 2 before advancing, so the
+    /// screen doesn't vanish while someone is still looking at System Settings.
+    /// `.zero` advances synchronously.
+    private let approvedBeat: Duration
 
     /// Guards against asking macOS twice for the same thing on a redraw.
     private var hasRequestedApprovals = false
@@ -122,6 +127,10 @@ final class OnboardingModel {
     /// #59).
     private var recheckSubject: PrivilegedComponentRecovery?
 
+    /// Identifies the most recent both-approved beat, so an approval revoked
+    /// during the linger cancels the advance it scheduled.
+    private var advanceGeneration = 0
+
     init(
         systemExtension: any SystemExtensionApproving,
         backgroundItem: any BackgroundItemApproving,
@@ -130,10 +139,12 @@ final class OnboardingModel {
         settings: SystemSettingsOpening = WorkspaceSystemSettings(),
         launchAtLogin: (any LaunchAtLoginPreference)? = nil,
         recheckLinger: Duration = .seconds(6),
+        approvedBeat: Duration = .zero,
         refreshEnforcement: @escaping @MainActor () async -> Void = {},
         onClose: @escaping () -> Void = {}
     ) {
         self.recheckLinger = recheckLinger
+        self.approvedBeat = approvedBeat
         self.systemExtension = systemExtension
         self.backgroundItem = backgroundItem
         self.enforcementTest = enforcementTest
@@ -169,6 +180,10 @@ final class OnboardingModel {
             approvals: approvals,
             hasProvenEnforcement: hasProvenEnforcement
         )
+        // A daemon already holding a passing check opens straight onto the
+        // ready state — the pass is the daemon's, and re-proving what it
+        // already holds would be ceremony.
+        if step == .enforcementTest, hasProvenEnforcement { test = .passed }
         if step == .installAndAuthorize { requestApprovals() }
         observeSystemExtension()
     }
@@ -217,12 +232,39 @@ final class OnboardingModel {
         retireRecheckIfItsPanelIsGone()
 
         if approvals.allAreApproved {
-            if step == .installAndAuthorize { step = .enforcementTest }
-        } else if step > .installAndAuthorize {
-            step = .installAndAuthorize
-            test = .notRun
-            hasRequestedApprovals = false
-            requestApprovals()
+            if step == .installAndAuthorize { advanceAfterApprovedBeat() }
+        } else {
+            // An approval going away cancels any advance the beat scheduled.
+            advanceGeneration += 1
+            if step > .installAndAuthorize {
+                step = .installAndAuthorize
+                test = .notRun
+                hasRequestedApprovals = false
+                requestApprovals()
+            }
+        }
+    }
+
+    /// Whether step 2 is holding its brief "Both approved" beat.
+    var isShowingBothApproved: Bool {
+        step == .installAndAuthorize && approvals.allAreApproved
+    }
+
+    /// Advances to the test after the both-approved beat — long enough to see
+    /// the second row flip, short enough not to read as a stall.
+    private func advanceAfterApprovedBeat() {
+        advanceGeneration += 1
+        guard approvedBeat > .zero else {
+            step = .enforcementTest
+            return
+        }
+        let generation = advanceGeneration
+        let beat = approvedBeat
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: beat)
+            guard let self, self.advanceGeneration == generation else { return }
+            guard self.step == .installAndAuthorize, self.approvals.allAreApproved else { return }
+            self.step = .enforcementTest
         }
     }
 
@@ -374,6 +416,9 @@ final class OnboardingModel {
         guard step == .enforcementTest else { return }
         step = .installAndAuthorize
         test = .notRun
+        // Returning by hand is not the both-approved moment: no scheduled
+        // advance may bounce the checklist straight back to the test.
+        advanceGeneration += 1
     }
 
     /// Whether the did-not-pass offers the quieter route back to step 2 beside
@@ -383,16 +428,11 @@ final class OnboardingModel {
     }
 
     /// The one gate between the test and the rest of the product.
-    var canContinueFromTest: Bool { test.didPass }
+    var canFinish: Bool { step == .enforcementTest && test.didPass }
 
-    func continueFromTest() {
-        guard step == .enforcementTest, canContinueFromTest else { return }
-        step = .done
-    }
+    // MARK: - Ready
 
-    // MARK: - Step 4 · Done
-
-    /// Whether Done shows the launch-at-login row.
+    /// Whether the ready state shows the open-at-login row.
     var offersLaunchAtLogin: Bool { launchAtLogin != nil }
 
     /// Off by default and never turned on by onboarding itself (ADR 0013,
@@ -408,10 +448,10 @@ final class OnboardingModel {
 
     /// Hands off to the Idle main window.
     ///
-    /// Reachable only from ``OnboardingStep/done``, which is reachable only
-    /// through a passing test or a daemon that is already holding one.
+    /// Reachable only through a passing test or a daemon that is already
+    /// holding one — the ready state is the passed test, not a separate step.
     func finish() {
-        guard step == .done else { return }
+        guard canFinish else { return }
         onClose()
     }
 

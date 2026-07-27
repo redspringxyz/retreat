@@ -1,0 +1,917 @@
+<title>Retreat — UX/UI Overhaul</title>
+<style>
+  :root {
+    --bg: #F6F4EC;
+    --card: #FFFFFF;
+    --ink: #1E2921;
+    --muted: #67705F;
+    --faint: #9AA08F;
+    --line: #E4E1D3;
+    --forest: #2E523F;
+    --forest-soft: #E8EEE7;
+    --ochre: #A87B22;
+    --ochre-soft: #F5EBD6;
+    --blue: #3B6FA0;
+    --good: #3E7C4F;
+    --wf-bg: #F2F1EE;
+    --wf-chrome: #E9E7E2;
+    --wf-sidebar: #ECEAE4;
+    --wf-line: #DAD8D0;
+    --wf-ink: #24251F;
+    --wf-muted: #7B7A72;
+    --shadow: 0 1px 2px rgba(30,41,33,.06), 0 12px 32px rgba(30,41,33,.09);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171A16;
+      --card: #20241F;
+      --ink: #E7E5D9;
+      --muted: #A2A896;
+      --faint: #6E7466;
+      --line: #2E332B;
+      --forest: #8FB39C;
+      --forest-soft: #24312A;
+      --ochre: #C99B45;
+      --ochre-soft: #33301F;
+      --blue: #7FA6C9;
+      --good: #7FB08C;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 12px 32px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #F6F4EC; --card: #FFFFFF; --ink: #1E2921; --muted: #67705F; --faint: #9AA08F;
+    --line: #E4E1D3; --forest: #2E523F; --forest-soft: #E8EEE7; --ochre: #A87B22;
+    --ochre-soft: #F5EBD6; --blue: #3B6FA0; --good: #3E7C4F;
+    --shadow: 0 1px 2px rgba(30,41,33,.06), 0 12px 32px rgba(30,41,33,.09);
+  }
+  :root[data-theme="dark"] {
+    --bg: #171A16; --card: #20241F; --ink: #E7E5D9; --muted: #A2A896; --faint: #6E7466;
+    --line: #2E332B; --forest: #8FB39C; --forest-soft: #24312A; --ochre: #C99B45;
+    --ochre-soft: #33301F; --blue: #7FA6C9; --good: #7FB08C;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 12px 32px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 0 28px 120px; }
+
+  /* ————— page chrome ————— */
+  header.hero { padding: 84px 0 40px; }
+  .cairn { display: block; margin-bottom: 28px; }
+  .eyebrow {
+    font-size: 12px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--forest); font-weight: 600; margin: 0 0 10px;
+  }
+  h1 {
+    font-size: 40px; line-height: 1.12; font-weight: 700; letter-spacing: -.015em;
+    margin: 0 0 18px; text-wrap: balance;
+  }
+  .lede { font-size: 18px; color: var(--muted); max-width: 60ch; margin: 0; }
+  .lede strong { color: var(--ink); font-weight: 600; }
+
+  section { margin-top: 88px; }
+  h2 {
+    font-size: 26px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 6px;
+    text-wrap: balance;
+  }
+  .kicker {
+    font-size: 12px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--faint); font-weight: 600; margin: 0 0 8px;
+  }
+  h2 + p.sub, .sub { color: var(--muted); margin: 0 0 28px; max-width: 66ch; }
+  h3 { font-size: 18px; font-weight: 650; margin: 44px 0 4px; }
+  h3 + p.sub { margin-bottom: 20px; }
+  p { max-width: 68ch; }
+
+  /* ————— audit cards ————— */
+  .findings { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 24px; }
+  @media (max-width: 720px) { .findings { grid-template-columns: 1fr; } }
+  .finding {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px 20px;
+  }
+  .finding h4 { margin: 0 0 6px; font-size: 15px; font-weight: 650; }
+  .finding p { margin: 0; font-size: 14px; color: var(--muted); }
+  .finding .stat {
+    display: inline-block; font-variant-numeric: tabular-nums;
+    color: var(--ochre); font-weight: 650;
+  }
+  .finding q { font-style: italic; quotes: "“" "”"; }
+
+  /* ————— principles ————— */
+  .principles { counter-reset: p; margin: 24px 0 0; padding: 0; list-style: none; }
+  .principles li {
+    counter-increment: p; padding: 16px 0 16px 52px; position: relative;
+    border-top: 1px solid var(--line); max-width: 70ch;
+  }
+  .principles li:last-child { border-bottom: 1px solid var(--line); }
+  .principles li::before {
+    content: counter(p); position: absolute; left: 4px; top: 17px;
+    width: 26px; height: 26px; border-radius: 50%;
+    background: var(--forest-soft); color: var(--forest);
+    font-size: 13px; font-weight: 650; display: flex; align-items: center; justify-content: center;
+  }
+  .principles strong { display: block; font-size: 15px; margin-bottom: 2px; }
+  .principles span { font-size: 14px; color: var(--muted); }
+
+  /* ————— language table ————— */
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); margin-top: 24px; }
+  table.lang { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.lang th {
+    text-align: left; font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--faint); font-weight: 650; padding: 12px 18px 8px; border-bottom: 1px solid var(--line);
+  }
+  table.lang td { padding: 10px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.lang tr:last-child td { border-bottom: none; }
+  table.lang td.was { color: var(--muted); width: 46%; }
+  table.lang td.was s { text-decoration-color: color-mix(in srgb, var(--ochre) 55%, transparent); }
+  table.lang td.now { font-weight: 550; }
+
+  /* ————— wireframe scaffolding ————— */
+  .wf {
+    margin: 28px 0 10px;
+    display: flex; flex-direction: column; gap: 22px;
+  }
+  .wf-row { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+
+  .macwin {
+    background: var(--wf-bg); color: var(--wf-ink);
+    border-radius: 10px; box-shadow: var(--shadow);
+    border: 1px solid rgba(0,0,0,.12);
+    overflow: hidden; width: 100%; max-width: 780px;
+    font-size: 13px; line-height: 1.45;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  .macwin.sheet { max-width: 540px; }
+  .macwin.dialog { max-width: 420px; }
+  .macwin.mini { max-width: 300px; }
+
+  .titlebar {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--wf-chrome); border-bottom: 1px solid var(--wf-line);
+    padding: 10px 12px; position: relative; min-height: 38px;
+  }
+  .lights { display: flex; gap: 7px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1){ background:#FF5F57; } .lights i:nth-child(2){ background:#FEBC2E; } .lights i:nth-child(3){ background:#28C840; }
+  .lights.inactive i { background: #C9C7C0; }
+  .titlebar .wtitle {
+    position: absolute; left: 0; right: 0; text-align: center;
+    font-size: 13px; font-weight: 600; color: var(--wf-ink); pointer-events: none;
+  }
+
+  .wbody { display: flex; min-height: 300px; }
+  .wsidebar {
+    width: 190px; flex-shrink: 0; background: var(--wf-sidebar);
+    border-right: 1px solid var(--wf-line); padding: 10px 8px;
+  }
+  .wmain { flex: 1; display: flex; flex-direction: column; background: #FBFAF8; min-width: 0; }
+
+  .siderow {
+    display: flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 6px;
+    font-size: 13px; color: var(--wf-ink);
+  }
+  .siderow .cnt { margin-left: auto; color: var(--wf-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .siderow.sel { background: rgba(46,82,63,.14); font-weight: 600; }
+  .sidehead {
+    font-size: 11px; font-weight: 650; color: var(--wf-muted);
+    padding: 14px 9px 4px; letter-spacing: .02em;
+  }
+  .sidefoot { margin-top: 18px; padding: 6px 9px; color: var(--wf-muted); font-size: 12.5px; display:flex; align-items:center; gap:6px; }
+
+  .glyph { width: 15px; text-align: center; opacity: .75; flex-shrink: 0; }
+
+  .listrow {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 16px; border-bottom: 1px solid #F0EEE9; font-size: 13px;
+  }
+  .listrow:nth-child(even) { background: #F6F5F2; }
+  .listrow .dom { font-weight: 500; }
+  .listrow .chips { margin-left: auto; display: flex; gap: 5px; }
+  .chip {
+    font-size: 11px; padding: 2px 8px; border-radius: 99px;
+    background: rgba(46,82,63,.09); color: #43604F;
+  }
+  .listrow.fresh { background: rgba(46,82,63,.08); }
+
+  .wtoolbar {
+    display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+    border-bottom: 1px solid var(--wf-line); background: #FBFAF8;
+  }
+  .field {
+    flex: 1; background: #fff; border: 1px solid #D5D3CB; border-radius: 6px;
+    padding: 5px 10px; color: var(--wf-muted); font-size: 13px;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .field.small { flex: 0 0 150px; }
+  .field b { color: var(--wf-ink); font-weight: 500; }
+  .caret { display:inline-block; width:1px; height:14px; background: var(--wf-ink); vertical-align: -2px; animation:none; }
+
+  .wfooter {
+    margin-top: auto; display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px; border-top: 1px solid var(--wf-line); background: #F5F4F0;
+    font-size: 12.5px; color: var(--wf-muted);
+  }
+  .spacer { flex: 1; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 13px; padding: 4px 14px; border-radius: 6px;
+    background: linear-gradient(#FFFFFF, #F3F2EF); border: 1px solid #C9C7BF;
+    color: var(--wf-ink); box-shadow: 0 .5px 1px rgba(0,0,0,.08); white-space: nowrap;
+  }
+  .btn.primary {
+    background: linear-gradient(#3E6B52, #2E523F); border-color: #27462F; color: #fff;
+    font-weight: 550;
+  }
+  .btn.disabled { opacity: .5; }
+  .btn.plain { background: none; border: none; box-shadow: none; color: #3B6FA0; }
+  .btn.destructive { color: #B3402F; }
+
+  .statusdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .statusdot.ready { background: #3B6FA0; }
+  .statusdot.active { background: #3E7C4F; }
+  .statusdot.setup { background: #9A988F; }
+  .statusdot.degraded {
+    background: repeating-linear-gradient(45deg, #A87B22 0 2px, #E4C88A 2px 4px);
+  }
+
+  /* sheet interiors */
+  .sbody { padding: 22px 26px 20px; background: #FBFAF8; }
+  .sbody h5 { margin: 0 0 4px; font-size: 17px; font-weight: 700; }
+  .sbody p.lead { margin: 0 0 18px; color: var(--wf-muted); font-size: 13px; max-width: none; }
+  .slabel {
+    font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--wf-muted); margin: 18px 0 8px;
+  }
+  .slabel:first-of-type { margin-top: 0; }
+  .choice {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+    border: 1px solid #DAD8D0; border-radius: 8px; background: #fff; margin-bottom: 7px;
+    font-size: 13px;
+  }
+  .choice .cnt { margin-left: auto; color: var(--wf-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .choice.sel { border-color: #2E523F; box-shadow: 0 0 0 1px #2E523F inset; }
+  .radio { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #B9B7AF; flex-shrink: 0; }
+  .radio.on { border: 4.5px solid #2E523F; }
+  .cbox { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #B9B7AF; flex-shrink: 0; position: relative; }
+  .cbox.on { background: #2E523F; border-color: #2E523F; }
+  .cbox.on::after {
+    content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px;
+    border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
+
+  .seg { display: inline-flex; background: #E7E5DF; border-radius: 7px; padding: 2px; gap: 2px; }
+  .seg span { padding: 3px 13px; border-radius: 5px; font-size: 13px; color: var(--wf-ink); }
+  .seg span.on { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 550; }
+
+  .sfooter {
+    display: flex; align-items: center; gap: 10px; padding: 14px 26px;
+    border-top: 1px solid var(--wf-line); background: #F5F4F0;
+  }
+
+  .hint { font-size: 11.5px; color: var(--wf-muted); }
+
+  .notecard {
+    display: flex; gap: 9px; align-items: flex-start;
+    background: #F1EFE9; border-radius: 8px; padding: 10px 12px;
+    font-size: 12px; color: #55544C; margin-top: 14px;
+  }
+  .notecard .glyph { margin-top: 1px; }
+
+  /* status banners inside wireframes */
+  .statusband {
+    display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+    border-bottom: 1px solid var(--wf-line); font-size: 13px; background: #FBFAF8;
+  }
+  .statusband .sub { font-size: 12px; color: var(--wf-muted); margin: 0; }
+
+  .degband {
+    background:
+      repeating-linear-gradient(45deg, rgba(168,123,34,.08) 0 5px, rgba(168,123,34,.16) 5px 7px),
+      #F8F3E7;
+    border-bottom: 1px solid #E2D3AF;
+  }
+  .degtag {
+    font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: #8A6516; border: 1px solid #D8C08A; padding: 1px 7px; border-radius: 99px;
+    background: #FDF9EF;
+  }
+
+  .bigtime { font-size: 27px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+
+  /* menu bar popover */
+  .menupop {
+    background: #F4F3F0; border: 1px solid rgba(0,0,0,.14); border-radius: 8px;
+    box-shadow: var(--shadow); width: 250px; overflow: hidden; font-size: 13px;
+    color: var(--wf-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  .menuhead { padding: 11px 13px 9px; border-bottom: 1px solid #E2E0DA; }
+  .menuhead .h { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .menuhead .d { font-size: 11.5px; color: var(--wf-muted); margin-top: 2px; }
+  .menurow { padding: 5px 13px; display: flex; gap: 8px; align-items: center; }
+  .menurow.hover { background: #2E523F; color: #fff; }
+  .menusep { height: 1px; background: #E2E0DA; margin: 4px 0; }
+  .menurow .kbd { margin-left: auto; color: var(--wf-muted); font-size: 11.5px; }
+  .menuhead.deg {
+    background: repeating-linear-gradient(45deg, rgba(168,123,34,.08) 0 5px, rgba(168,123,34,.16) 5px 7px), #F8F3E7;
+    border-bottom-color: #E2D3AF;
+  }
+  .mbicon {
+    display: inline-flex; align-items: center; gap: 5px; background: #E9E7E2;
+    border: 1px solid #D5D3CB; border-radius: 6px; padding: 3px 9px; font-size: 12px;
+    font-variant-numeric: tabular-nums; color: var(--wf-ink);
+  }
+
+  /* annotations */
+  .notes { margin: 14px 0 0; padding: 0; list-style: none; max-width: 72ch; }
+  .notes li {
+    position: relative; padding: 5px 0 5px 22px; font-size: 14px; color: var(--muted);
+  }
+  .notes li::before {
+    content: ""; position: absolute; left: 4px; top: 13px; width: 7px; height: 7px;
+    border-radius: 50%; background: var(--forest); opacity: .55;
+  }
+  .notes b { color: var(--ink); font-weight: 600; }
+
+  .before {
+    border-left: 3px solid var(--line); padding: 2px 0 2px 14px; margin: 16px 0;
+    color: var(--muted); font-size: 13.5px; font-style: italic; max-width: 64ch;
+  }
+  .before b { font-style: normal; color: var(--faint); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; display: block; margin-bottom: 2px; }
+
+  .divider { border: none; border-top: 1px solid var(--line); margin: 72px 0 0; }
+
+  /* cairn svg colors */
+  .cairn .bgc { fill: var(--forest); }
+  .cairn .stone { fill: #F0EAD8; }
+
+  .caveat { font-size: 13px; color: var(--faint); max-width: 66ch; }
+  code {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .86em;
+    background: color-mix(in srgb, var(--line) 55%, transparent); border-radius: 4px; padding: 1px 5px;
+  }
+</style>
+
+<div class="wrap">
+
+<header class="hero">
+  <svg class="cairn" width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
+    <rect class="bgc" x="0" y="0" width="56" height="56" rx="13"/>
+    <ellipse class="stone" cx="28" cy="40.5" rx="15" ry="6.5"/>
+    <ellipse class="stone" cx="28" cy="29.5" rx="11" ry="5.5"/>
+    <ellipse class="stone" cx="28" cy="20" rx="7" ry="4.5"/>
+  </svg>
+  <p class="eyebrow">Retreat · Design exploration</p>
+  <h1>Quiet the interface,<br>keep the promise.</h1>
+  <p class="lede">An audit of the current app and wireframes for every flow. The thesis: Retreat's honesty is its best quality and its biggest copy problem — the app currently <strong>narrates its own reasoning</strong> everywhere. The redesign keeps every honest guarantee but says each thing once, in plain words, at the moment it matters.</p>
+</header>
+
+<!-- ============================================================ -->
+<section id="audit">
+  <p class="kicker">Part 1</p>
+  <h2>Audit — where the current app fights itself</h2>
+  <p class="sub">From a full read of every surface: onboarding, the main window, activation, the active Commitment, menu bar, settings, updates, and uninstall.</p>
+
+  <div class="findings">
+    <div class="finding">
+      <h4>The app explains its own epistemology</h4>
+      <p>Onboarding alone carries <span class="stat">~870 words</span>. The welcome screen is <span class="stat">167 words</span> before the user does anything. The rhetorical pattern <q>Retreat says so plainly rather than claiming more than it can keep</q> recurs six times. The tone is right; the volume turns honesty into throat-clearing.</p>
+    </div>
+    <div class="finding">
+      <h4>Internal nouns are the primary UI</h4>
+      <p>"System extension" and "Background item" are the two checklist labels a new user must act on. "Scope" headlines the preview and the status card. "Degraded" leads every notification title. Raw macOS error codes and the daemon's service name ("Retreat Commitment Authority") both surface. Each term then needs an inline gloss — a sign the label is wrong.</p>
+    </div>
+    <div class="finding">
+      <h4>Everything is said three to seven times</h4>
+      <p>The one-way rule appears on <span class="stat">3 consecutive</span> activation screens, then <span class="stat">4 more times</span> in the strengthen flow. "Nothing is needed from you" ends all <span class="stat">7</span> Degraded hints. Subdomain semantics appear <span class="stat">4×</span> in the collection. "This list updates on its own" is delivered <span class="stat">5 ways</span> on one screen. Repetition reads as anxiety, not confidence.</p>
+    </div>
+    <div class="finding">
+      <h4>Ceremony is stacked, not chosen</h4>
+      <p>Activation is <span class="stat">4 screens</span> for 2 decisions — beats 3 and 4 are near-duplicate reviews. Typing a clean <code>reddit.com</code> opens a confirmation modal with nothing to confirm. Up to <span class="stat">4 tinted banners</span> stack above the website list. The confirm screen layers a title change, centered layout, "This is the last step.", and a hold control — four devices where one would carry the weight.</p>
+    </div>
+    <div class="finding">
+      <h4>Orange means nine things</h4>
+      <p>One hue marks: ungrouped rows, storage failures, input errors, both deletion dialogs, the active-scope warning, the one-way rules box, refusal, Degraded, and empty-selection problems. A first-class state ("ungrouped") shares a color with a failed disk write. Semantic color has stopped carrying information.</p>
+    </div>
+    <div class="finding">
+      <h4>No system underneath</h4>
+      <p><span class="stat">14 hardcoded font sizes</span> (9.5–30pt), zero Dynamic Type support, fixed-size sheets (560×640, 520×560), link-styled "Cancel" buttons in title bars, two different dialog chromes at the same width, a hold control with no keyboard or VoiceOver path, and a quit alert a keyboard user cannot escape.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="principles">
+  <p class="kicker">Part 2</p>
+  <h2>Principles for the redesign</h2>
+  <ol class="principles">
+    <li><strong>One message at a time.</strong><span>A single status surface replaces stacked banners. Each screen makes one point; guidance appears at the moment of action, not ambiently.</span></li>
+    <li><strong>Say it once.</strong><span>Every rule gets exactly one home: the one-way rule lives on the review screen, the powered-off caveat behind one ⓘ, the subdomain rule at the point of adding. Nothing is repeated for reassurance.</span></li>
+    <li><strong>One learned word.</strong><span>"Commitment" is the only capitalized term the user learns. Everything else is plain: websites, groups, blocked, "ends around 4:30 PM." Scope, End Time, system extension, and background item disappear from the surface.</span></li>
+    <li><strong>Weight through restraint.</strong><span>Starting a Commitment feels considered because the flow is unhurried and the confirm is deliberate — not because of orange boxes, stacked warnings, or a countdown of ceremony devices.</span></li>
+    <li><strong>Native everything.</strong><span>System text styles (Dynamic Type for free), standard sheet and alert chrome, real toolbar and sidebar, semantic colors. Status colors: gray for setup, blue for ready, green for active, ochre hatch for Degraded — never color alone.</span></li>
+  </ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="language">
+  <p class="kicker">Part 3</p>
+  <h2>The language, before and after</h2>
+  <p class="sub">The current copy treats the domain model as vocabulary the user must acquire. The rewrite names things by what they do.</p>
+
+  <div class="tablewrap">
+    <table class="lang">
+      <thead><tr><th>Today</th><th>Proposed</th></tr></thead>
+      <tbody>
+        <tr><td class="was"><s>System extension</s> <em>(setup checklist label)</em></td><td class="now">Website blocking</td></tr>
+        <tr><td class="was"><s>Background item</s></td><td class="now">Background protection</td></tr>
+        <tr><td class="was"><s>Scope — Websites that are blocked</s></td><td class="now">Blocked websites</td></tr>
+        <tr><td class="was"><s>Degraded — can't verify protection</s> <em>(notification title)</em></td><td class="now">Retreat can't verify blocking</td></tr>
+        <tr><td class="was"><s>Projected End Time&nbsp;·&nbsp;~4:30 PM&nbsp;·&nbsp;projected</s></td><td class="now">Ends around 4:30 PM <em>(one ⓘ for the powered-off caveat)</em></td></tr>
+        <tr><td class="was"><s>Strengthen — the only three things you can do…</s></td><td class="now">Two quiet buttons: “Add Websites…”, “Extend…”</td></tr>
+        <tr><td class="was"><s>Retreat won't offer to take on a Commitment it can't keep.</s></td><td class="now">Blocking has to pass a quick test first.</td></tr>
+        <tr><td class="was"><s>Every Website you chose is already in Scope, so nothing changed.</s></td><td class="now">Those websites are already blocked.</td></tr>
+        <tr><td class="was"><s>Retreat couldn't reach the part of it that holds your Commitment.</s></td><td class="now">Retreat couldn't make that change. Your Commitment is unaffected — try again in a moment.</td></tr>
+        <tr><td class="was"><s>Unchecked by default — you opt in to deletion.</s></td><td class="now"><em>(cut — the checkbox shows this)</em></td></tr>
+        <tr><td class="was"><s>This is the last step.</s></td><td class="now"><em>(cut — the hold control shows this)</em></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul class="notes">
+    <li><b>Capitalization rule:</b> Commitment keeps its capital as the product's one concept. Websites, groups, blocking — all lowercase, all ordinary.</li>
+    <li><b>Voice rule:</b> copy describes the user's world ("reddit.com stays blocked until 4:30 PM"), never the app's inner deliberations ("Retreat won't guess at a reason").</li>
+    <li><b>"Degraded" survives as a state label</b> — small, hatched, alongside a plain-language headline — but never leads a sentence or a notification.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="onboarding">
+  <p class="kicker">Part 4 · Wireframes</p>
+  <h2>Setup</h2>
+  <p class="sub">Three steps instead of four; ~150 words instead of ~870. Recovery help is progressive disclosure, not always-on panels.</p>
+
+  <h3>Step 1 — Welcome</h3>
+  <div class="wf">
+    <div class="macwin sheet">
+      <div class="titlebar"><div class="lights inactive"><i></i><i></i><i></i></div><div class="wtitle">Set Up Retreat</div></div>
+      <div class="sbody" style="padding: 30px 34px 24px;">
+        <div style="text-align:center; margin-bottom: 22px;">
+          <svg width="44" height="44" viewBox="0 0 56 56"><rect fill="#2E523F" width="56" height="56" rx="13"/><ellipse fill="#F0EAD8" cx="28" cy="40.5" rx="15" ry="6.5"/><ellipse fill="#F0EAD8" cx="28" cy="29.5" rx="11" ry="5.5"/><ellipse fill="#F0EAD8" cx="28" cy="20" rx="7" ry="4.5"/></svg>
+          <h5 style="font-size:19px; margin-top:12px;">Block distracting websites,<br>for as long as you choose.</h5>
+        </div>
+        <div class="choice" style="border:none; background:none; padding:6px 4px;"><span class="glyph">◷</span><span>Choose websites and a duration — up to 24 hours.</span></div>
+        <div class="choice" style="border:none; background:none; padding:6px 4px;"><span class="glyph">→</span><span>Once started, a Commitment can't be stopped early or shortened. It can only grow.</span></div>
+        <div class="choice" style="border:none; background:none; padding:6px 4px;"><span class="glyph">◈</span><span>It holds through normal use of your Mac — but not through erasing macOS or Recovery&nbsp;Mode.</span></div>
+      </div>
+      <div class="sfooter"><span class="hint">Setup takes two approvals and a quick test.</span><span class="spacer"></span><span class="btn primary">Continue</span></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>167 words → 43.</b> The three facts that matter, one line each. The honesty boundary stays — one clause, not a 42-word paragraph.</li>
+    <li><b>The boundary statement gets a permanent home</b> in Settings → About, so it can be short here without being lost.</li>
+    <li>Standard sheet chrome; progress shown as the window title, not "— 1 of 4" with a link-styled Close.</li>
+  </ul>
+
+  <h3>Step 2 — Approvals</h3>
+  <div class="wf">
+    <div class="macwin sheet">
+      <div class="titlebar"><div class="lights inactive"><i></i><i></i><i></i></div><div class="wtitle">Set Up Retreat</div></div>
+      <div class="sbody">
+        <h5>Allow Retreat in System Settings</h5>
+        <p class="lead">macOS asks you to approve two things. This list updates by itself.</p>
+        <div class="choice">
+          <span style="width:18px;height:18px;border-radius:50%;background:#3E7C4F;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;flex-shrink:0;">✓</span>
+          <div><b>Website blocking</b><div class="hint">Approved</div></div>
+        </div>
+        <div class="choice sel">
+          <span style="width:18px;height:18px;border-radius:50%;border:2px solid #2E523F;flex-shrink:0;position:relative;"><span style="position:absolute;inset:4px;border-radius:50%;background:#2E523F;"></span></span>
+          <div><b>Background protection</b><div class="hint">Waiting for approval…</div></div>
+        </div>
+        <div class="notecard"><span class="glyph">ⓘ</span><span>macOS will also ask about <b>filtering network content</b> — choose Allow. That's how blocking works.</span></div>
+        <p style="margin:16px 0 0;"><span class="btn plain" style="font-size:12px; padding-left:0;">Approval not appearing?</span></p>
+      </div>
+      <div class="sfooter"><span class="spacer"></span><span class="btn primary">Open System Settings</span></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Rows renamed to what they do</b>: "Website blocking" and "Background protection" replace "System extension" and "Background item." The macOS jargon appears only inside System Settings, where macOS owns it.</li>
+    <li><b>The filter-consent alert becomes a real note card</b> — today it's an unstyled paragraph, the least visible of the three required approvals.</li>
+    <li><b>Recovery is progressive disclosure.</b> "Approval not appearing?" expands the relevant fix. Today's seven always-ready amber panels (including a 5-step uninstall-and-reinstall procedure inside the sheet) move behind this link or into a help page.</li>
+    <li><b>A brief "Both approved ✓" beat</b> before advancing — today the screen vanishes while the user is still in System Settings.</li>
+    <li>One reassurance about auto-detection ("updates by itself"), not five.</li>
+  </ul>
+
+  <h3>Step 3 — Test, then ready</h3>
+  <div class="wf">
+    <div class="wf-row">
+      <div class="macwin sheet" style="max-width:378px;">
+        <div class="titlebar"><div class="lights inactive"><i></i><i></i><i></i></div><div class="wtitle">Set Up Retreat</div></div>
+        <div class="sbody" style="text-align:center; padding: 40px 30px;">
+          <div style="width:26px;height:26px;border:3px solid #D5D3CB;border-top-color:#2E523F;border-radius:50%;margin:0 auto 16px;"></div>
+          <h5>Checking that blocking works…</h5>
+          <p class="lead" style="margin-bottom:0;">Retreat briefly blocks one of its own test pages and makes sure this Mac can't reach it.</p>
+        </div>
+      </div>
+      <div class="macwin sheet" style="max-width:378px;">
+        <div class="titlebar"><div class="lights inactive"><i></i><i></i><i></i></div><div class="wtitle">Set Up Retreat</div></div>
+        <div class="sbody" style="text-align:center; padding: 32px 30px 20px;">
+          <div style="font-size:30px; color:#3E7C4F;">✓</div>
+          <h5>Retreat is ready.</h5>
+          <p class="lead">Nothing is blocked yet — that begins with your first Commitment.</p>
+          <div class="choice" style="text-align:left;"><span class="cbox"></span><div><b>Open Retreat at login</b><div class="hint">Blocking never depends on this — it only affects what you see.</div></div></div>
+        </div>
+        <div class="sfooter"><span class="spacer"></span><span class="btn primary">Done</span></div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Pass and "done" merge into one screen</b> — the test's success <em>is</em> the completion moment.</li>
+    <li><b>Failure states get one plain sentence + Try Again</b>, with detail behind a disclosure. The 77-word diagnostic paragraphs and "LIKELY CAUSE" monospaced console styling go.</li>
+    <li>The network-connection caveat is stated once, on the review screen where it's actionable — not three times across setup.</li>
+  </ul>
+</section>
+
+<hr class="divider">
+
+<!-- ============================================================ -->
+<section id="mainwindow">
+  <h2 style="margin-top:88px;">Main window — idle</h2>
+  <p class="sub">A standard split view with one status line. No stacked banners, no ambient hints.</p>
+
+  <div class="wf">
+    <div class="macwin">
+      <div class="titlebar"><div class="lights"><i></i><i></i><i></i></div><div class="wtitle">Retreat</div></div>
+      <div class="wbody">
+        <div class="wsidebar">
+          <div class="siderow sel"><span class="glyph">▤</span> All Websites <span class="cnt">12</span></div>
+          <div class="sidehead">GROUPS</div>
+          <div class="siderow"><span class="glyph">◻</span> Social <span class="cnt">5</span></div>
+          <div class="siderow"><span class="glyph">◻</span> News <span class="cnt">4</span></div>
+          <div class="siderow"><span class="glyph">◻</span> Video <span class="cnt">3</span></div>
+          <div class="sidefoot">＋ New Group</div>
+        </div>
+        <div class="wmain">
+          <div class="wtoolbar">
+            <div class="field"><span>＋</span> Add a website — reddit.com, or paste a link</div>
+            <div class="field small"><span>⌕</span> Filter</div>
+          </div>
+          <div class="listrow fresh"><span class="glyph">🌐</span><span class="dom">reddit.com</span><span class="hint">added — covers all subdomains</span><span class="chips"><span class="chip">Social</span></span></div>
+          <div class="listrow"><span class="glyph">🌐</span><span class="dom">news.ycombinator.com</span><span class="chips"><span class="chip">News</span></span></div>
+          <div class="listrow"><span class="glyph">🌐</span><span class="dom">twitter.com</span><span class="chips"><span class="chip">Social</span></span></div>
+          <div class="listrow"><span class="glyph">🌐</span><span class="dom">youtube.com</span><span class="chips"><span class="chip">Video</span></span></div>
+          <div class="listrow"><span class="glyph">🌐</span><span class="dom">theatlantic.com</span><span class="chips"><span class="chip">News</span></span></div>
+          <div class="wfooter">
+            <span>12 websites</span>
+            <span class="spacer"></span>
+            <span class="statusdot ready"></span><span>Ready</span>
+            <span class="btn primary">Start Commitment…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Adding is direct.</b> Typing <code>reddit.com</code> and pressing Return adds it — the row appears highlighted with a transient inline note. The confirmation sheet appears <em>only</em> when there's a real question to answer (see below). Today, every add opens a modal, even with nothing to confirm.</li>
+    <li><b>One status, one place:</b> a dot and a word in the footer, next to the one primary action. The idle ribbon ("Ready — No active Commitment. Nothing is blocked right now.") is gone; "Ready" says it.</li>
+    <li><b>Adding into a group you're viewing adds it to that group</b> — today the app bounces you back to All Websites on every add.</li>
+    <li>The permanent subdomain hint and per-row "domain + all subdomains" subtitles go; that fact lives in the add moment. "Ungrouped" stops being orange — it's a normal state.</li>
+    <li>Multi-select works: select several rows, delete or group them together.</li>
+  </ul>
+
+  <h3>The subdomain question — the only add that asks</h3>
+  <div class="wf">
+    <div class="macwin dialog">
+      <div class="sbody">
+        <h5 style="font-size:14px;">You typed <b>old.reddit.com</b> — a subdomain.</h5>
+        <div class="choice sel" style="margin-top:12px;"><span class="radio on"></span><div><b>reddit.com</b><div class="hint">The whole site, including old.reddit.com. Usually what you want.</div></div></div>
+        <div class="choice"><span class="radio"></span><div><b>old.reddit.com</b><div class="hint">Just this subdomain.</div></div></div>
+      </div>
+      <div class="sfooter"><span class="spacer"></span><span class="btn">Cancel</span><span class="btn primary">Add</span></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li>A small popover anchored to the field, not a full sheet. Two radio choices, five lines of text total. Real radio semantics for accessibility.</li>
+    <li>URL cleanup (<code>https://</code>, paths, <code>www.</code>) happens silently with the transient "added" note showing the result — visible normalization without a modal toll booth.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="activation">
+  <h2>Starting a Commitment</h2>
+  <p class="sub">Two screens for two decisions. The weight comes from an unhurried flow and a full review — not from repetition or ceremony.</p>
+
+  <h3>Screen 1 — Choose</h3>
+  <div class="wf">
+    <div class="macwin sheet">
+      <div class="titlebar"><div class="lights inactive"><i></i><i></i><i></i></div><div class="wtitle">New Commitment</div></div>
+      <div class="sbody">
+        <div class="slabel">Block</div>
+        <div class="choice"><span class="radio"></span> All websites <span class="cnt">12 websites</span></div>
+        <div class="choice sel"><span class="cbox on"></span> Social <span class="cnt">5 websites</span></div>
+        <div class="choice sel"><span class="cbox on"></span> Video <span class="cnt">3 websites</span></div>
+        <div class="choice"><span class="cbox"></span> News <span class="cnt">4 websites</span></div>
+        <div class="slabel" style="margin-top:22px;">For</div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span class="seg"><span>30m</span><span>1h</span><span class="on">2h</span><span>4h</span><span>8h</span><span>Custom</span></span>
+        </div>
+      </div>
+      <div class="sfooter"><span class="hint">8 websites · until around 4:30 PM</span><span class="spacer"></span><span class="btn">Cancel</span><span class="btn primary">Review</span></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>What + how long on one screen.</b> They're small decisions that inform each other; the live footer ("8 websites · until around 4:30 PM") shows the consequence as you choose.</li>
+    <li><b>All websites is a radio; groups are checkboxes</b> — the two selection models finally look different. Group rows show "5 websites," same unit as the top row.</li>
+    <li>Custom duration is a typed field (e.g. "3:30"), not stepper-clicking. Empty groups are dimmed with their zero count, not selectable-then-scolded.</li>
+  </ul>
+
+  <h3>Screen 2 — Review and begin</h3>
+  <div class="wf">
+    <div class="macwin sheet">
+      <div class="titlebar"><div class="lights inactive"><i></i><i></i><i></i></div><div class="wtitle">New Commitment</div></div>
+      <div class="sbody">
+        <h5>Block 8 websites for 2 hours.</h5>
+        <p class="lead" style="margin-bottom:14px;">Until around 4:30 PM today <span style="color:#9AA08F;">ⓘ</span></p>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:16px;">
+          <span class="chip">reddit.com</span><span class="chip">twitter.com</span><span class="chip">youtube.com</span><span class="chip">instagram.com</span><span class="chip">tiktok.com</span><span class="chip">twitch.tv</span><span class="chip">netflix.com</span><span class="chip">hulu.com</span>
+        </div>
+        <div class="notecard" style="margin:0 0 18px;"><span class="glyph">→</span><span>Once it begins, a Commitment can grow — more websites, more time — but it can't be stopped early, shortened, or narrowed.</span></div>
+        <div style="display:flex; align-items:center; gap:7px; font-size:12px; color:#3E7C4F;"><span>✓</span> Blocking verified</div>
+      </div>
+      <div class="sfooter"><span class="btn plain" style="padding-left:0;">Back</span><span class="spacer"></span><span class="btn">Cancel</span><span class="btn primary">Begin Commitment</span></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>The review is the confirmation.</b> Today's beats 3 and 4 show the same facts twice; here one screen carries the headline, the full list, the one-way rule (its only appearance in the flow), readiness, and the confirm.</li>
+    <li><b>A plain button is enough.</b> The hold-to-confirm goes — the deliberateness lives in the two-screen flow and the review itself, not in an input trick. "Begin Commitment" is a standard default button, which also means it works with Return, VoiceOver, and switch control for free.</li>
+    <li>"Until around 4:30 PM" replaces "Projected End Time ~4:30 PM (projected)". The powered-off caveat lives behind the single ⓘ.</li>
+    <li>If verification fails, this screen becomes the refusal: the checkmark line turns into one plain sentence ("Retreat couldn't verify blocking on this network, so nothing started.") with Try Again in place of Begin. No separate screen, no orange exclamation badge.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="active">
+  <h2>While a Commitment runs</h2>
+  <p class="sub">The window's centerpiece: time, what's blocked, and two quiet ways to strengthen. Nothing else.</p>
+
+  <div class="wf">
+    <div class="macwin">
+      <div class="titlebar"><div class="lights"><i></i><i></i><i></i></div><div class="wtitle">Retreat</div></div>
+      <div style="background:#F3F6F1; border-bottom:1px solid #DDE2D8; padding:18px 20px;">
+        <div style="display:flex; align-items:baseline; gap:12px;">
+          <span class="statusdot active" style="align-self:center;"></span>
+          <span class="bigtime">2:14:06</span>
+          <span style="color:#7B7A72; font-size:13px;">remaining · ends around 4:30 PM <span style="color:#B0AEA5;">ⓘ</span></span>
+          <span class="spacer"></span>
+          <span class="btn">Add Websites…</span>
+          <span class="btn">Extend…</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:12px;">
+          <span class="chip">reddit.com</span><span class="chip">twitter.com</span><span class="chip">youtube.com</span><span class="chip">instagram.com</span><span class="chip">tiktok.com</span><span class="chip">twitch.tv</span><span class="hint" style="align-self:center;">+2 more</span>
+        </div>
+      </div>
+      <div class="wbody" style="min-height:210px;">
+        <div class="wsidebar">
+          <div class="siderow sel"><span class="glyph">▤</span> All Websites <span class="cnt">12</span></div>
+          <div class="sidehead">GROUPS</div>
+          <div class="siderow"><span class="glyph">◻</span> Social <span class="cnt">5</span></div>
+          <div class="siderow"><span class="glyph">◻</span> News <span class="cnt">4</span></div>
+          <div class="siderow"><span class="glyph">◻</span> Video <span class="cnt">3</span></div>
+        </div>
+        <div class="wmain">
+          <div class="wtoolbar"><div class="field"><span>＋</span> Add a website</div><div class="field small"><span>⌕</span> Filter</div></div>
+          <div class="listrow"><span class="glyph">🌐</span><span class="dom">reddit.com</span><span class="chips"><span class="chip">Social</span></span></div>
+          <div class="listrow"><span class="glyph">🌐</span><span class="dom">news.ycombinator.com</span><span class="chips"><span class="chip">News</span></span></div>
+          <div class="wfooter"><span>12 websites</span><span class="spacer"></span><span class="hint">Edits apply to future Commitments</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Time is the headline</b>, set in one line with "ends around 4:30 PM." Today's five-column fact table (Remaining / Projected End Time / Started / Can be extended until / Status) collapses; "Started" and the 24-hour boundary appear inside the Extend sheet, where they matter.</li>
+    <li><b>Two verbs, not a "Strengthen" section.</b> "Add Websites…" (one sheet, with a groups section inside it) and "Extend…". No heading announcing "The only three things you can do."</li>
+    <li><b>The one-way reminder appears once inside each sheet</b> at the point of action — not as ambient text on the status card, the chooser, and the sheet.</li>
+    <li>The edit hint shrinks to five quiet words in the footer — replacing today's full-width tinted banner.</li>
+    <li>Green tint is soft and paired with the dot + the word "Active" for accessibility; the blocked list reads as chips with "+2 more."</li>
+  </ul>
+
+  <h3>Extend — the boundary shown, not narrated</h3>
+  <div class="wf">
+    <div class="macwin dialog">
+      <div class="sbody">
+        <h5 style="font-size:15px;">Extend this Commitment</h5>
+        <p class="lead">Started at 9:14 AM · can run until 9:14 AM tomorrow at most.</p>
+        <div style="display:flex; gap:6px; margin-bottom:14px;">
+          <span class="btn">+15m</span><span class="btn">+30m</span><span class="btn primary">+1h</span><span class="btn">+2h</span><span class="btn disabled">+4h</span>
+        </div>
+        <p style="font-size:13px; margin:0;">New end: <b>around 5:30 PM</b></p>
+      </div>
+      <div class="sfooter"><span class="spacer"></span><span class="btn">Cancel</span><span class="btn primary">Extend</span></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li>Options past the 24-hour boundary are simply disabled — the boundary is visible as a fact line, not a paragraph. At the limit, the button row is replaced by one sentence: "This Commitment already runs to its 24-hour limit."</li>
+    <li>A compact dialog sized to its content — not a 520×560 fixed sheet holding one sentence.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="degraded">
+  <h2>Degraded</h2>
+  <p class="sub">Ochre, hatched, honest — and led by plain language. "Degraded" becomes the small label, not the headline.</p>
+
+  <div class="wf">
+    <div class="macwin" style="max-width:780px;">
+      <div class="titlebar"><div class="lights"><i></i><i></i><i></i></div><div class="wtitle">Retreat</div></div>
+      <div class="statusband degband" style="padding:14px 20px; align-items:flex-start;">
+        <span class="statusdot degraded" style="margin-top:5px;"></span>
+        <div>
+          <div style="display:flex; align-items:center; gap:8px;"><b>Can't verify blocking right now</b> <span class="degtag">Degraded</span></div>
+          <p class="sub" style="margin-top:2px;">Your Commitment is still running. Retreat keeps checking automatically until it ends — around 4:30 PM.</p>
+        </div>
+      </div>
+      <div style="background:#F3F6F1; border-bottom:1px solid #DDE2D8; padding:14px 20px; display:flex; align-items:baseline; gap:12px;">
+        <span class="bigtime" style="font-size:22px;">2:14:06</span>
+        <span style="color:#7B7A72; font-size:13px;">remaining</span>
+        <span class="spacer"></span>
+        <span class="btn">Add Websites…</span><span class="btn">Extend…</span>
+      </div>
+      <div style="height:56px; background:#FBFAF8;"></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Headline says what it means</b> ("Can't verify blocking right now"); the state name rides along as a hatched tag. Notification titles follow: "Retreat can't verify blocking," never "Degraded — …" truncating in Notification Center.</li>
+    <li><b>One sentence of reassurance, once.</b> Today every one of seven hint variants ends "…nothing is needed from you: Retreat retries on its own until the End Time."</li>
+    <li>The hatch pattern carries the state without color; the countdown and strengthen actions remain — the Commitment is unchanged and the UI shows that by staying calm.</li>
+    <li>The fail-open case (worst state) keeps its stronger words: "Not blocking right now — Retreat couldn't restore what this Commitment covers. It keeps trying until the end." Honest, still not red.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="expiry">
+  <h2>The end of a Commitment</h2>
+  <div class="wf">
+    <div class="macwin dialog" style="max-width:380px;">
+      <div class="sbody" style="text-align:center; padding:28px 28px 20px;">
+        <svg width="34" height="34" viewBox="0 0 56 56" style="opacity:.9;"><rect fill="#2E523F" width="56" height="56" rx="13"/><ellipse fill="#F0EAD8" cx="28" cy="40.5" rx="15" ry="6.5"/><ellipse fill="#F0EAD8" cx="28" cy="29.5" rx="11" ry="5.5"/><ellipse fill="#F0EAD8" cx="28" cy="20" rx="7" ry="4.5"/></svg>
+        <h5 style="margin-top:10px;">Your Commitment ended.</h5>
+        <p class="lead" style="margin-bottom:0;">Those websites are available again.</p>
+      </div>
+      <div class="sfooter" style="justify-content:center;"><span class="btn">Done</span></div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>It waits for you.</b> Today the acknowledgment auto-dismisses after 8 seconds — possibly while an update alert fires over it. Here it stays until dismissed, and nothing else is allowed to interrupt the moment.</li>
+    <li>No stats, no streaks, no celebration — the cairn mark and two sentences. The same two sentences are the optional notification.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="menubar">
+  <h2>Menu bar</h2>
+  <p class="sub">A native menu in each state. Outlined cairn when idle, solid when active, hatched for setup and Degraded — with time beside it while a Commitment runs.</p>
+
+  <div class="wf">
+    <div class="wf-row">
+      <div>
+        <div class="mbicon" style="margin-bottom:8px;">▲ 2:14</div>
+        <div class="menupop">
+          <div class="menuhead"><div class="h"><span class="statusdot active"></span> Active · 2:14 remaining</div><div class="d">8 websites blocked · ends around 4:30 PM</div></div>
+          <div class="menurow">Add Websites…</div>
+          <div class="menurow">Extend…</div>
+          <div class="menusep"></div>
+          <div class="menurow hover">Open Retreat</div>
+          <div class="menurow">Settings… <span class="kbd">⌘,</span></div>
+          <div class="menusep"></div>
+          <div class="menurow">Quit Retreat <span class="kbd">⌘Q</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="mbicon" style="margin-bottom:8px;">△</div>
+        <div class="menupop">
+          <div class="menuhead"><div class="h"><span class="statusdot ready"></span> Ready</div><div class="d">Nothing is blocked right now.</div></div>
+          <div class="menurow">Start Commitment…</div>
+          <div class="menusep"></div>
+          <div class="menurow">Open Retreat</div>
+          <div class="menurow">Settings… <span class="kbd">⌘,</span></div>
+          <div class="menusep"></div>
+          <div class="menurow">Quit Retreat <span class="kbd">⌘Q</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="mbicon" style="margin-bottom:8px;">◮</div>
+        <div class="menupop">
+          <div class="menuhead deg"><div class="h">Can't verify blocking <span class="degtag">Degraded</span></div><div class="d">Your Commitment is still running · 2:14 remaining</div></div>
+          <div class="menurow">Add Websites…</div>
+          <div class="menurow">Extend…</div>
+          <div class="menusep"></div>
+          <div class="menurow">Open Retreat</div>
+          <div class="menurow">Settings… <span class="kbd">⌘,</span></div>
+          <div class="menusep"></div>
+          <div class="menurow">Quit Retreat <span class="kbd">⌘Q</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Quit exists.</b> Today the menu bar extra has no Quit, no About, no way out. Quitting during a Commitment shows the (single, escapable) quit dialog.</li>
+    <li><b>Strengthen actions are one click away</b> — today "View status &amp; strengthen" activates the app, opens the main window, then opens a modal on top of it.</li>
+    <li>The setup-state menu says "Finish setting up Retreat" once — not as headline, detail, and menu item simultaneously in a 300-pt popover.</li>
+    <li>Setup and Degraded need distinct glyph treatments (today they deliberately share the hatch) — e.g. hatch for Degraded, a small dot-badge for setup — since one asks for action and the other explicitly doesn't.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="settings">
+  <h2>Settings</h2>
+  <p class="sub">Two tabs. Each preference states its one caveat once.</p>
+  <div class="wf">
+    <div class="macwin sheet" style="max-width:460px;">
+      <div class="titlebar"><div class="lights"><i></i><i></i><i></i></div><div class="wtitle">Settings</div></div>
+      <div style="display:flex; justify-content:center; gap:4px; padding:8px 0; border-bottom:1px solid var(--wf-line); background:var(--wf-chrome); font-size:11.5px;">
+        <span style="padding:4px 14px; background:rgba(0,0,0,.07); border-radius:6px; font-weight:600;">General</span>
+        <span style="padding:4px 14px; color:var(--wf-muted);">About</span>
+      </div>
+      <div class="sbody">
+        <div class="choice" style="border:none; background:none;"><span class="cbox on"></span><div><b>Show Retreat in the menu bar</b></div></div>
+        <div class="choice" style="border:none; background:none;"><span class="cbox"></span><div><b>Open Retreat at login</b></div></div>
+        <p class="hint" style="margin:2px 0 18px 26px;">These change what you see — never what's blocked. A Commitment runs whether Retreat is open or not.</p>
+        <div class="choice" style="border:none; background:none;"><span class="cbox on"></span><div><b>Check for updates automatically</b></div></div>
+        <p class="hint" style="margin:2px 0 0 26px;">Updates found during a Commitment install after it ends.</p>
+        <p style="margin:10px 0 0 26px;"><span class="btn" style="font-size:12px;">Check Now</span> <span class="hint" style="margin-left:8px;">Last checked today, 9:02 AM</span></p>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>One shared caveat for the two visibility preferences</b> — today each toggle carries its own full-paragraph version of the same reassurance.</li>
+    <li><b>"Check Now" and a last-checked date</b> — today there is no manual update check anywhere in the app, and a staged update leaves no visible trace.</li>
+    <li>About keeps version, MIT license, source link, the resistance-boundary statement (its permanent home), and "Uninstall Retreat…".</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="dialogs">
+  <h2>Dialogs</h2>
+  <p class="sub">Standard alert chrome throughout. Each one earns its interruption; none repeats what another surface said.</p>
+
+  <div class="wf">
+    <div class="wf-row">
+      <div class="macwin dialog" style="max-width:360px;">
+        <div class="sbody">
+          <h5 style="font-size:14px;">Quit Retreat?</h5>
+          <p class="lead" style="margin-bottom:0;">Blocking continues until around 4:30 PM. Reopen any time to see status.</p>
+        </div>
+        <div class="sfooter"><span class="spacer"></span><span class="btn">Quit</span><span class="btn primary">Keep Open</span></div>
+      </div>
+      <div class="macwin dialog" style="max-width:360px;">
+        <div class="sbody">
+          <h5 style="font-size:14px;">Remove reddit.com?</h5>
+          <p class="lead" style="margin-bottom:0;">It stays blocked until around 4:30 PM — removing it changes future Commitments only.</p>
+        </div>
+        <div class="sfooter"><span class="spacer"></span><span class="btn">Cancel</span><span class="btn primary">Remove</span></div>
+      </div>
+    </div>
+    <div class="wf-row">
+      <div class="macwin dialog" style="max-width:360px;">
+        <div class="sbody">
+          <h5 style="font-size:14px;">Delete “Social”?</h5>
+          <p class="lead">Its 5 websites stay in your collection.</p>
+          <div class="choice" style="border:none; background:none; padding:0;"><span class="cbox"></span><span style="font-size:12.5px;">Also delete the 2 websites that are only in this group</span></div>
+        </div>
+        <div class="sfooter"><span class="spacer"></span><span class="btn">Cancel</span><span class="btn primary">Delete</span></div>
+      </div>
+      <div class="macwin dialog" style="max-width:360px;">
+        <div class="sbody">
+          <h5 style="font-size:14px;">Update ready</h5>
+          <p class="lead" style="margin-bottom:0;">Retreat 1.2 will install after your Commitment ends. Retreat asks before restarting.</p>
+        </div>
+        <div class="sfooter"><span class="btn plain" style="padding-left:0; font-size:12px;">Release Notes</span><span class="spacer"></span><span class="btn primary">OK</span></div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Quit:</b> both buttons reachable by keyboard (Return = Keep Open, ⌘Q again or Esc = Quit). Two sentences — today's version explains logout, restart, and reopening in one paragraph.</li>
+    <li><b>Remove-while-blocked</b> keeps its load-bearing warning in one bolded clause. Reversible removals (idle) get no dialog at all — just Undo (⌘Z), which the collection supports.</li>
+    <li><b>Delete group:</b> the opt-in checkbox stays; the meta-commentary ("Unchecked by default — you opt in to deletion.") goes. Shared-website survival is shown by the count in the checkbox label.</li>
+    <li><b>Update deferral:</b> title no longer promises an automatic install the body walks back. No orange icons on any of these — none of them is an error.</li>
+    <li><b>Uninstall</b> keeps its honest three-part sequence (refuse during Commitment with the end time; confirm naming what goes; report what came off). The Terminal step is presented as a copyable field inside the completion dialog — with the dialog staying open after Copy.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="closing">
+  <h2>What this adds up to</h2>
+  <p>The current app is honest but anxious — it repeats every promise until the repetition undermines the calm it's reaching for. The redesign trusts its own guarantees: <b>say the one-way rule once at the moment of commitment, name things by what they do, keep one status in one place, and let a full review — not ceremony — make the confirmation deliberate.</b> Every honest behavior — visible normalization, refusal over warning, the Degraded state, the 24-hour boundary, the supported uninstall — survives; only the narration goes.</p>
+  <p class="caveat">Numbers worth holding onto: onboarding drops from ~870 words to ~150; activation from four screens to two; the main window from four possible stacked banners to one status line; the strengthen flow from four irreversibility notices to one. All copy above is proposed draft, written to the canonical-language spirit (Commitment stays; Scope, End Time, and the component nouns retire from the UI). These wireframes deliberately depart from the ADR-derived ui-spec where it prescribed surface details — the underlying guarantees are all intact.</p>
+</section>
+
+</div>

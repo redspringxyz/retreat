@@ -5,7 +5,7 @@ import Testing
 
 @testable import Retreat
 
-/// The four-step onboarding flow (ticket 0012, ui-spec §6, ADR 0014).
+/// The three-step setup flow (ticket 0012, ADR 0014, ux-overhaul wireframes).
 ///
 /// The acceptance criteria are mostly *negative* — no skip anywhere, the gate
 /// cannot lift without a real pass, a stored position cannot outlive the state
@@ -43,7 +43,8 @@ struct OnboardingFlowTests {
         outcome: EnforcementTestOutcome = .passed,
         status: EnforcementStatus = .setupIncomplete,
         test: (any EnforcementTesting)? = nil,
-        recheckLinger: Duration = .seconds(60)
+        recheckLinger: Duration = .seconds(60),
+        approvedBeat: Duration = .zero
     ) -> Flow {
         let extensionApproval = StubSystemExtensionApproval(approval: systemExtension)
         let itemApproval = StubBackgroundItemApproval(approval: backgroundItem)
@@ -61,6 +62,7 @@ struct OnboardingFlowTests {
                 settings: openings,
                 launchAtLogin: launchAtLogin,
                 recheckLinger: recheckLinger,
+                approvedBeat: approvedBeat,
                 refreshEnforcement: { enforcement.status = .idle },
                 onClose: closes.record
             ),
@@ -101,17 +103,16 @@ struct OnboardingFlowTests {
 
     // MARK: - The gate: no way past the test
 
-    @Test("The flow cannot reach Done without a passing end-to-end test")
-    func doneIsUnreachableWithoutAPass() async {
+    @Test("The flow cannot finish without a passing end-to-end test")
+    func finishingIsUnreachableWithoutAPass() async {
         let flow = approvedFlow(outcome: .didNotPass(.connectionNotDropped))
         await flow.model.runEnforcementTestIfNeeded()
 
         #expect(flow.model.step == .enforcementTest)
-        #expect(!flow.model.canContinueFromTest)
+        #expect(!flow.model.canFinish)
 
         // Every forward-looking call there is, tried from a did-not-pass. None
         // of them is a way through.
-        flow.model.continueFromTest()
         flow.model.continueFromWelcome()
         flow.model.finish()
 
@@ -119,16 +120,13 @@ struct OnboardingFlowTests {
         #expect(flow.closes.count == 0)
     }
 
-    @Test("A passing test is what opens the last step, and nothing else is")
-    func aPassOpensTheLastStep() async {
+    @Test("A passing test is what makes the ready state finishable, and nothing else is")
+    func aPassOpensTheReadyState() async {
         let flow = approvedFlow()
         await flow.model.runEnforcementTestIfNeeded()
 
         #expect(flow.model.test == .passed)
-        #expect(flow.model.canContinueFromTest)
-
-        flow.model.continueFromTest()
-        #expect(flow.model.step == .done)
+        #expect(flow.model.canFinish)
 
         flow.model.finish()
         #expect(flow.closes.count == 1)
@@ -197,8 +195,8 @@ struct OnboardingFlowTests {
         #expect(flow.model.step == .enforcementTest)
     }
 
-    @Test("A daemon already holding a passing check resumes at the last step")
-    func aProvenMacResumesAtDone() {
+    @Test("A daemon already holding a passing check resumes straight onto the ready state")
+    func aProvenMacResumesAtReady() {
         let flow = flow(
             systemExtension: .approved,
             backgroundItem: .approved,
@@ -206,7 +204,11 @@ struct OnboardingFlowTests {
         )
         flow.model.begin()
 
-        #expect(flow.model.step == .done)
+        // The pass is the daemon's; the flow shows the ready state rather than
+        // re-proving what the daemon already holds.
+        #expect(flow.model.step == .enforcementTest)
+        #expect(flow.model.test == .passed)
+        #expect(flow.model.canFinish)
     }
 
     /// The resumption rule itself, over every combination — the ticket asks for
@@ -231,13 +233,12 @@ struct OnboardingFlowTests {
 
                 if approvals.allAreApproved {
                     #expect(unproven == .enforcementTest)
-                    #expect(proven == .done)
+                    #expect(proven == .enforcementTest)
                 } else {
-                    // Never Done, however recently something was proven: a
-                    // component that is no longer approved is the App Map's
-                    // "privileged components lost" re-entry.
+                    // Never the test step, however recently something was
+                    // proven: a component that is no longer approved is the
+                    // App Map's "privileged components lost" re-entry.
                     #expect(unproven == proven)
-                    #expect(unproven != .done)
                     #expect(unproven != .enforcementTest)
                 }
             }
@@ -260,6 +261,49 @@ struct OnboardingFlowTests {
         #expect(flow.model.step == .enforcementTest)
     }
 
+    /// The wireframes' "Both approved ✓" beat: with a real beat, the second
+    /// approval landing holds step 2 briefly rather than vanishing while the
+    /// person is still looking at System Settings.
+    @Test("The second approval holds a brief both-approved beat before advancing")
+    func theBothApprovedBeatHoldsBeforeAdvancing() async throws {
+        let flow = flow(approvedBeat: .milliseconds(1))
+        flow.model.begin()
+        flow.model.continueFromWelcome()
+
+        flow.systemExtension.approval = .approved
+        flow.backgroundItem.approval = .approved
+        flow.model.refreshApprovals()
+
+        // Still on the approvals, showing the beat…
+        #expect(flow.model.step == .installAndAuthorize)
+        #expect(flow.model.isShowingBothApproved)
+
+        // …and then the flow moves on its own.
+        try await pollUntil { flow.model.step == .enforcementTest }
+    }
+
+    /// An approval revoked during the beat cancels the advance it scheduled —
+    /// the step must never land on the test with a component that is gone.
+    @Test("Losing an approval during the beat cancels the advance")
+    func losingAnApprovalDuringTheBeatCancelsTheAdvance() async throws {
+        let flow = flow(approvedBeat: .milliseconds(1))
+        flow.model.begin()
+        flow.model.continueFromWelcome()
+
+        flow.systemExtension.approval = .approved
+        flow.backgroundItem.approval = .approved
+        flow.model.refreshApprovals()
+        #expect(flow.model.isShowingBothApproved)
+
+        flow.backgroundItem.approval = .waiting
+        flow.model.refreshApprovals()
+        #expect(!flow.model.isShowingBothApproved)
+
+        // Give the cancelled beat every chance to fire wrongly.
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(flow.model.step == .installAndAuthorize)
+    }
+
     @Test("The extension's own observer flips the row without the checklist being polled")
     func theExtensionObserverFlipsTheRow() async throws {
         let flow = flow(systemExtension: .waiting, backgroundItem: .approved)
@@ -277,8 +321,7 @@ struct OnboardingFlowTests {
     func revokingAnApprovalReEntersAtStepTwo() async {
         let flow = approvedFlow()
         await flow.model.runEnforcementTestIfNeeded()
-        flow.model.continueFromTest()
-        #expect(flow.model.step == .done)
+        #expect(flow.model.canFinish)
 
         flow.backgroundItem.approval = .waiting
         flow.model.refreshApprovals()
@@ -539,7 +582,7 @@ struct OnboardingFlowTests {
 
             #expect(try #require(flow.model.test.obstacle) == obstacle)
             #expect(!OnboardingCopy.cause(obstacle).isEmpty)
-            #expect(!flow.model.canContinueFromTest)
+            #expect(!flow.model.canFinish)
         }
     }
 
@@ -600,7 +643,6 @@ struct OnboardingFlowTests {
     func launchAtLoginIsOffByDefault() async {
         let flow = approvedFlow()
         await flow.model.runEnforcementTestIfNeeded()
-        flow.model.continueFromTest()
 
         #expect(flow.model.offersLaunchAtLogin)
         #expect(!flow.model.launchesAtLogin)

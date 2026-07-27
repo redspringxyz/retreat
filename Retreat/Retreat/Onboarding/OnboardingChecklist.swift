@@ -12,61 +12,34 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
 
     var id: PrivilegedComponent { component }
 
+    /// Named by what it does. The macOS jargon — "system extension",
+    /// "background item" — appears only inside System Settings, where macOS
+    /// owns it.
     var label: String {
         switch component {
-        case .systemExtension: "System extension"
-        case .backgroundItem: "Background item"
+        case .systemExtension: "Website blocking"
+        case .backgroundItem: "Background protection"
         }
     }
 
-    /// The row's second line: what is true, and where the person is if they are
-    /// not here.
+    /// The row's second line: where the approval stands, in as few words as it
+    /// takes. The where-to-look detail lives behind "Approval not appearing?".
     var detail: String {
         switch approval {
-        case .approved:
-            switch component {
-            case .systemExtension: "Approved — the part that blocks Websites is installed."
-            case .backgroundItem: "Approved — the part that keeps Commitments running can start."
-            }
-        case .waiting:
-            // Both approvals live in one pane on macOS 15, so both rows name it
-            // — and then name the row within it, because "Login Items &
-            // Extensions" is a long pane to arrive at without knowing what to
-            // look for.
-            switch component {
-            case .systemExtension:
-                "Waiting for approval in System Settings ▸ General ▸ Login Items & Extensions ▸ "
-                    + "Network Extensions."
-            case .backgroundItem:
-                "Waiting for approval in System Settings ▸ General ▸ Login Items & Extensions ▸ "
-                    + "Allow in the Background."
-            }
-        case .notRequested:
-            switch component {
-            case .systemExtension:
-                "Retreat asks macOS for this as soon as this step opens."
-            case .backgroundItem:
-                "Retreat registers this with macOS as soon as this step opens."
-            }
-        case .needsRecovery:
-            "Needs a hand — the fix is below."
+        case .approved: "Approved"
+        case .waiting: "Waiting for approval…"
+        case .notRequested: "Retreat asks macOS in a moment."
+        case .needsRecovery: "Not approved yet — see “\(OnboardingCopy.approvalHelp)” below."
         }
     }
 
     var isApproved: Bool { approval.isApproved }
 
-    /// Whether the row shows the live badge. Only while waiting: a badge on an
-    /// approved row would suggest something is still in motion.
-    var isWatching: Bool { approval.isWatching }
-
-    /// What the badge says, or `nil` when there is nothing to watch for.
-    var watchingBadge: String? { isWatching ? "watching…" : nil }
-
     /// Spoken as one sentence, so VoiceOver hears the state rather than a green
     /// circle it cannot see.
     var accessibilityLabel: String { "\(label). \(detail)" }
 
-    var everyLine: [String] { [label, detail, accessibilityLabel] + [watchingBadge].compactMap { $0 } }
+    var everyLine: [String] { [label, detail, accessibilityLabel] }
 }
 
 /// The denied/stuck recovery panel (Hard States wireframe A2, App Map decision
@@ -87,17 +60,17 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
         switch obstacle {
         case .notAllowed:
             switch component {
-            case .systemExtension: "macOS didn’t allow the system extension"
-            case .backgroundItem: "macOS didn’t allow Retreat’s background item"
+            case .systemExtension: "macOS didn’t allow website blocking"
+            case .backgroundItem: "macOS didn’t allow background protection"
             }
         case .appNotInApplications:
             "Retreat needs to be in your Applications folder"
         case .extensionNotFound:
-            "macOS couldn’t find Retreat’s system extension"
+            "macOS couldn’t find Retreat’s website blocking"
         case .registrationNotFound:
-            "macOS has no record of Retreat’s background item"
+            "macOS has no record of Retreat’s background protection"
         case .restartRequired:
-            "Restart to finish installing the system extension"
+            "Restart to finish installing website blocking"
         case .unattributed:
             "macOS didn’t complete the approval"
         }
@@ -112,20 +85,20 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
                 + "gives it, or a device-management profile is restricting what this Mac may "
                 + "install."
         case .appNotInApplications:
-            "macOS only installs a system extension from an app in the Applications folder, so "
+            "macOS only installs website blocking from an app in the Applications folder, so "
                 + "Retreat hasn’t asked yet. Nothing has gone wrong — it just can’t ask from where "
                 + "it is running."
         case .extensionNotFound(let code):
-            "The system extension ships inside Retreat, and macOS still reported it as not found "
+            "Website blocking ships inside Retreat, and macOS still reported it as not found "
                 + "(code \(code)). Retreat can’t see why from here, so it won’t guess at a reason."
         case .registrationNotFound:
-            "The background item ships inside Retreat, and macOS still reports no usable record "
-                + "of it. That can happen when an earlier install from this developer left one "
-                + "behind. Retreat can’t tell from here, so it won’t say which."
+            "Background protection ships inside Retreat, and macOS still reports no usable "
+                + "record of it. That can happen when an earlier install from this developer left "
+                + "one behind. Retreat can’t tell from here, so it won’t say which."
         case .restartRequired:
-            "macOS has accepted Retreat’s system extension and will finish installing it the next "
-                + "time this Mac starts up. Until then Retreat can’t block anything, so it can’t "
-                + "prove anything yet."
+            "macOS has accepted Retreat’s website blocking and will finish installing it the "
+                + "next time this Mac starts up. Until then Retreat can’t block anything, so it "
+                + "can’t prove anything yet."
         case .unattributed(let code):
             "Retreat can’t name the reason this time. macOS reported code \(code), which doesn’t "
                 + "map to anything Retreat knows how to explain."

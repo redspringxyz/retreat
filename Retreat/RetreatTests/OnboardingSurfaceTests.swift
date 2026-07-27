@@ -192,16 +192,19 @@ struct OnboardingSurfaceTests {
         }
     }
 
-    /// The badge is the visible sign that Retreat is watching rather than
-    /// waiting to be told. It belongs to exactly one state.
-    @Test("Only a waiting row watches")
-    func onlyWaitingRowsWatch() {
-        for component in PrivilegedComponent.allCases {
-            for approval in PrivilegedComponentApproval.allSampleApprovals {
-                let row = PrivilegedComponentRow(component: component, approval: approval)
-                #expect(row.isWatching == (approval == .waiting))
-                #expect((row.watchingBadge != nil) == (approval == .waiting))
-            }
+    /// The rows are named by what they do — the macOS jargon appears only
+    /// inside System Settings, where macOS owns it (ux-overhaul wireframes).
+    @Test("The rows say what the components do, not what macOS calls them")
+    func rowsAreNamedByWhatTheyDo() {
+        let blocking = PrivilegedComponentRow(component: .systemExtension, approval: .waiting)
+        let protection = PrivilegedComponentRow(component: .backgroundItem, approval: .waiting)
+
+        #expect(blocking.label == "Website blocking")
+        #expect(protection.label == "Background protection")
+
+        for row in [blocking, protection] {
+            #expect(!row.label.localizedCaseInsensitiveContains("extension"))
+            #expect(!row.label.localizedCaseInsensitiveContains("item"))
         }
     }
 
@@ -400,10 +403,6 @@ struct OnboardingSurfaceTests {
         #expect(cause != OnboardingCopy.cause(.inconclusive))
         #expect(cause != OnboardingCopy.cause(.connectionNotDropped))
 
-        // And the step says why a Commitment needs the network at all, rather
-        // than leaving someone to discover it at the moment of activation.
-        #expect(OnboardingCopy.testNeedsNetwork.contains("Commitment"))
-        #expect(OnboardingCopy.doneChecksBeforeEveryCommitment.contains("Commitment"))
     }
 
     @Test("Every cause is a distinct sentence — no two obstacles share copy")
@@ -504,17 +503,16 @@ struct OnboardingSurfaceTests {
         #expect(refused.steps.contains { $0.contains("ⓘ next to Network Extensions") })
     }
 
-    /// Both rows name the pane *and* the row inside it, because "Login Items &
+    /// The where-to-look detail lives behind "Approval not appearing?" now,
+    /// and it names the pane *and* both rows inside it, because "Login Items &
     /// Extensions" is a long pane to arrive at not knowing what to look for.
-    @Test("A watching row says where in System Settings the approval is")
-    func aWatchingRowNamesThePlaceWithinThePane() {
-        let extensionRow = PrivilegedComponentRow(component: .systemExtension, approval: .waiting)
-        let itemRow = PrivilegedComponentRow(component: .backgroundItem, approval: .waiting)
+    @Test("The approval help says where in System Settings the approvals are")
+    func theApprovalHelpNamesThePlaceWithinThePane() {
+        let help = OnboardingCopy.approvalHelpWaiting
 
-        #expect(extensionRow.detail.contains("Login Items & Extensions"))
-        #expect(extensionRow.detail.contains("Network Extensions"))
-        #expect(itemRow.detail.contains("Login Items & Extensions"))
-        #expect(itemRow.detail.contains("Allow in the Background"))
+        #expect(help.contains("Login Items & Extensions"))
+        #expect(help.contains("Network Extensions"))
+        #expect(help.contains("Allow in the Background"))
     }
 
     /// The acknowledgment "Try again" leaves behind is a report, and the two
@@ -572,26 +570,23 @@ struct OnboardingSurfaceTests {
         }
     }
 
-    @Test("The window title carries the step counter, and only four steps exist")
-    func theTitleCarriesTheStep() {
-        #expect(OnboardingCopy.windowTitle(step: .welcome) == "Set up Retreat — 1 of 4")
-        #expect(OnboardingCopy.windowTitle(step: .done) == "Set up Retreat — 4 of 4")
-        #expect(OnboardingStep.count == 4)
-        #expect(OnboardingStep.allCases.map(\.number) == [1, 2, 3, 4])
+    @Test("One title for the whole flow, and only three steps exist")
+    func oneTitleThreeSteps() {
+        #expect(OnboardingCopy.windowTitle == "Set Up Retreat")
+        #expect(OnboardingStep.count == 3)
+        #expect(OnboardingStep.allCases.map(\.number) == [1, 2, 3])
     }
 
-    /// The welcome has to say the three things ui-spec §6.1 asks for, including
-    /// the boundary story 63 exists for. A welcome that skipped it would be the
-    /// product claiming more than ADR 0001 allows.
+    /// The welcome keeps the honesty boundary as one clause (ADR 0001) — the
+    /// full statement lives in Settings ▸ About. A welcome that dropped the
+    /// clause would be the product claiming more than ADR 0001 allows.
     @Test("The welcome states the resistance boundary in plain language")
     func theWelcomeStatesTheBoundary() {
-        let boundary = OnboardingCopy.boundaryBody
+        let boundary = OnboardingCopy.boundaryFact
 
         #expect(boundary.contains("erasing macOS"))
-        #expect(boundary.contains("Recovery Mode"))
-        #expect(boundary.contains("device-management"))
-        #expect(OnboardingCopy.oneWayBody.contains("stopped early"))
-        #expect(OnboardingCopy.commitmentBody.contains("End Time"))
+        #expect(boundary.contains("Recovery"))
+        #expect(OnboardingCopy.oneWayFact.contains("stopped early"))
     }
 }
 

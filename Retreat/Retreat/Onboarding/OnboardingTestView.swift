@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Step 3 — ADR 0014's end-to-end enforcement test: running, passed, and
-/// didn't-pass (ui-spec §6 step 3, Hard States wireframe B1–B3).
+/// Step 3 — ADR 0014's end-to-end enforcement test: running, ready, and
+/// didn't-pass (ux-overhaul wireframes, Setup step 3).
 ///
 /// The gate the whole product hangs off. Note what is not on any of these
-/// states: no Skip, no Continue anyway, no "I'll do this later". The only
-/// forward control appears on a pass, and the only controls on a didn't-pass
-/// run the check again or go back to the approvals.
+/// states: no Skip, no Continue anyway, no "I'll do this after". The pass and
+/// the completion moment are one screen — the test's success *is* setup being
+/// done — and the only controls on a didn't-pass run the check again or go
+/// back to the approvals.
 struct OnboardingTestView: View {
     @Bindable var model: OnboardingModel
 
@@ -17,7 +18,7 @@ struct OnboardingTestView: View {
             // above an empty bar would imply one.
             OnboardingStepLayout { running }
         case .passed:
-            OnboardingStepLayout { passed } footer: { passedFooter }
+            OnboardingStepLayout { ready } footer: { readyFooter }
         case .didNotPass(let obstacle):
             OnboardingStepLayout { didNotPass(obstacle) } footer: { didNotPassFooter }
         }
@@ -26,150 +27,143 @@ struct OnboardingTestView: View {
     // MARK: - Running
 
     private var running: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             ProgressView()
                 .controlSize(.large)
-                .padding(.top, 18)
+                .padding(.top, 14)
 
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 Text(OnboardingCopy.testTitle)
-                    .font(.system(size: 19, weight: .bold))
+                    .font(.title3.bold())
                 Text(OnboardingCopy.testBody)
-                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            VStack(alignment: .leading, spacing: 6) {
-                logLine(OnboardingCopy.testLogFilterEngaged, systemImage: "checkmark", isDone: true)
-                logLine(OnboardingCopy.testLogProbing, systemImage: "circle.dotted", isDone: false)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
-
-            networkNote
         }
         .frame(maxWidth: .infinity)
+        .padding(.bottom, 10)
     }
 
-    private func logLine(_ text: String, systemImage: String, isDone: Bool) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(isDone ? Color.green : Color.accentColor)
-                .frame(width: 14)
-            Text(text)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
+    // MARK: - Ready
 
-    // MARK: - Passed
-
-    private var passed: some View {
+    /// The pass and "done" merged: the test's success is the completion moment.
+    private var ready: some View {
         VStack(spacing: 16) {
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(Color.green)
-                .padding(.top, 18)
-                .accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Image(systemName: "checkmark.circle")
+                    .font(.system(.largeTitle, weight: .light))
+                    .foregroundStyle(Color.green)
+                    .padding(.top, 8)
+                    .accessibilityHidden(true)
 
-            VStack(spacing: 8) {
-                Text(OnboardingCopy.testPassedTitle)
-                    .font(.system(size: 19, weight: .bold))
-                Text(OnboardingCopy.testPassedBody)
-                    .font(.system(size: 13))
+                Text(OnboardingCopy.readyTitle)
+                    .font(.title3.bold())
+                Text(OnboardingCopy.readyBody)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity)
 
-            networkNote
+            if model.offersLaunchAtLogin {
+                openAtLogin
+            }
         }
-        .frame(maxWidth: .infinity)
     }
 
-    private var passedFooter: some View {
+    /// Off by default, and framed as what it is: a visibility choice that
+    /// cannot touch enforcement (story 66).
+    private var openAtLogin: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(OnboardingCopy.openAtLogin, isOn: $model.launchesAtLogin)
+                .toggleStyle(.checkbox)
+            Text(OnboardingCopy.openAtLoginNote)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 20)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let problem = model.launchAtLoginProblem {
+                Text(problem)
+                    .font(.callout)
+                    .foregroundStyle(DegradedStyle.tint)
+                    .padding(.leading, 20)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    private var readyFooter: some View {
         HStack {
             Spacer(minLength: 8)
-            Button(OnboardingCopy.continueTitle, action: model.continueFromTest)
+            Button(OnboardingCopy.readyDone, action: model.finish)
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!model.canContinueFromTest)
         }
     }
 
     // MARK: - Didn't pass
 
+    /// One plain sentence and Try Again; the diagnostic detail waits behind a
+    /// disclosure rather than standing as a console printout.
     private func didNotPass(_ obstacle: EnforcementTestObstacle) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.circle")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(DegradedStyle.tint)
-                .padding(.top, 12)
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(spacing: 6) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.system(.largeTitle, weight: .light))
+                    .foregroundStyle(DegradedStyle.tint)
+                    .padding(.top, 8)
+                    .accessibilityHidden(true)
 
-            VStack(spacing: 8) {
                 Text(OnboardingCopy.testDidNotPassTitle)
-                    .font(.system(size: 19, weight: .bold))
-                Text(OnboardingCopy.testDidNotPassBody)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .font(.title3.bold())
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity)
 
-            // Evidence-backed, and never invented: every case of
-            // ``EnforcementTestObstacle`` maps to something ticket 0007
-            // actually observed.
-            VStack(alignment: .leading, spacing: 6) {
-                Text(OnboardingCopy.likelyCauseHeading)
-                    .font(.system(size: 10, design: .monospaced))
-                    .tracking(0.8)
-                    .foregroundStyle(.tertiary)
-                Text(OnboardingCopy.cause(obstacle))
-                    .font(.system(size: 12.5))
-                    .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup(OnboardingCopy.detailsHandle) {
+                VStack(alignment: .leading, spacing: 8) {
+                    // Evidence-backed, and never invented: every case of
+                    // ``EnforcementTestObstacle`` maps to something ticket 0007
+                    // actually observed.
+                    Text(OnboardingCopy.cause(obstacle))
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                // The numbered fix, in the same shape the approval recovery
-                // panels use, for the one obstacle whose remedy is a sequence
-                // (issue #79). Present only when there is one: a heading over
-                // an empty list would promise a fix Retreat does not have.
-                fixSteps(for: obstacle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(EdgeInsets(top: 13, leading: 15, bottom: 13, trailing: 15))
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
-
-            if obstacle == .networkUnavailable {
-                networkNote
+                    fixSteps(for: obstacle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 6)
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
+    /// The numbered fix, for the one obstacle whose remedy is a sequence
+    /// (issue #79). Present only when there is one: a heading over an empty
+    /// list would promise a fix Retreat does not have.
     @ViewBuilder
     private func fixSteps(for obstacle: EnforcementTestObstacle) -> some View {
         let steps = OnboardingCopy.steps(for: obstacle)
         if !steps.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(OnboardingCopy.fixStepsHeading)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .top, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(index + 1).")
-                            .font(.system(size: 12.5, design: .monospaced))
+                            .font(.callout.monospacedDigit())
                             .foregroundStyle(.tertiary)
                         Text(step)
-                            .font(.system(size: 12.5))
+                            .font(.callout)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
         }
     }
 
@@ -184,19 +178,6 @@ struct OnboardingTestView: View {
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-        }
-    }
-
-    /// The amended ADR 0017 in one paragraph: this step needs the network, and
-    /// so does starting a Commitment, because the same check runs first every
-    /// time. Said on every state of this step rather than only on the offline
-    /// failure, so it reads as how Retreat works rather than as an excuse.
-    private var networkNote: some View {
-        OnboardingNote(systemImage: "wifi") {
-            Text(OnboardingCopy.testNeedsNetwork)
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
