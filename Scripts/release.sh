@@ -43,6 +43,15 @@
 #
 # CI never runs this. CI builds with CODE_SIGNING_ALLOWED=NO and signs nothing.
 
+# Every verification below reads a tool's output through a pipe, and `pipefail`
+# on the next line makes that a trap: a consumer that stops reading early —
+# `grep -q`, `head`, `grep -m1` — kills the producer with SIGPIPE, the pipeline's
+# status becomes 141, and `||` reads that as "the check did not pass". It fired
+# on a correct build (issue #86): the wrapper's `Identifier=` is line 2 of
+# codesign's 14, so `grep -q` matched, exited, and the check failed *because* it
+# matched. So every check here consumes all of its input — `grep … >/dev/null`
+# rather than `grep -q`, `sed -n '1p'` rather than `head -1`. DistributionTests
+# holds every script in Scripts/ to it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -123,9 +132,14 @@ say "Preflight"
 if [[ -n "${RETREAT_SIGNING_IDENTITY:-}" ]]; then
 	IDENTITY="$RETREAT_SIGNING_IDENTITY"
 else
+	# `sed -n '1s/…/p'` rather than `head -1`: sed reads to the end of its input,
+	# so the greps ahead of it finish writing instead of dying of SIGPIPE (issue
+	# #86). `|| true` is what lets the message below be reached at all — with no
+	# matching identity the greps exit 1, and under `set -e` a failed command
+	# substitution ends the script without saying what was missing.
 	IDENTITY="$(security find-identity -v -p codesigning |
 		grep "Developer ID Application" | grep "$TEAM_ID" |
-		head -1 | sed -E 's/.*"(.*)"$/\1/')"
+		sed -E -n '1s/.*"(.*)"$/\1/p' || true)"
 fi
 if [[ -z "${IDENTITY:-}" ]]; then
 	note_missing "a \"Developer ID Application: … ($TEAM_ID)\" signing identity in the keychain.
@@ -227,7 +241,9 @@ VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/
 BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist")"
 echo "  Retreat $VERSION ($BUILD_NUMBER)"
 
-SYSTEM_EXTENSION="$(find "$APP/Contents/Library/SystemExtensions" -maxdepth 1 -name '*.systemextension' | head -1)"
+# `sed -n '1p'`, not `head -1`, for the reason given beside `set -o pipefail`:
+# head stops reading at the first line and find dies of SIGPIPE (issue #86).
+SYSTEM_EXTENSION="$(find "$APP/Contents/Library/SystemExtensions" -maxdepth 1 -name '*.systemextension' | sed -n '1p')"
 [[ -n "$SYSTEM_EXTENSION" ]] || fail "no system extension inside the archived app — the Embed System Extensions phase did not run."
 DAEMON_WRAPPER="$APP/$DAEMON_WRAPPER_PATH"
 DAEMON="$APP/$DAEMON_EXECUTABLE_PATH"
@@ -332,26 +348,27 @@ sign "$APP" "$APP_ENTITLEMENTS"
 
 say "Verifying the signature"
 codesign --verify --deep --strict --verbose=2 "$APP"
-codesign --display --entitlements :- "$APP" 2>/dev/null | grep -q 'system-extension.install' ||
+codesign --display --entitlements :- "$APP" 2>/dev/null |
+	grep 'system-extension.install' >/dev/null ||
 	fail "the signed app is missing com.apple.developer.system-extension.install."
 # The container app needs the Network Extension entitlement too, not just the
 # extension: without it sysextd refuses every activation by policy and logs a
 # misleading complaint about /Applications. Issue #60, Apple DTS thread 737894.
 codesign --display --entitlements :- "$APP" 2>/dev/null |
-	grep -q 'content-filter-provider-systemextension' ||
+	grep 'content-filter-provider-systemextension' >/dev/null ||
 	fail "the signed app is missing the -systemextension entitlement value. The
        container app of a Network Extension system extension must carry it or no
        activation can ever succeed — see issue #60 and
        Entitlements/DeveloperID/Retreat.entitlements."
 codesign --display --entitlements :- "$SYSTEM_EXTENSION" 2>/dev/null |
-	grep -q 'content-filter-provider-systemextension' ||
+	grep 'content-filter-provider-systemextension' >/dev/null ||
 	fail "the signed system extension is missing the -systemextension entitlement value."
 # Read off the *executable inside the wrapper*, which is the code AMFI checks and
 # the code NEFilterManager asks about. Reading the wrapper directory would answer
 # the same question by inference; this answers it about the file that runs.
 if [[ "$DAEMON_NETWORK_EXTENSION" == "1" ]]; then
 	codesign --display --entitlements :- "$DAEMON" 2>/dev/null |
-		grep -q 'content-filter-provider-systemextension' ||
+		grep 'content-filter-provider-systemextension' >/dev/null ||
 		fail "the wrapped daemon executable is missing the -systemextension entitlement value.
        The daemon arms and disarms the content filter through NEFilterManager
        (ADR 0014), and a root process without this entitlement cannot: observed
@@ -365,7 +382,8 @@ else
 	echo "  entitlements present on the app and the extension."
 	echo "  (the daemon was signed without the Network Extension entitlement — it cannot arm the filter)"
 fi
-codesign --display --verbose=2 "$DAEMON_WRAPPER" 2>&1 | grep -q "^Identifier=$DAEMON_BUNDLE_ID\$" ||
+codesign --display --verbose=2 "$DAEMON_WRAPPER" 2>&1 |
+	grep "^Identifier=$DAEMON_BUNDLE_ID\$" >/dev/null ||
 	fail "the signed daemon wrapper does not identify itself as $DAEMON_BUNDLE_ID.
        The embedded profile is minted for that App ID and authorizes nothing else."
 
