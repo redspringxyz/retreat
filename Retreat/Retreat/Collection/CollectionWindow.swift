@@ -163,9 +163,13 @@ struct CollectionWindow: View {
                     Text(reason)
                         .foregroundStyle(.secondary)
                 } else {
-                    StatusDot(tone: .ready)
-                    Text("Ready")
-                        .fontWeight(.medium)
+                    // The dot and its word are one mark — status is color +
+                    // word together, so they sit tighter than the bar's items.
+                    HStack(spacing: 6) {
+                        StatusDot(tone: .ready)
+                        Text("Ready")
+                            .fontWeight(.medium)
+                    }
                 }
                 Button(viewModel.startCommitmentTitle, action: onStartCommitment)
                     .buttonStyle(.borderedProminent)
