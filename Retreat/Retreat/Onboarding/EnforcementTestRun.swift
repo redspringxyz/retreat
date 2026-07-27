@@ -139,16 +139,31 @@ struct DaemonEnforcementTest: EnforcementTesting {
     /// over evidence without a Mac that has a daemon registered.
     private let backgroundItem: @Sendable () -> BackgroundItemStartupEvidence
 
+    /// The one repair the app may try itself: re-bootstrap the registration
+    /// when the evidence warrants it (issue #93,
+    /// ``BackgroundItemStartupEvidence/warrantsRebootstrap(after:)``).
+    ///
+    /// The mechanism is injected rather than called statically so the rules
+    /// about *when* Retreat bounces its own daemon — the part the gate exists
+    /// for — can be tested without a Mac that will register a root daemon.
+    private let rebootstrap: @Sendable () async -> Void
+
     init(
         authority: any CommitmentAuthorityClient,
         now: @escaping @Sendable () -> Date = { .now },
         backgroundItem: @escaping @Sendable () -> BackgroundItemStartupEvidence = {
             .detected()
+        },
+        rebootstrap: @escaping @Sendable () async -> Void = {
+            // Best-effort: a refusal from SMAppService falls through, after
+            // the retry, to the honestly named state.
+            do { try DaemonRegistration.rebootstrap() } catch {}
         }
     ) {
         self.authority = authority
         self.now = now
         self.backgroundItem = backgroundItem
+        self.rebootstrap = rebootstrap
     }
 
     func runEnforcementTest() async -> EnforcementTestOutcome {
@@ -156,9 +171,31 @@ struct DaemonEnforcementTest: EnforcementTesting {
             let status = try await authority.validateEnforcement()
             return Self.outcome(for: status.readiness, asOf: now())
         } catch {
-            return .didNotPass(
-                Self.obstacle(for: DaemonError.mapping(error), evidence: backgroundItem())
-            )
+            let firstFailure = DaemonError.mapping(error)
+            let evidence = backgroundItem()
+            guard evidence.warrantsRebootstrap(after: firstFailure) else {
+                return .didNotPass(Self.obstacle(for: firstFailure, evidence: evidence))
+            }
+
+            // One attempt, then the same bounded check again (issue #93). The
+            // retry runs whether or not the attempt landed: asking again is
+            // cheap and bounded (issue #76), a passing answer here means the
+            // person never sees the failure state at all, and the retry is
+            // what makes the copy's "asked again" true on every path that
+            // shows it.
+            await rebootstrap()
+            do {
+                let status = try await authority.validateEnforcement()
+                return Self.outcome(for: status.readiness, asOf: now())
+            } catch {
+                // Still nothing. Fall through to the named state, read from
+                // fresh evidence — the attempt itself can have moved the
+                // registration, and an approval that dropped back to waiting
+                // reads differently, and honestly.
+                return .didNotPass(
+                    Self.obstacle(for: DaemonError.mapping(error), evidence: backgroundItem())
+                )
+            }
         }
     }
 

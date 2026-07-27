@@ -25,6 +25,15 @@ struct OnboardingApprovalsView: View {
                     }
                 }
 
+                // The one macOS ask this checklist cannot watch for: the
+                // filter-content consent alert is raised by the daemon's first
+                // configuration save, on macOS's schedule, and Allow is
+                // required. Said here so it arrives expected (issue #93).
+                Text(OnboardingCopy.approvalsFilterAlertComing)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 // Inline, under the rows, never a sheet over them: the App Map's
                 // dialog inventory gives this state "inline recovery paths only",
                 // and the checklist has to stay readable — the other component

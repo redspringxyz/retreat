@@ -112,10 +112,46 @@ public enum DaemonRegistration {
         try service.register()
     }
 
-    // Deliberately absent: unregistration. Removing enforcement components is
-    // the supported uninstaller's job, and it must refuse while a Commitment is
-    // active (story 61) — so that call belongs behind that refusal, not in the
-    // module every presentation process links.
+    /// Re-registers the daemon in one motion — unregister, then register — so
+    /// launchd rebuilds the Background Task Management record and bootstraps
+    /// the daemon it names (issue #93).
+    ///
+    /// A plain uninstall → reinstall can leave that record *approved* while
+    /// the daemon is never bootstrapped: `SMAppService` reports `enabled`, the
+    /// program is on disk, and launchd starts nothing (issue #93's log
+    /// timeline). Toggling the background item off and on in System Settings
+    /// cleared it, and this call is the app-side equivalent of that toggle.
+    /// `register()` alone is not: nothing documents it re-bootstrapping a
+    /// registration that already reads `enabled` — `enabled` is exactly the
+    /// answer that hid issue #79 — so the unregister half is what makes the
+    /// system let go of the stalled record before the register half rebuilds
+    /// it.
+    ///
+    /// The unregister's own failure is deliberately swallowed: the register
+    /// that follows is the half that matters, and it throws for itself. A
+    /// throw from here means the attempt is not known to have changed
+    /// anything, and the caller falls back to naming the state honestly
+    /// (`BackgroundItemStartupEvidence` in the app target). If the unregister
+    /// lands and the register does not, ``state`` reads ``State/notRegistered``
+    /// — a state onboarding's approval source already re-registers from on its
+    /// next request, so nothing is left quietly removed.
+    ///
+    /// **Who may call this.** Only the two failure paths that gate it on the
+    /// daemon being unreachable — `warrantsRebootstrap(after:)` on the app's
+    /// startup evidence carries the reasoning, which is the same reasoning
+    /// that keeps bare unregistration out of this module (below).
+    public static func rebootstrap() throws {
+        try? service.unregister()
+        try service.register()
+    }
+
+    // Deliberately absent: bare unregistration. Removing enforcement
+    // components is the supported uninstaller's job, and it must refuse while
+    // a Commitment is active (story 61) — so that call belongs behind that
+    // refusal, not in the module every presentation process links.
+    // ``rebootstrap()`` is not that call: it exists to bring a daemon *up*,
+    // re-registers in the same motion, and its callers gate it on the daemon
+    // being unreachable (issue #93).
     //
     // Ticket 0016 put it in the app target, in `SMAppServiceDaemonUnregistration`,
     // reachable only through `UninstallCoordinator`, which asks

@@ -43,16 +43,34 @@ nonisolated struct DaemonEnforcementReadinessChecker: EnforcementReadinessChecki
     /// component that just spoke to it.
     private let backgroundItem: @Sendable () -> BackgroundItemStartupEvidence
 
+    /// The one repair the app may try itself: re-bootstrap the registration
+    /// when the evidence warrants it (issue #93,
+    /// ``BackgroundItemStartupEvidence/warrantsRebootstrap(after:)``).
+    ///
+    /// Safe to reach from here because this path *is* the refusal: an attempt
+    /// happens only after the daemon failed to answer the readiness check, so
+    /// no activation happened and none can until a fresh answer arrives — the
+    /// gate's reasoning, in full, sits on `warrantsRebootstrap(after:)`.
+    /// Injected rather than called statically so the decision can be tested
+    /// without a Mac that will register a root daemon.
+    private let rebootstrap: @Sendable () async -> Void
+
     init(
         authority: any CommitmentAuthorityClient,
         now: @escaping @Sendable () -> Date = { .now },
         backgroundItem: @escaping @Sendable () -> BackgroundItemStartupEvidence = {
             .detected()
+        },
+        rebootstrap: @escaping @Sendable () async -> Void = {
+            // Best-effort: a refusal from SMAppService falls through, after
+            // the retry, to the honestly named state.
+            do { try DaemonRegistration.rebootstrap() } catch {}
         }
     ) {
         self.authority = authority
         self.now = now
         self.backgroundItem = backgroundItem
+        self.rebootstrap = rebootstrap
     }
 
     func checkReadiness() async -> EnforcementReadiness {
@@ -62,9 +80,26 @@ nonisolated struct DaemonEnforcementReadinessChecker: EnforcementReadinessChecki
         } catch {
             // Unreachable, or reached and not trusted. Both are refusals, and
             // the copy must not conflate them (ui-spec §2).
-            return .notReady(
-                Self.cause(for: DaemonError.mapping(error), evidence: backgroundItem())
-            )
+            let firstFailure = DaemonError.mapping(error)
+            let evidence = backgroundItem()
+            guard evidence.warrantsRebootstrap(after: firstFailure) else {
+                return .notReady(Self.cause(for: firstFailure, evidence: evidence))
+            }
+
+            // One attempt, then the same bounded check again (issue #93). A
+            // fresh answer here proceeds as any other readiness answer would —
+            // the person never sees the failure state; a second silence is
+            // named from fresh evidence, because the attempt itself can have
+            // moved the registration.
+            await rebootstrap()
+            do {
+                let status = try await authority.validateEnforcement()
+                return Self.readiness(for: status.readiness, asOf: now())
+            } catch {
+                return .notReady(
+                    Self.cause(for: DaemonError.mapping(error), evidence: backgroundItem())
+                )
+            }
         }
     }
 

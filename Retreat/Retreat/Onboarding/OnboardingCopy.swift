@@ -71,6 +71,16 @@ enum OnboardingCopy {
         "This step moves on by itself once macOS grants both. There is nothing to come back and "
         + "confirm."
 
+    /// The filter-content consent alert is macOS's, arrives on its own
+    /// schedule — the first time Retreat's daemon saves its filter
+    /// configuration — and nothing on screen said to expect it, so it landed
+    /// as a surprise instead of a step (issue #93). Named here so Allow reads
+    /// as part of the setup it is.
+    static let approvalsFilterAlertComing =
+        "macOS will also ask on its own — an alert saying “Retreat Commitment Authority” would "
+        + "like to filter network content. Choose Allow: that filter is how Retreat makes "
+        + "Websites unavailable."
+
     // MARK: - Step 3 · End-to-end test
 
     static let testTitle = "Testing that blocking works…"
@@ -143,15 +153,18 @@ enum OnboardingCopy {
                 + "copy of Retreat is missing part of itself. Retreat can’t tell which from here, "
                 + "so running the test again is the first thing to try."
         case .daemonApprovedButNotRunning:
-            // Three sentences, in the order they are useful: what is true, the
-            // usual reason, and the one thing that clears it. The hedge in the
-            // third is load-bearing — the app cannot read macOS's record of the
-            // background item, so the reason stays a likelihood (ui-spec §2).
+            // Four sentences, in the order they are useful: what is true, what
+            // Retreat already tried on its own (issue #93's automatic
+            // re-bootstrap), the usual reason, and where the fix starts. The
+            // hedge stays load-bearing — the app cannot read macOS's record of
+            // the background item, so the reason stays a likelihood
+            // (ui-spec §2).
             "Nothing answered, and there is nothing here to approve: macOS reports Retreat’s "
-                + "background item as approved, and Retreat’s own copy of it is in place. Usually "
-                + "that means macOS’s record of the background item still names a copy of Retreat "
-                + "that has been replaced. Retreat can’t read that record to be certain — but "
-                + "installing Retreat again is what clears it."
+                + "background item as approved, and Retreat’s own copy of it is in place. Retreat "
+                + "tried re-registering it and asked again — nothing answered then either. "
+                + "Usually that means macOS’s record of the background item needs a fresh start. "
+                + "Retreat can’t read that record to be certain — the steps below start with the "
+                + "lightest way to give it one."
         case .daemonNotAuthorized:
             "Retreat couldn’t confirm it was talking to its own background item, so it didn’t "
                 + "trust the answer."
@@ -170,17 +183,24 @@ enum OnboardingCopy {
     /// than a sentence. Empty for every other obstacle: a heading with nothing
     /// under it would promise a fix Retreat does not have.
     ///
-    /// Only one obstacle has one today, and it is the whole of issue #79's
-    /// recovery — the full cycle, because nothing shorter was observed to
-    /// clear it. Uninstall-and-relaunch alone does not: the restart is what
+    /// Only one obstacle has one today — issue #79's and #93's recovery,
+    /// lightest first. The System Settings toggle re-bootstraps the
+    /// registration by another hand than the one Retreat already tried, and
+    /// issue #93's log timeline showed it clearing the state, consent prompt
+    /// and all. The full cycle stays as the last resort, because nothing
+    /// shorter was observed to clear a record that still names a replaced copy
+    /// of Retreat — uninstall-and-relaunch alone does not; the restart is what
     /// makes macOS let go of the record (`docs/distribution.md` § Upgrading
     /// across the daemon's move into its wrapper).
     nonisolated static func steps(for obstacle: EnforcementTestObstacle) -> [String] {
         switch obstacle {
         case .daemonApprovedButNotRunning:
             [
-                "In Retreat, open Settings ▸ About and choose Uninstall Retreat… Run it to the "
-                    + "end, including the Terminal command it hands you.",
+                "In System Settings ▸ General ▸ Login Items & Extensions, switch Retreat off "
+                    + "and back on. If macOS asks about filtering network content, choose Allow. "
+                    + "Then run this test again.",
+                "If nothing changes: in Retreat, open Settings ▸ About and choose Uninstall "
+                    + "Retreat… Run it to the end, including the Terminal command it hands you.",
                 "Quit Retreat, drag it to the Trash, and empty the Trash.",
                 "Restart this Mac — the restart is what makes macOS let go of its old record.",
                 "Install Retreat again and open it from your Applications folder. This test runs "
@@ -224,7 +244,8 @@ enum OnboardingCopy {
         var lines = [
             close, continueTitle, welcomeTitle, welcomeSubtitle, commitmentHeading, commitmentBody,
             oneWayHeading, oneWayBody, boundaryHeading, boundaryBody, welcomeNext, approvalsTitle,
-            approvalsSubtitle, openSystemSettings, approvalsAdvanceOnTheirOwn, testTitle, testBody,
+            approvalsSubtitle, openSystemSettings, approvalsAdvanceOnTheirOwn,
+            approvalsFilterAlertComing, testTitle, testBody,
             testLogFilterEngaged, testLogProbing, testNeedsNetwork, testPassedTitle,
             testPassedBody, testDidNotPassTitle, testDidNotPassBody, likelyCauseHeading,
             runTestAgain, reviewApprovals, doneTitle, doneBody, doneChecksBeforeEveryCommitment,
