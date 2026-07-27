@@ -60,6 +60,52 @@ public enum DaemonRegistration {
         State(service.status)
     }
 
+    /// The program *this bundle's* launchd job names, as an absolute URL, or
+    /// `nil` when the bundle carries no readable job.
+    ///
+    /// `SMAppService` resolves the job's `BundleProgram` relative to the
+    /// containing app bundle (issue #82 moved it through the daemon's wrapper),
+    /// so this one string is what launchd would exec for a record that names
+    /// this copy of Retreat.
+    ///
+    /// **What this cannot see.** The program path in the record launchd and
+    /// Background Task Management actually hold is readable only as root
+    /// (`launchctl print system/…`) or through `sfltool dumpbtm`, so an
+    /// unprivileged app cannot compare the registered record against its own
+    /// bundle — which is precisely the comparison issue #79 wants. What it *can*
+    /// establish is whether this bundle can supply the program its own job
+    /// names, and that is all this answers.
+    public static func programURL(forAppAt bundleURL: URL) -> URL? {
+        let jobURL = bundleURL.appending(path: "Contents/Library/LaunchDaemons/\(plistName)")
+        guard let data = try? Data(contentsOf: jobURL),
+            let job = try? PropertyListSerialization.propertyList(from: data, format: nil)
+                as? [String: Any],
+            let program = job["BundleProgram"] as? String,
+            !program.isEmpty
+        else { return nil }
+        return bundleURL.appending(path: program)
+    }
+
+    /// Whether the program this bundle's launchd job names is on disk here and
+    /// executable.
+    ///
+    /// A `false` is one honest explanation for a background item that never
+    /// answers — an incomplete copy of Retreat has nothing to start. A `true`
+    /// rules that explanation out and nothing more; see ``programURL(forAppAt:)``
+    /// for what stays unknowable from here.
+    public static func programIsPresent(forAppAt bundleURL: URL) -> Bool {
+        guard let programURL = programURL(forAppAt: bundleURL) else { return false }
+        // A directory carries the execute bit too, and launchd execs a file, so
+        // both halves of the question are asked.
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(
+            atPath: programURL.path,
+            isDirectory: &isDirectory
+        )
+        return exists && !isDirectory.boolValue
+            && FileManager.default.isExecutableFile(atPath: programURL.path)
+    }
+
     /// Registers the daemon. The user must then approve it in System Settings;
     /// ``state`` reports ``State/awaitingApproval`` until they do.
     public static func register() throws {

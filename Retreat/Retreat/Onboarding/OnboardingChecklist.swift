@@ -132,7 +132,9 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
         }
     }
 
-    var stepsHeading: String { "To fix it:" }
+    /// Shared with step 3's numbered fix (``OnboardingCopy/fixStepsHeading``),
+    /// so the two surfaces that offer a sequence introduce it the same way.
+    var stepsHeading: String { OnboardingCopy.fixStepsHeading }
 
     /// The numbered fix. Always ends by saying detection is still running, so
     /// nobody thinks they have to come back and confirm.

@@ -559,6 +559,79 @@ The two hypotheses this section used to carry were both falsified by the fix:
 - **This Mac's state.** A pristine macOS 15.1 Mac failed identically before the
   rename.
 
+## Upgrading across the daemon's move into its wrapper (issue #82)
+
+**Every install carrying a pre-#82 build needs one full removal cycle. Installing
+over the top does not do it.** This is a one-time migration, not a property of
+Retreat's updates: the daemon's path is stable from #82 onward, and ordinary
+future updates do not hit it.
+
+**What goes wrong.** Issue #82 moved the daemon's executable from
+`Contents/MacOS/RetreatDaemon` to
+`Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon`.
+Background Task Management stores the *resolved executable path* in the record it
+holds for a registration, and installing a new app over an old one does not make
+it re-read that path from the new bundle's launchd job. So launchd goes on
+pointing at a program that is no longer there: nothing execs, no daemon runs, and
+`SMAppService.status` reports `enabled` throughout.
+
+Observed on a **fresh install of the PR #89 build**, 2026-07-27 ~07:11, with a
+correct launchd job inside the new bundle — `sfltool dumpbtm` still reported:
+
+```
+URL: Contents/Library/LaunchDaemons/com.redspring.Retreat.daemon.plist
+Executable Path: Contents/MacOS/RetreatDaemon
+Generation: 7
+Disposition: [enabled, allowed, visible, notified]
+```
+
+Generation 7 was the *same record* from the night before. The reinstall inherited
+it.
+
+**The app cannot repair this by itself.** `BackgroundItemApprovalSource.requestApproval()`
+attempts registration only from `notRegistered` or `notFound`, and this record
+reads `enabled`, so it returns early — `enabled` is exactly the answer that hides
+the problem. Re-registering to update the record is the open half of issue #79
+and is deliberately not implemented here (it has to be gated on no Commitment
+being active). What *is* implemented is the honest naming: onboarding's
+enforcement test now reports `daemonApprovedButNotRunning` when macOS reports the
+background item approved, this bundle's `BundleProgram` is on disk, and the
+daemon still does not answer — and it prints the cycle below instead of sending
+someone to System Settings, where nothing is wrong.
+
+**The one sequence observed to clear it.** Uninstall-and-relaunch alone does not;
+the restart is what makes macOS drop the orphaned record.
+
+```
+# 1. The supported uninstall, from the app: Settings ▸ About ▸ Uninstall Retreat…
+#    Then the command it hands over (equivalently, from a checkout):
+sudo "/Applications/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon" --uninstall
+#    or:  sudo ./Scripts/uninstall.sh /Applications/Retreat.app
+#    Exit codes: 0 removed, 3 refused (a Commitment is active), 4 partly, 77 not root.
+
+# 2. Delete the app and empty the Trash — a copy in the Trash is still a
+#    registered copy (§ Stale copies of the app).
+rm -rf /Applications/Retreat.app
+osascript -e 'tell application "Finder" to empty trash'
+
+# 3. Confirm nothing is left before restarting.
+sfltool dumpbtm | grep -A6 -i retreat        # expect no Retreat record
+sudo launchctl print system/com.redspring.Retreat.daemon   # expect "Could not find service"
+
+# 4. Restart. This is the step that cannot be skipped.
+sudo shutdown -r now
+
+# 5. Install the new build, launch it from /Applications, and onboard from the
+#    top. Confirm the record now names the wrapped executable:
+sfltool dumpbtm | grep -A6 -i retreat
+#    expect: Executable Path: Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon
+```
+
+**Who this applies to:** the maintainer's Mac, the macOS 15.1 test Mac, and any
+tester carrying a build from before #82. A tester who skips it gets an app that
+onboards to the enforcement test and stops there — which is why the state is
+named in the UI rather than left as "couldn't reach its background item".
+
 ## Uninstalling
 
 The supported uninstall is **Settings ▸ About ▸ Uninstall Retreat…**, and its

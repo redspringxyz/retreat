@@ -355,6 +355,19 @@ enum OnboardingPreviewFixtures {
     )
 }
 
+/// Issue #79's state, and the tallest step 3 gets: the only did-not-pass that
+/// carries a numbered fix under its cause. If the footer is not visible here,
+/// the sheet is clipping.
+#Preview("Step 3 — Didn’t pass, background item approved and not running") {
+    OnboardingView(
+        model: OnboardingPreviewFixtures.model(
+            systemExtension: .approved,
+            backgroundItem: .approved,
+            outcome: .didNotPass(.daemonApprovedButNotRunning)
+        )
+    )
+}
+
 #Preview("Step 4 — Done") {
     @Previewable @State var model: OnboardingModel?
     Group {

@@ -132,8 +132,26 @@ enum OnboardingCopy {
                 + "the check couldn’t finish. Retreat can’t tell what happened, so it won’t claim "
                 + "a result."
         case .daemonUnavailable:
+            // No longer "it may not be approved yet". A background item that is
+            // not approved sends the flow back to step 2 on its own, so that
+            // sentence was mostly said to people whose approval was already
+            // granted — and it sent them to look at a switch that was on
+            // (issue #79). What is left is two honest possibilities and no way
+            // to tell them apart from here.
             "Retreat couldn’t reach its background item — the part that keeps Commitments "
-                + "running. It may not be approved yet."
+                + "running. That happens while macOS is still bringing it up, and also when this "
+                + "copy of Retreat is missing part of itself. Retreat can’t tell which from here, "
+                + "so running the test again is the first thing to try."
+        case .daemonApprovedButNotRunning:
+            // Three sentences, in the order they are useful: what is true, the
+            // usual reason, and the one thing that clears it. The hedge in the
+            // third is load-bearing — the app cannot read macOS's record of the
+            // background item, so the reason stays a likelihood (ui-spec §2).
+            "Nothing answered, and there is nothing here to approve: macOS reports Retreat’s "
+                + "background item as approved, and Retreat’s own copy of it is in place. Usually "
+                + "that means macOS’s record of the background item still names a copy of Retreat "
+                + "that has been replaced. Retreat can’t read that record to be certain — but "
+                + "installing Retreat again is what clears it."
         case .daemonNotAuthorized:
             "Retreat couldn’t confirm it was talking to its own background item, so it didn’t "
                 + "trust the answer."
@@ -141,6 +159,36 @@ enum OnboardingCopy {
             "Retreat’s background item took the request and never answered, so the test didn’t "
                 + "run. macOS can have it registered and still be unable to start it; restarting "
                 + "this Mac is the usual repair."
+        }
+    }
+
+    /// The heading over a numbered fix, shared with the approval recovery panels
+    /// so the two places that offer one cannot word it differently.
+    nonisolated static let fixStepsHeading = "To fix it:"
+
+    /// The numbered fix, for the obstacles whose remedy is a sequence rather
+    /// than a sentence. Empty for every other obstacle: a heading with nothing
+    /// under it would promise a fix Retreat does not have.
+    ///
+    /// Only one obstacle has one today, and it is the whole of issue #79's
+    /// recovery — the full cycle, because nothing shorter was observed to
+    /// clear it. Uninstall-and-relaunch alone does not: the restart is what
+    /// makes macOS let go of the record (`docs/distribution.md` § Upgrading
+    /// across the daemon's move into its wrapper).
+    nonisolated static func steps(for obstacle: EnforcementTestObstacle) -> [String] {
+        switch obstacle {
+        case .daemonApprovedButNotRunning:
+            [
+                "In Retreat, open Settings ▸ About and choose Uninstall Retreat… Run it to the "
+                    + "end, including the Terminal command it hands you.",
+                "Quit Retreat, drag it to the Trash, and empty the Trash.",
+                "Restart this Mac — the restart is what makes macOS let go of its old record.",
+                "Install Retreat again and open it from your Applications folder. This test runs "
+                    + "again on its own.",
+            ]
+        case .extensionNotApproved, .filterNotArmed, .connectionNotDropped, .networkUnavailable,
+            .inconclusive, .daemonUnavailable, .daemonNotAuthorized, .daemonDidNotAnswer:
+            []
         }
     }
 
@@ -180,10 +228,11 @@ enum OnboardingCopy {
             testLogFilterEngaged, testLogProbing, testNeedsNetwork, testPassedTitle,
             testPassedBody, testDidNotPassTitle, testDidNotPassBody, likelyCauseHeading,
             runTestAgain, reviewApprovals, doneTitle, doneBody, doneChecksBeforeEveryCommitment,
-            doneFinish, launchAtLoginHeading, launchAtLogin, launchAtLoginNote,
+            doneFinish, launchAtLoginHeading, launchAtLogin, launchAtLoginNote, fixStepsHeading,
         ]
         lines.append(contentsOf: OnboardingStep.allCases.map(windowTitle(step:)))
         lines.append(contentsOf: EnforcementTestObstacle.allCases.map(cause))
+        lines.append(contentsOf: EnforcementTestObstacle.allCases.flatMap(steps(for:)))
         return lines
     }
 }

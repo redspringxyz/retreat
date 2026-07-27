@@ -135,6 +135,12 @@ enum ActiveCommitmentCopy {
         case .noActiveCommitment:
             "No Commitment is running now."
         case .daemonUnavailable:
+            // Deliberately *not* narrowed the way onboarding and the activation
+            // refusal are (issue #79). The recovery that clears a background
+            // item which never starts is the uninstall cycle, and the uninstall
+            // is refused while a Commitment is running (ADR 0001, story 61) —
+            // so naming it here would be pointing at a door Retreat holds shut.
+            // What is true and useful is unchanged: nothing was weakened.
             "Retreat couldn’t reach the part of it that holds your Commitment. Nothing changed "
                 + "— your Commitment is still running. Try again in a moment."
         case .daemonDidNotAnswer:

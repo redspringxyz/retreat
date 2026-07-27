@@ -29,12 +29,30 @@ nonisolated struct DaemonEnforcementReadinessChecker: EnforcementReadinessChecki
     private let authority: any CommitmentAuthorityClient
     private let now: @Sendable () -> Date
 
+    /// What the app can see about its own background item, read only when a
+    /// call has already failed (issue #79).
+    ///
+    /// **This is where the activation flow narrows, and the only place it
+    /// does.** Every activation goes through a fresh readiness answer — beat 4
+    /// will not confirm on one older than
+    /// ``ReadinessResult/maximumAge`` — so a Mac whose background item never
+    /// starts meets the refusal here, with the cause named. The `activate()`
+    /// call in ``ActivationFlowModel`` is deliberately left un-narrowed: to
+    /// reach it, the daemon must have answered this check within the last two
+    /// minutes, and "it never started" is not something Retreat can say about a
+    /// component that just spoke to it.
+    private let backgroundItem: @Sendable () -> BackgroundItemStartupEvidence
+
     init(
         authority: any CommitmentAuthorityClient,
-        now: @escaping @Sendable () -> Date = { .now }
+        now: @escaping @Sendable () -> Date = { .now },
+        backgroundItem: @escaping @Sendable () -> BackgroundItemStartupEvidence = {
+            .detected()
+        }
     ) {
         self.authority = authority
         self.now = now
+        self.backgroundItem = backgroundItem
     }
 
     func checkReadiness() async -> EnforcementReadiness {
@@ -44,7 +62,9 @@ nonisolated struct DaemonEnforcementReadinessChecker: EnforcementReadinessChecki
         } catch {
             // Unreachable, or reached and not trusted. Both are refusals, and
             // the copy must not conflate them (ui-spec §2).
-            return .notReady(Self.cause(for: DaemonError.mapping(error)))
+            return .notReady(
+                Self.cause(for: DaemonError.mapping(error), evidence: backgroundItem())
+            )
         }
     }
 
@@ -57,8 +77,15 @@ nonisolated struct DaemonEnforcementReadinessChecker: EnforcementReadinessChecki
         return .notReady(ActivationRefusalCause(validationRefusal: refusal))
     }
 
-    /// Translates a failure to *reach* the check into a cause.
-    static func cause(for error: DaemonError) -> ActivationRefusalCause {
-        ActivationRefusal(daemonError: error)?.cause ?? .unspecified
+    /// Translates a failure to *reach* the check into a cause, narrowed by
+    /// whatever the app can see about its own background item.
+    ///
+    /// The evidence defaults to narrowing nothing, so a caller that has looked
+    /// at nothing says only what the answer itself said.
+    static func cause(
+        for error: DaemonError,
+        evidence: BackgroundItemStartupEvidence = .narrowsNothing
+    ) -> ActivationRefusalCause {
+        (ActivationRefusal(daemonError: error)?.cause ?? .unspecified).narrowed(by: evidence)
     }
 }
