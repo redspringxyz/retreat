@@ -97,9 +97,20 @@ final class RetreatAppDelegate: NSObject, NSApplicationDelegate {
     /// AppKit is handling right now.
     static var launchRuling: @MainActor () -> LaunchRuling = { .showMainWindow }
 
+    /// Whether the menu bar extra is on screen, so the close button on the last
+    /// window can decide between settling into the menu bar and quitting
+    /// (``CloseWindow``). Static for the same reason as ``statusSource``.
+    ///
+    /// Defaults to shown — the direction that keeps the process alive, which
+    /// with a menu bar extra actually present is the honest one.
+    static var menuBarIsShown: @MainActor () -> Bool = { true }
+
     /// The instance's view of the same thing, so a test can answer for itself
     /// without touching process-wide state.
     var currentStatus: @MainActor () -> DaemonStatus? = { RetreatAppDelegate.statusSource() }
+
+    /// Instance view of ``menuBarIsShown``, substituted the same way.
+    var showsMenuBarExtra: @MainActor () -> Bool = { RetreatAppDelegate.menuBarIsShown() }
 
     /// Why the app is being asked to terminate. Substituted in tests, because
     /// the real answer comes from the Apple event AppKit is currently handling.
@@ -117,7 +128,17 @@ final class RetreatAppDelegate: NSObject, NSApplicationDelegate {
         terminationReply()
     }
 
-    /// Settles a login launch into the menu bar (ADR 0013, story 66).
+    /// The close button is not Quit (``CloseWindow``): with the menu bar extra
+    /// shown, the last window closing leaves Retreat running there. Without
+    /// this answer SwiftUI quits the whole process, menu bar and all.
+    func applicationShouldTerminateAfterLastWindowClosed(
+        _ application: NSApplication
+    ) -> Bool {
+        CloseWindow.endsTheProcess(showsMenuBarExtra: showsMenuBarExtra())
+    }
+
+    /// Settles a login launch into the menu bar (ADR 0013, story 66), and
+    /// starts the watch that keeps the Dock icon in step with the windows.
     ///
     /// **Fails safe.** If the ruling cannot be read — the launch event is gone,
     /// the window has not been built yet — nothing is closed and Retreat opens
@@ -126,11 +147,57 @@ final class RetreatAppDelegate: NSObject, NSApplicationDelegate {
     /// observing it needs a real login on a machine where the login item is
     /// registered (`docs/design/menu-bar.md`).
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Observed before the login-launch close below, so a launch that
+        // settles into the menu bar also leaves the Dock.
+        observeWindowsForDockPresence()
+
         guard Self.launchRuling() == .stayInTheMenuBar else { return }
         // Only windows a person would be looking at. The menu bar extra's
         // popover is a panel and cannot become main, so it is left alone.
         for window in NSApp.windows where window.isVisible && window.canBecomeMain {
             window.close()
+        }
+    }
+
+    /// Keeps ``DockPresence`` true: the Dock icon leaves with the last window
+    /// and returns with the first.
+    ///
+    /// `didBecomeMain` is the arrival signal because only person-facing windows
+    /// can become main — the menu bar extra's panel cannot, so opening the menu
+    /// never summons a Dock icon. `willClose` fires while the window still
+    /// counts as visible, so the recount is deferred one turn of the run loop.
+    private func observeWindowsForDockPresence() {
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(windowDidBecomeMain(_:)),
+            name: NSWindow.didBecomeMainNotification, object: nil
+        )
+        center.addObserver(
+            self, selector: #selector(windowWillClose(_:)),
+            name: NSWindow.willCloseNotification, object: nil
+        )
+    }
+
+    @objc private func windowDidBecomeMain(_ notification: Notification) {
+        applyDockPresence()
+    }
+
+    @objc private func windowWillClose(_ notification: Notification) {
+        DispatchQueue.main.async { self.applyDockPresence() }
+    }
+
+    private func applyDockPresence() {
+        let hasVisibleWindows = NSApp.windows.contains {
+            $0.isVisible && $0.canBecomeMain
+        }
+        let policy = DockPresence.policy(hasVisibleWindows: hasVisibleWindows)
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        // Leaving accessory mode does not bring the app forward on its own;
+        // without this the reopened window can come up behind whatever the
+        // user was looking at.
+        if policy == .regular {
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
 

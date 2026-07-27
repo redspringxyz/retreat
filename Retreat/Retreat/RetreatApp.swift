@@ -206,6 +206,7 @@ struct RetreatApp: App {
                 showsMenuBarExtra: settings.showsMenuBarExtra
             )
         }
+        RetreatAppDelegate.menuBarIsShown = { [settings] in settings.showsMenuBarExtra }
     }
 
     var body: some Scene {
