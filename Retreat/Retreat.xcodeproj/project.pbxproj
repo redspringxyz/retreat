@@ -35,6 +35,13 @@
 			remoteGlobalIDString = 2ADCF0050000000000000012;
 			remoteInfo = RetreatFilter;
 		};
+		2ADCD0030000000000000016 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2ADC0F0F3013A30D004BE07C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2ADCF0050000000000000012;
+			remoteInfo = RetreatFilter;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
@@ -53,6 +60,7 @@
 		2ADCF005000000000000001B /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADCF005000000000000001A /* main.swift */; };
 		2ADCF0050000000000000005 /* RetreatFiltering in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCF0050000000000000006 /* RetreatFiltering */; };
 		2ADCF005000000000000000A /* com.redspring.Retreat.filter.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 2ADCF0050000000000000001 /* com.redspring.Retreat.filter.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		2ADCD0030000000000000018 /* com.redspring.Retreat.filter.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 2ADCF0050000000000000001 /* com.redspring.Retreat.filter.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -279,10 +287,12 @@
 			buildPhases = (
 				2ADCD003000000000000000D /* Sources */,
 				2ADCD003000000000000000E /* Frameworks */,
+				2ADCD0030000000000000019 /* Embed System Extensions in the daemon wrapper */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				2ADCD0030000000000000017 /* PBXTargetDependency */,
 			);
 			name = RetreatDaemon;
 			packageProductDependencies = (
@@ -402,6 +412,17 @@
 			name = "Embed System Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		2ADCD0030000000000000019 /* Embed System Extensions in the daemon wrapper */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/SystemExtensions;
+			dstSubfolderSpec = 1;
+			files = (
+				2ADCD0030000000000000018 /* com.redspring.Retreat.filter.systemextension in Embed System Extensions */,
+			);
+			name = "Embed System Extensions in the daemon wrapper";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -496,6 +517,11 @@
 			isa = PBXTargetDependency;
 			target = 2ADCF0050000000000000012 /* RetreatFilter */;
 			targetProxy = 2ADCF0050000000000000015 /* PBXContainerItemProxy */;
+		};
+		2ADCD0030000000000000017 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2ADCF0050000000000000012 /* RetreatFilter */;
+			targetProxy = 2ADCD0030000000000000016 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 

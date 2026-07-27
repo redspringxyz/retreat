@@ -26,7 +26,10 @@ APP="$DERIVED/Build/Products/Debug/Retreat.app"
 # The daemon ships wrapped in an app-like bundle so it can embed a provisioning
 # profile (issue #82). The wrapper travels as a unit here too: copying the bare
 # executable out of it would leave the restricted entitlement unvouched-for, and
-# AMFI kills that daemon at exec.
+# AMFI kills that daemon at exec. Since issue #88 the wrapper also holds its own
+# copy of the system extension — NEFilterManager resolves the provider inside the
+# calling process's bundle — which is another thing `ditto`ing the whole bundle
+# preserves and copying the executable would lose.
 BUILT_BUNDLE="$APP/Contents/Library/Helpers/RetreatDaemon.app"
 BUILT_BINARY="$BUILT_BUNDLE/Contents/MacOS/RetreatDaemon"
 BUNDLED_PLIST="$APP/Contents/Library/LaunchDaemons/$LABEL.plist"

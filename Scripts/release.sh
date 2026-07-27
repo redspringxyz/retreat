@@ -76,6 +76,21 @@ DAEMON_BUNDLE_ID="com.redspring.Retreat.daemon"
 DAEMON_WRAPPER_PATH="Contents/Library/Helpers/RetreatDaemon.app"
 DAEMON_EXECUTABLE_PATH="$DAEMON_WRAPPER_PATH/Contents/MacOS/RetreatDaemon"
 
+# The wrapper's own copy of the system extension (issue #88). NEFilterManager
+# resolves `providerBundleIdentifier` inside the *calling process's* bundle: it
+# looks for Contents/Library/SystemExtensions there and computes the provider's
+# designated requirement from what it finds. The daemon is the process that arms
+# the filter (ADR 0013, ADR 0014), so the daemon's bundle is the one that has to
+# answer, and before this the wrapper had no such directory —
+# `nesessionmanager` refused every session with "Content filter provider is not
+# installed" while the configuration read enabled. The copy inside Retreat.app
+# stays exactly where it was: that is the one `sysextd` activates.
+#
+# Assembled by the RetreatDaemon target's "Embed System Extensions in the daemon
+# wrapper" copy phase, so CI, the dev-daemon loop and this script all produce the
+# same layout. This script only signs it and checks it arrived.
+DAEMON_SYSTEM_EXTENSION_PATH="$DAEMON_WRAPPER_PATH/Contents/Library/SystemExtensions/$FILTER_BUNDLE_ID.systemextension"
+
 APP_PROFILE="$ROOT/Signing/Retreat_App_Developer_ID.provisionprofile"
 FILTER_PROFILE="$ROOT/Signing/Retreat_Filter_Developer_ID.provisionprofile"
 DAEMON_PROFILE="$ROOT/Signing/Retreat_Daemon_Developer_ID.provisionprofile"
@@ -253,6 +268,15 @@ DAEMON="$APP/$DAEMON_EXECUTABLE_PATH"
        type and the Embed Daemon copy phase in Retreat.xcodeproj."
 [[ -x "$DAEMON" ]] || fail "no RetreatDaemon executable inside $DAEMON_WRAPPER_PATH."
 
+DAEMON_SYSTEM_EXTENSION="$APP/$DAEMON_SYSTEM_EXTENSION_PATH"
+[[ -d "$DAEMON_SYSTEM_EXTENSION" ]] || fail "no system extension inside the daemon's wrapper at
+       $DAEMON_SYSTEM_EXTENSION_PATH.
+       NEFilterManager resolves the provider inside the calling process's own
+       bundle, so the daemon's wrapper needs its own copy or every session is
+       refused with \"Content filter provider is not installed\" (issue #88).
+       Check the RetreatDaemon target's \"Embed System Extensions in the daemon
+       wrapper\" copy phase in Retreat.xcodeproj."
+
 # The launchd job reaches the daemon through the wrapper, and the two paths are
 # stated in two files. A disagreement is a daemon that never launches, so it is
 # checked here rather than discovered on the walkthrough Mac.
@@ -290,9 +314,16 @@ cp "$FILTER_PROFILE" "$SYSTEM_EXTENSION/Contents/embedded.provisionprofile"
 # Apple's documented structure puts it beside Contents/Info.plist — see
 # "Signing a daemon with a restricted entitlement" and issue #82.
 cp "$DAEMON_PROFILE" "$DAEMON_WRAPPER/Contents/embedded.provisionprofile"
-echo "  app:    $(basename "$APP_PROFILE")"
-echo "  filter: $(basename "$FILTER_PROFILE")"
-echo "  daemon: $(basename "$DAEMON_PROFILE") → $DAEMON_WRAPPER_PATH/Contents/"
+# The wrapper's copy of the extension gets the same profile as the app's copy:
+# the two are the one product the RetreatFilter target built, and they are given
+# the same profile, entitlements and identity so the designated requirement
+# NEFilterManager computes from either is the one `sysextd` computes from the
+# copy it activated (issue #88).
+cp "$FILTER_PROFILE" "$DAEMON_SYSTEM_EXTENSION/Contents/embedded.provisionprofile"
+echo "  app:            $(basename "$APP_PROFILE")"
+echo "  filter:         $(basename "$FILTER_PROFILE")"
+echo "  filter (again): $(basename "$FILTER_PROFILE") → $DAEMON_SYSTEM_EXTENSION_PATH/Contents/"
+echo "  daemon:         $(basename "$DAEMON_PROFILE") → $DAEMON_WRAPPER_PATH/Contents/"
 
 if [[ -n "${RETREAT_SPARKLE_PUBLIC_KEY:-}" ]]; then
 	say "Writing Sparkle keys into Info.plist"
@@ -339,6 +370,12 @@ if [[ -d "$APP/Contents/Frameworks" ]]; then
 	done < <(find "$APP/Contents/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0)
 fi
 
+# Inside-out reaches two levels deep since issue #88: the extension inside the
+# daemon's wrapper is signed first, then the wrapper that seals it, then the
+# app's own copy of the extension, then the app that seals both. Signing the
+# wrapper before the extension inside it would leave the wrapper sealing a
+# bundle it no longer matches.
+sign "$DAEMON_SYSTEM_EXTENSION" "$FILTER_ENTITLEMENTS"
 # The wrapper, not the executable inside it: signing a bundle seals its contents
 # and stamps the entitlements onto its main executable, and it is the bundle that
 # holds the embedded profile authorizing them.
@@ -363,6 +400,20 @@ codesign --display --entitlements :- "$APP" 2>/dev/null |
 codesign --display --entitlements :- "$SYSTEM_EXTENSION" 2>/dev/null |
 	grep 'content-filter-provider-systemextension' >/dev/null ||
 	fail "the signed system extension is missing the -systemextension entitlement value."
+# The wrapper's copy is what NEFilterManager reads to compute the provider's
+# designated requirement (issue #88). A copy signed differently from the one
+# sysextd activated would compute a different requirement, which is the same
+# refusal by another route.
+codesign --display --entitlements :- "$DAEMON_SYSTEM_EXTENSION" 2>/dev/null |
+	grep 'content-filter-provider-systemextension' >/dev/null ||
+	fail "the extension inside the daemon's wrapper is missing the -systemextension entitlement value.
+       It has to be the same bundle, signed the same way, as the copy at
+       Contents/Library/SystemExtensions — see issue #88."
+codesign --display --verbose=2 "$DAEMON_SYSTEM_EXTENSION" 2>&1 |
+	grep "^Identifier=$FILTER_BUNDLE_ID\$" >/dev/null ||
+	fail "the extension inside the daemon's wrapper does not identify itself as $FILTER_BUNDLE_ID.
+       NEFilterManager matches the configuration's providerBundleIdentifier
+       against what it finds in the calling process's bundle (issue #88)."
 # Read off the *executable inside the wrapper*, which is the code AMFI checks and
 # the code NEFilterManager asks about. Reading the wrapper directory would answer
 # the same question by inference; this answers it about the file that runs.
@@ -377,9 +428,9 @@ if [[ "$DAEMON_NETWORK_EXTENSION" == "1" ]]; then
        and the profile inside it exist to make the entitlement legitimate —
        issue #82. Check Signing/Retreat_Daemon_Developer_ID.provisionprofile
        really authorizes it, and that RETREAT_DAEMON_NETWORK_EXTENSION is 1."
-	echo "  entitlements present on the app, the extension and the wrapped daemon."
+	echo "  entitlements present on the app, both copies of the extension and the wrapped daemon."
 else
-	echo "  entitlements present on the app and the extension."
+	echo "  entitlements present on the app and both copies of the extension."
 	echo "  (the daemon was signed without the Network Extension entitlement — it cannot arm the filter)"
 fi
 codesign --display --verbose=2 "$DAEMON_WRAPPER" 2>&1 |
