@@ -14,10 +14,8 @@ struct OnboardingWelcomeView: View {
         OnboardingStepLayout {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(spacing: 12) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .frame(width: 56, height: 56)
-                        .accessibilityHidden(true)
+                    // The cairn badge signs the welcome (screens.html, Setup).
+                    CairnBadge(size: 52)
 
                     Text(OnboardingCopy.welcomeTitle)
                         .font(.title2.bold())
@@ -49,7 +47,7 @@ struct OnboardingWelcomeView: View {
     private func fact(systemImage: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: systemImage)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.accent)
                 .frame(width: 20)
                 .accessibilityHidden(true)
             Text(text)

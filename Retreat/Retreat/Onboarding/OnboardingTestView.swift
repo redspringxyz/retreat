@@ -51,9 +51,11 @@ struct OnboardingTestView: View {
     private var ready: some View {
         VStack(spacing: 16) {
             VStack(spacing: 6) {
-                Image(systemName: "checkmark.circle")
-                    .font(.system(.largeTitle, weight: .light))
-                    .foregroundStyle(Color.green)
+                // The filled green check — the same mark that answers
+                // "approved" everywhere else (screens.html, Setup ready).
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.largeTitle)
+                    .foregroundStyle(.white, Palette.active)
                     .padding(.top, 8)
                     .accessibilityHidden(true)
 
@@ -93,7 +95,7 @@ struct OnboardingTestView: View {
             }
         }
         .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
+        .background(Palette.noteWash, in: RoundedRectangle(cornerRadius: 9))
     }
 
     private var readyFooter: some View {

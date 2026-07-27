@@ -17,7 +17,7 @@ struct OnboardingView: View {
             // centered in whatever the window is.
             .frame(width: OnboardingSheet.width)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Palette.content)
             .task { model.begin() }
             // Live detection, for as long as setup is on screen: the rows flip
             // because macOS granted an approval, never because someone said so.
@@ -101,7 +101,7 @@ struct OnboardingNote<Content: View>: View {
             Spacer(minLength: 0)
         }
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .background(Palette.noteWash, in: RoundedRectangle(cornerRadius: 9))
     }
 }
 

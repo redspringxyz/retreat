@@ -66,18 +66,26 @@ private struct DialogFrame<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title)
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(.init(message))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        // One chrome for every dialog (screens.html, Dialogs): the body on the
+        // content surface, the buttons on a chrome footer bar.
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title)
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(.init(message))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
-            content
+                content
+            }
+            .padding(EdgeInsets(top: 18, leading: 20, bottom: 16, trailing: 20))
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Divider()
 
             HStack(spacing: 10) {
                 Spacer()
@@ -87,10 +95,11 @@ private struct DialogFrame<Content: View>: View {
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(.top, 6)
+            .padding(EdgeInsets(top: 11, leading: 20, bottom: 11, trailing: 20))
+            .background(Palette.chrome)
         }
-        .padding(EdgeInsets(top: 18, leading: 20, bottom: 16, trailing: 20))
         .frame(width: 360)
+        .background(Palette.content)
     }
 }
 

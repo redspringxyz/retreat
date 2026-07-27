@@ -16,6 +16,7 @@ struct SettingsView: View {
         }
         .frame(width: 460)
         .scenePadding()
+        .containerBackground(Palette.content, for: .window)
         // Asked each time Settings opens, because the login item can be turned
         // off in System Settings without Retreat being told.
         .task { model.reconcileLoginItem() }
@@ -71,6 +72,17 @@ struct SettingsView: View {
 
     private var about: some View {
         Form {
+            // The badge signs About — the one other place the brand mark
+            // appears outside a moment (screens.html, Settings).
+            Section {
+                VStack(spacing: 8) {
+                    CairnBadge(size: 44)
+                    Text("Retreat")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+            }
+
             Section {
                 LabeledContent(SettingsCopy.versionLabel, value: model.about.versionText)
                 LabeledContent(SettingsCopy.licenceLabel, value: AboutInfo.licence)

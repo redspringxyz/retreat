@@ -51,6 +51,7 @@ private struct AddWebsitesSheet: View {
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
+                .background(Palette.chrome)
             Divider()
 
             VStack(alignment: .leading, spacing: 14) {
@@ -88,6 +89,7 @@ private struct AddWebsitesSheet: View {
             footer
         }
         .frame(width: 460)
+        .background(Palette.content)
     }
 
     private var footer: some View {
@@ -108,6 +110,7 @@ private struct AddWebsitesSheet: View {
             .disabled(!model.canConfirmAddWebsites)
         }
         .padding(EdgeInsets(top: 12, leading: 20, bottom: 14, trailing: 20))
+        .background(Palette.chrome)
     }
 
     // MARK: Typed entry
@@ -149,7 +152,7 @@ private struct AddWebsitesSheet: View {
                         .font(.callout)
                 }
                 .padding(EdgeInsets(top: 9, leading: 11, bottom: 9, trailing: 11))
-                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                .background(Palette.noteWash, in: RoundedRectangle(cornerRadius: 9))
             }
 
             if let problem = model.typedWebsiteProblem {
@@ -297,8 +300,10 @@ private struct ExtendDialog: View {
                 }
             }
             .padding(EdgeInsets(top: 12, leading: 20, bottom: 14, trailing: 20))
+            .background(Palette.chrome)
         }
         .frame(width: 420)
+        .background(Palette.content)
     }
 
     private var amounts: some View {

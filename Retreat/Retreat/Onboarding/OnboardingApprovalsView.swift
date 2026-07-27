@@ -38,7 +38,7 @@ struct OnboardingApprovalsView: View {
                     // vanish while someone is still in System Settings.
                     Label(OnboardingCopy.bothApproved, systemImage: "checkmark")
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Palette.active)
                 } else {
                     OnboardingNote {
                         Text(OnboardingCopy.filterAlertNote)
@@ -117,10 +117,15 @@ struct PrivilegedComponentRowView: View {
             Spacer(minLength: 8)
         }
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
+            // The row that is waiting on macOS wears the forest border, the
+            // same emphasis the screens give the approval in flight.
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(.quaternary, lineWidth: 1)
+                .strokeBorder(
+                    row.approval == .waiting ? Palette.accent : Palette.line,
+                    lineWidth: 1
+                )
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel)
@@ -134,10 +139,13 @@ struct PrivilegedComponentRowView: View {
         case .approved:
             Image(systemName: "checkmark.circle.fill")
                 .font(.title3)
-                .foregroundStyle(.white, Color.green)
+                .foregroundStyle(.white, Palette.active)
         case .waiting:
-            ProgressView()
-                .controlSize(.small)
+            // The forest ring-and-dot for "waiting" — the same mark the rest
+            // of the app uses (screens.html, Setup approvals).
+            Circle()
+                .strokeBorder(Palette.accent, lineWidth: 2)
+                .overlay(Circle().fill(Palette.accent).padding(5))
         case .notRequested:
             Circle().strokeBorder(.tertiary, lineWidth: 1.5)
         case .needsRecovery:
@@ -228,13 +236,10 @@ struct PrivilegedComponentRecoveryView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: recheck)
         .padding(EdgeInsets(top: 13, leading: 14, bottom: 13, trailing: 14))
-        .background(
-            DegradedStyle.tint.opacity(DegradedStyle.surfaceOpacity),
-            in: RoundedRectangle(cornerRadius: 10)
-        )
+        .background(Palette.ochreWash, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(DegradedStyle.tint.opacity(0.35), lineWidth: 1)
+                .strokeBorder(Palette.ochreLine, lineWidth: 1)
         )
     }
 }
