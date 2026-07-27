@@ -76,6 +76,12 @@ final class ActivationFlowModel {
         self.readinessChecker = readinessChecker
         self.now = now
         self.onFinish = onFinish
+        // The flow opens with All Websites chosen — the common case needs no
+        // clicks, and the radio shows the choice it is making. This is still a
+        // *stated* choice, not empty-means-everything: the draft itself keeps
+        // refusing to read an empty pick as everything (ADR 0003), so
+        // unpicking the last Group returns to nothing chosen, never here.
+        selectionDraft.chooseAllWebsites()
     }
 
     // MARK: - Screen 1 · Choose

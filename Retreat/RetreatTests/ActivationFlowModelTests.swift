@@ -64,16 +64,26 @@ struct ActivationFlowModelTests {
 
     // MARK: - Screen 1 · Choose
 
-    @Test func theFlowOpensOnChooseWithNothingChosen() {
+    /// The flow opens with All Websites already chosen — the common case needs
+    /// no clicks, and the radio states the choice it is making. Still a stated
+    /// choice, never empty-meaning-everything (ADR 0003): the draft continues
+    /// to refuse an empty pick, which the next test keeps pinned.
+    @Test func theFlowOpensOnChooseWithAllWebsitesChosen() {
         let model = makeModel()
 
         #expect(model.step == .choose)
-        #expect(model.canReview == false)
+        #expect(model.selectionDraft.choosesAllWebsites)
+        #expect(model.canReview)
     }
 
+    /// Unpicked back down to nothing, the flow will not advance — the prefill
+    /// did not turn empty into everything.
     @Test func chooseWillNotAdvanceWithoutAChoice() async {
         let model = makeModel()
+        model.selectionDraft.toggleGroup(hollow)
+        model.selectionDraft.toggleGroup(hollow)
 
+        #expect(model.canReview == false)
         await model.continueToReview()
 
         #expect(model.step == .choose)
@@ -147,11 +157,19 @@ struct ActivationFlowModelTests {
         calendar.locale = Locale(identifier: "en_US_POSIX")
         let formatter = ProjectedEndTimeFormatter(calendar: calendar)
 
-        #expect(model.chooseSummary(formatter: formatter) == nil)
+        // The prefilled All Websites choice states its consequence from the
+        // first frame…
+        let opening = model.chooseSummary(formatter: formatter)
+        #expect(opening?.hasPrefix("3 websites · until around ") == true)
 
+        // …follows the choice as it changes…
         model.selectionDraft.toggleGroup(social)
         let summary = model.chooseSummary(formatter: formatter)
         #expect(summary?.hasPrefix("2 websites · until around ") == true)
+
+        // …and says nothing when nothing is chosen.
+        model.selectionDraft.toggleGroup(social)
+        #expect(model.chooseSummary(formatter: formatter) == nil)
     }
 
     // MARK: - Screen 2 · Review
