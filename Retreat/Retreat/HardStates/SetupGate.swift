@@ -14,17 +14,17 @@ import Foundation
 /// what is true is that there is nothing to press yet, and one thing to do
 /// instead.
 ///
-/// **Deliberately narrow.** The collection stays editable behind the gate, for
-/// two reasons. Adding Websites and Groups before the first Commitment is the
-/// natural thing to do and touches nothing privileged. And ``EnforcementStatus``
-/// currently also lands on `setupIncomplete` when a fully set-up daemon's last
-/// validation has aged out (noted on issue #26) — locking the window on that
-/// would strand a user for a reason they never caused.
+/// **Deliberately narrow.** The gate fronts exactly one condition: a Mac that
+/// has *never* passed the end-to-end test (since issue #95, a set-up daemon
+/// whose last passing check has merely aged out reads Ready, because activation
+/// re-proves freshness itself). And the collection stays editable behind it —
+/// adding Websites and Groups before the first Commitment is the natural thing
+/// to do and touches nothing privileged.
 ///
-/// Ticket 0012's onboarding is what the action opens (``OnboardingView``), and
-/// it handles the aged-out case the same way it handles every other: it
-/// re-detects, lands on the end-to-end test step, and runs it. Nobody is sent
-/// back through the approvals for a check that merely grew old.
+/// Ticket 0012's onboarding is what the action opens (``OnboardingView``). It
+/// re-detects what is already done and lands on the first step that is not, so
+/// nobody who reaches the gate is sent back through approvals they have
+/// already granted.
 struct SetupGate: Hashable, Sendable {
     let title: String
     let body: String
