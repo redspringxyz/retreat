@@ -278,16 +278,29 @@ public actor FilterArmingCoordinator {
             do {
                 try await configuration.apply(desired)
                 appliedState = desired
-                // Told to the authority so `status()` reports the arming half
-                // of readiness (ticket 0007).
-                await authority.recordFilterArming(desired == .armed)
+                // Told to the authority so `status()` reports the configuration
+                // half of readiness (ticket 0007) — and read back from the
+                // system rather than taken from `desired`. What the daemon
+                // asked for is an intention; `status()` is read as a statement
+                // about the Mac, and reporting the one as the other is the
+                // optimism ui-spec §2 rules out. It is the same reasoning
+                // `filterPathReadiness()` below is already written to, and
+                // issue #88 is what a report of an intention looks like when
+                // the intention does not take.
+                //
+                // An `inspect()` that itself fails reports not enabled: the
+                // conservative direction, which costs at most a refused
+                // Commitment.
+                let observed = (try? await configuration.inspect())?
+                    .filterConfigurationIsEnabled ?? false
+                await authority.recordFilterConfigurationIsEnabled(observed)
             } catch {
                 // An apply that threw leaves the real state unknown. Reported
                 // as not armed rather than left at whatever it last said,
                 // because a stale `true` here is a claim of protection Retreat
                 // has not established (ui-spec §2) — and the conservative
                 // direction costs at most a refused Commitment.
-                await authority.recordFilterArming(false)
+                await authority.recordFilterConfigurationIsEnabled(false)
                 // Forget the applied state so the next change retries rather
                 // than deciding it has nothing to do.
                 appliedState = nil
@@ -384,7 +397,8 @@ extension FilterArmingCoordinator: ValidationProbeLending, FilterPathReporting {
     /// Commitment rather than permitting an unenforceable one.
     public func filterPathReadiness() async -> FilterPathReadiness {
         guard let inspected = try? await configuration.inspect() else {
-            return FilterPathReadiness(extensionIsApproved: false, filterIsArmed: false)
+            return FilterPathReadiness(
+                extensionIsApproved: false, filterConfigurationIsEnabled: false)
         }
         return inspected
     }

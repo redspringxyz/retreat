@@ -96,7 +96,8 @@ enum SampleCollection {
     /// A readiness report that permits activation, for the states that only
     /// make sense on a Mac where setup has passed.
     static func validatedReadiness(asOf now: Date = .now) -> EnforcementReadinessReport {
-        EnforcementReadinessReport(filterIsArmed: true, validation: .passed, validatedAt: now)
+        EnforcementReadinessReport(
+            filterConfigurationIsEnabled: true, validation: .passed, validatedAt: now)
     }
 
     /// The fail-open pair: no Commitment running, and enforcement unverified.

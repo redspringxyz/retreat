@@ -154,4 +154,4 @@ Cases 6–8 need the signed build and a real login item. `Scripts/release.sh`
 | 7 | Launch at login, on | Turn the switch on, log out and back in | Retreat is in the menu bar; **no** main window in front of the desktop |
 | 8 | Launch at login, refused | Turn the switch on in an unsigned build | The switch returns to off and the sentence under it names the reason |
 | 9 | Fresh preferences | Delete `~/Library/Application Support/Retreat/preferences.json`, open Settings | Launch at login is **off**; the menu bar extra is shown |
-| 10 | Hiding the extra | Turn "Show Retreat in the menu bar" off during a Commitment | The item disappears; `dev-daemon.sh status` still reports the Commitment and `filterIsArmed: true` |
+| 10 | Hiding the extra | Turn "Show Retreat in the menu bar" off during a Commitment | The item disappears; `dev-daemon.sh status` still reports the Commitment and `filterConfigurationIsEnabled: true` |

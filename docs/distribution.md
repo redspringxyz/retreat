@@ -14,7 +14,8 @@ document is what makes them runnable.
 | Component | Bundle identifier | Where it lives in the bundle |
 |---|---|---|
 | `Retreat.app` | `com.redspring.Retreat` | the bundle itself |
-| `com.redspring.Retreat.filter.systemextension` | `com.redspring.Retreat.filter` | `Contents/Library/SystemExtensions/` |
+| `com.redspring.Retreat.filter.systemextension` | `com.redspring.Retreat.filter` | `Contents/Library/SystemExtensions/` — the copy `sysextd` activates |
+| the same extension again | `com.redspring.Retreat.filter` | `Contents/Library/Helpers/RetreatDaemon.app/Contents/Library/SystemExtensions/` — the copy `NEFilterManager` resolves the provider from (issue #88) |
 | `RetreatDaemon.app` (the daemon's wrapper) | `com.redspring.Retreat.daemon` | `Contents/Library/Helpers/RetreatDaemon.app`, holding `Contents/MacOS/RetreatDaemon` |
 | launchd job | `com.redspring.Retreat.daemon` | `Contents/Library/LaunchDaemons/com.redspring.Retreat.daemon.plist` |
 
@@ -176,6 +177,9 @@ resulting bundle carry the profile.
 Retreat.app/Contents/Library/Helpers/RetreatDaemon.app/
   Contents/
     Info.plist
+    Library/
+      SystemExtensions/
+        com.redspring.Retreat.filter.systemextension   ← issue #88
     MacOS/
       RetreatDaemon
     PkgInfo
@@ -192,6 +196,7 @@ The rules the shape has to keep, and where each is held:
 | Hardened Runtime on, App Sandbox off | `ENABLE_HARDENED_RUNTIME = YES`, `ENABLE_APP_SANDBOX = NO` |
 | No app-specific Info.plist keys — `NSPrincipalClass`, `NSMainStoryboardFile`, `NSSupportsSuddenTermination`, `NSSupportsAutomaticTermination`, `CFBundleIconFile` | no `INFOPLIST_KEY_…` setting declares any; `DistributionTests` fails if one appears |
 | `BundleProgram` points at the executable inside the wrapper | the launchd property list, checked against the staged app by `release.sh` |
+| The wrapper holds its own copy of the system extension, so `NEFilterManager` can resolve the provider | the RetreatDaemon target's "Embed System Extensions in the daemon wrapper" copy phase; `release.sh` fails if it is absent (issue #88) |
 
 **The wrapper is packaging and nothing else.** The daemon is still a plain root
 process: it links no AppKit, has no principal class, opens no window, and ADR
@@ -201,9 +206,11 @@ list travels in the wrapper's own `Contents/Resources`.
 
 `Scripts/release.sh` assembles it inside-out: stage the archive, copy
 `Signing/Retreat_Daemon_Developer_ID.provisionprofile` to
-`Contents/Library/Helpers/RetreatDaemon.app/Contents/embedded.provisionprofile`,
-sign the wrapper with `DeveloperID/RetreatDaemon.entitlements`, then the system
-extension, then the app. After signing it reads
+`Contents/Library/Helpers/RetreatDaemon.app/Contents/embedded.provisionprofile`
+and `Signing/Retreat_Filter_Developer_ID.provisionprofile` to the extension
+inside the wrapper, then sign in that order: the extension inside the wrapper,
+the wrapper with `DeveloperID/RetreatDaemon.entitlements`, the app's own copy of
+the extension, the app. After signing it reads
 `content-filter-provider-systemextension` back off the **wrapped executable** —
 the file AMFI checks — and fails the build naming issue #82 if it is absent.
 `RETREAT_DAEMON_NETWORK_EXTENSION` now defaults to `1`; `=0` still signs the
@@ -218,32 +225,59 @@ builds nothing without it.
 
 #### The outcome
 
-**Not yet observed.** The wrapper is built, signed and checked by the pipeline;
-whether a profile-carrying daemon can actually arm `NEFilterManager` has not been
-seen on any Mac as of this writing. It needs a signed build and the walkthrough:
-
-```
-./Scripts/release.sh --skip-notarize        # or the full pipeline
-# install, run onboarding, then:
-./Scripts/dev-daemon.sh status              # readiness.filterIsArmed
-```
-
-Record the answer here and on issue #82, either way. There are two outcomes and
-both are useful:
-
-- **`filterIsArmed: true`** — the entitlement was the whole problem, and ADR 0013
-  and ADR 0014 stand unchanged.
-- **Still refused** — the first `saveToPreferences` raises a user authorization
-  dialog, and there are reports of root contexts failing for want of one; Apple's
-  own samples configure the filter from the UI app. Then the *initial* save moves
-  to onboarding while the daemon keeps `isEnabled` (issue #82's stage 2), which
-  touches ADR 0013's boundary and is the maintainer's call to make before it is
-  designed.
+**Observed 2026-07-26 on the walkthrough Mac: the wrapper works.** The
+profile-carrying daemon saved the filter configuration on its own —
+`--report-status` reported the arming half true — so the entitlement was the
+whole of issue #73, and no part of issue #82's stage 2 is needed. ADR 0013 and
+ADR 0014 stand unchanged, and the *initial* save does not need a UI process.
 
 Recorded and **not** implemented: keeping the filter permanently enabled so the
 daemon never touches `NEFilterManager`. It sidesteps the entitlement by amending
 ADR 0014 — the provider would see flows while Retreat is idle, which is the
 overhead and the privacy exposure that ADR chose against.
+
+#### The provider the daemon resolves (issue #88)
+
+The same run showed what the wrapper cost. `NEFilterManager` resolves
+`providerBundleIdentifier` **inside the calling process's own bundle**: it looks
+for `Contents/Library/SystemExtensions` and `Contents/PlugIns` there and computes
+the provider's designated requirement from what it finds. Before #82 the daemon
+was a bare executable in `Retreat.app/Contents/MacOS/`, so its `Bundle.main` was
+`Retreat.app` and the lookup would have succeeded — but it had no authorized
+entitlement and could not arm at all. The wrapper gave it the entitlement and
+took away the discovery:
+
+```
+RetreatDaemon: (NetworkExtension) Current bundle
+  (…/RetreatDaemon.app) does not have a SystemExtensions directory
+nesessionmanager: NESMFilterSession[Retreat]: Missing providerBundleIdentifier
+  (com.redspring.Retreat.filter) or designated requirement ((null))
+nesessionmanager: System Extension - Content filter provider is not installed
+```
+
+So the wrapper carries its own copy of the extension, at
+`Contents/Library/Helpers/RetreatDaemon.app/Contents/Library/SystemExtensions/com.redspring.Retreat.filter.systemextension`.
+The app keeps the copy it always had — that is the one `sysextd` activates, from
+`/Applications`, which is the only place it accepts an activation from. Both
+copies are the same bundle, given the same profile and signed with the same
+entitlements and identity, so the designated requirement computed from either is
+the same one.
+
+The copy phase belongs to the **RetreatDaemon** target, not to `release.sh`, so
+CI, `Scripts/dev-daemon.sh` and the release all produce one layout. `release.sh`
+signs it first — extension inside the wrapper, wrapper, the app's extension, app
+— because signing a bundle seals what is inside it, and then reads the
+identifier and the entitlement back off the wrapper's copy.
+
+The cost is a duplicated bundle of roughly 640 KB in every download.
+
+**Verified here:** the copy phase produces the layout (unsigned CI build), and
+`codesign --verify --deep --strict` accepts the doubly-nested shape and rejects a
+tampered inner extension (ad-hoc signature, `--options runtime`).
+**Not verified here:** that Developer ID signing and notarization accept it, that
+`nesessionmanager` then resolves the provider, and that `sysextd` does not object
+to a second copy of the same extension inside the app. Those need a signed build
+on the walkthrough Mac — record the result on issue #88.
 
 ## The release pipeline
 
@@ -679,9 +713,20 @@ Nothing below has been run. Replace each box with the date and the output.
 - [ ] `codesign -d --verbose=4 /Volumes/Retreat/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app`
       — confirm `Identifier=com.redspring.Retreat.daemon` and that
       `embedded.provisionprofile` is sealed inside.
-- [ ] What `readiness.filterIsArmed` reports from the wrapped, profile-carrying
-      daemon — issue #82's stage 1, and the observation nothing else can stand
-      in for. Record it on issue #82 either way.
+- [ ] `codesign --verify --deep --strict --verbose=2 /Volumes/Retreat/Retreat.app`
+      — the extension inside the wrapper is nested code inside nested code, and
+      only a Developer ID signature can answer whether Gatekeeper accepts it
+      (issue #88). An ad-hoc signature of the same layout does.
+- [ ] `codesign -d --verbose=4 /Volumes/Retreat/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app/Contents/Library/SystemExtensions/com.redspring.Retreat.filter.systemextension`
+      — confirm `Identifier=com.redspring.Retreat.filter`, the same as the app's
+      copy. `NEFilterManager` computes the provider's designated requirement
+      from this one (issue #88).
+- [ ] After onboarding, `log show --predicate 'process == "nesessionmanager"'`
+      contains no "Content filter provider is not installed", and a provider
+      process is running. Record it on issue #88 either way.
+- [ ] `systemextensionsctl list` shows **one** activated extension, not two —
+      the wrapper's copy is there for `NEFilterManager` to read, and `sysextd`
+      must still activate only the app's (issue #88).
 
 ## Fresh-machine walkthrough
 

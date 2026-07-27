@@ -207,21 +207,21 @@ executable and the same launchd job by hand:
 ```
 ./Scripts/dev-daemon.sh build
 sudo ./Scripts/dev-daemon.sh load
-./Scripts/dev-daemon.sh status     # readiness.filterIsArmed is the observable
+./Scripts/dev-daemon.sh status     # readiness.filterConfigurationIsEnabled is the observable
 ```
 
 | # | Case | Steps | Expected |
 |---|---|---|---|
-| 1 | Open → armed + validated | Launch Retreat, then `dev-daemon.sh status` | `readiness.filterIsArmed: true`, `readiness.validation: "passed"` with a fresh `validatedAt` |
-| 2 | Idle quit → disarmed | ⌘Q with no Commitment, wait 5 s, `dev-daemon.sh status` | No confirmation appears; `readiness.filterIsArmed: false` |
+| 1 | Open → armed + validated | Launch Retreat, then `dev-daemon.sh status` | `readiness.filterConfigurationIsEnabled: true`, `readiness.validation: "passed"` with a fresh `validatedAt` |
+| 2 | Idle quit → disarmed | ⌘Q with no Commitment, wait 5 s, `dev-daemon.sh status` | No confirmation appears; `readiness.filterConfigurationIsEnabled: false` |
 | 3 | Idle quit → zero filter callbacks | After #2, exercise ordinary browsing | Zero provider callbacks (ticket 0005's counters); statistical equivalence to a clean pre-install machine is issues #10–#13's benchmark, not this checklist |
 | 4 | Quit during a Commitment | Start a Commitment, ⌘Q | Dialog: "Quit Retreat?" / "Keep Open" / "Quit Retreat". "Keep Open" cancels |
-| 5 | Quit during → enforcement continues | Confirm the quit, then `curl https://<a scoped domain>/` | Connection fails; `dev-daemon.sh status` still reports the Commitment and `filterIsArmed: true` |
+| 5 | Quit during → enforcement continues | Confirm the quit, then `curl https://<a scoped domain>/` | Connection fails; `dev-daemon.sh status` still reports the Commitment and `filterConfigurationIsEnabled: true` |
 | 6 | Reopen during → status restored | Relaunch Retreat | Status card shows the same Scope, remaining duration and End Time, reconstructed from `status()` alone |
-| 7 | Force-quit during | `kill -9` the Retreat app during a Commitment | `curl` to a scoped domain still fails; `filterIsArmed: true` throughout |
-| 8 | Force-quit while idle | `kill -9` with no Commitment, wait 5 s | `filterIsArmed: false` |
-| 9 | Relaunch inside the grace period | Quit and relaunch within 5 s while idle | `filterIsArmed` never reads `false` |
-| 10 | Daemon restart under a live app | `sudo launchctl kickstart -k system/com.redspring.Retreat.daemon` | Within a few seconds the app's status returns, and `filterIsArmed: true` again — the session re-announced |
+| 7 | Force-quit during | `kill -9` the Retreat app during a Commitment | `curl` to a scoped domain still fails; `filterConfigurationIsEnabled: true` throughout |
+| 8 | Force-quit while idle | `kill -9` with no Commitment, wait 5 s | `filterConfigurationIsEnabled: false` |
+| 9 | Relaunch inside the grace period | Quit and relaunch within 5 s while idle | `filterConfigurationIsEnabled` never reads `false` |
+| 10 | Daemon restart under a live app | `sudo launchctl kickstart -k system/com.redspring.Retreat.daemon` | Within a few seconds the app's status returns, and `filterConfigurationIsEnabled: true` again — the session re-announced |
 | 11 | Logout / restart during | Log out and back in, or restart, during a Commitment | **No dialog** — Retreat must not stand in the way of the system's own lifecycle (story 59). Commitment intact, `curl` to a scoped domain still fails |
 | 12 | Deleting the app bundle during | Move `Retreat.app` to the Trash during a Commitment | Enforcement continues (story 60) |
 | 13 | Quit with a sheet or a naming prompt open, idle | With no Commitment, open each in turn — onboarding, the activation flow, strengthen, add-Website, delete-Group, delete-Website, **New Group**, **Rename Group** — and quit from each with ⌘Q, the Quit menu item, and `osascript -e 'quit app id "com.redspring.Retreat"'` | Retreat quits without ceremony from every one of them; the `osascript` exits 0 and the process is gone. Before the fix this failed with `User canceled. (-128)` — for the six sheets (issue #55) and for the two naming prompts (issue #57). The `osascript` half has been observed for **New Group** and **Rename Group**, both directions, on a Debug build; ⌘Q, the menu item, and the six sheets have not |

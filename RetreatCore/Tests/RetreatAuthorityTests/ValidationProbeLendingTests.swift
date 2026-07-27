@@ -167,7 +167,7 @@ struct ValidationProbeLendingTests {
         _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
 
         #expect(await coordinator.armingState == .armed)
-        #expect(await coordinator.filterPathReadiness().filterIsArmed)
+        #expect(await coordinator.filterPathReadiness().filterConfigurationIsEnabled)
     }
 
     @Test("Withdrawing lets the ordinary arming rule decide again")

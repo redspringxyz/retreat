@@ -113,7 +113,7 @@ struct DaemonSessionTests {
                 observedAt: start,
                 commitment: .idle,
                 readiness: EnforcementReadinessReport(
-                    filterIsArmed: true,
+                    filterConfigurationIsEnabled: true,
                     validation: .passed,
                     validatedAt: start
                 )
@@ -141,7 +141,7 @@ struct DaemonSessionTests {
                 observedAt: start,
                 commitment: .idle,
                 readiness: EnforcementReadinessReport(
-                    filterIsArmed: true,
+                    filterConfigurationIsEnabled: true,
                     validation: .passed,
                     validatedAt: stale
                 )

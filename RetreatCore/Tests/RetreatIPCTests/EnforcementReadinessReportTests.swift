@@ -24,7 +24,7 @@ struct EnforcementReadinessReportTests {
     @Test("A fresh pass permits activation")
     func aFreshPassPermits() {
         let report = EnforcementReadinessReport(
-            filterIsArmed: true, validation: .passed, validatedAt: now)
+            filterConfigurationIsEnabled: true, validation: .passed, validatedAt: now)
         #expect(report.permitsActivation(asOf: now))
         #expect(report.activationRefusal(asOf: now) == nil)
     }
@@ -33,7 +33,7 @@ struct EnforcementReadinessReportTests {
     func aStalePassRefuses() {
         let validatedAt = now
         let report = EnforcementReadinessReport(
-            filterIsArmed: true, validation: .passed, validatedAt: validatedAt)
+            filterConfigurationIsEnabled: true, validation: .passed, validatedAt: validatedAt)
         let later = now.addingTimeInterval(EnforcementReadinessReport.maximumValidationAge + 1)
 
         #expect(!report.permitsActivation(asOf: later))
@@ -47,7 +47,7 @@ struct EnforcementReadinessReportTests {
         // directions for the same reason ticket 0009's `ReadinessResult` does.
         let validatedAt = now.addingTimeInterval(600)
         let report = EnforcementReadinessReport(
-            filterIsArmed: true, validation: .passed, validatedAt: validatedAt)
+            filterConfigurationIsEnabled: true, validation: .passed, validatedAt: validatedAt)
         #expect(!report.permitsActivation(asOf: now))
     }
 
@@ -55,7 +55,7 @@ struct EnforcementReadinessReportTests {
     func aFailureIsNamed() {
         for failure in EnforcementValidationFailure.allCases {
             let report = EnforcementReadinessReport(
-                filterIsArmed: false, validation: .failed(failure), validatedAt: now)
+                filterConfigurationIsEnabled: false, validation: .failed(failure), validatedAt: now)
             #expect(!report.permitsActivation(asOf: now))
             #expect(report.activationRefusal(asOf: now) == .validationFailed(failure))
         }
@@ -67,7 +67,7 @@ struct EnforcementReadinessReportTests {
         // explanation with a procedural one at exactly the moment ui-spec §6
         // asks Retreat to name the likely cause.
         let report = EnforcementReadinessReport(
-            filterIsArmed: false,
+            filterConfigurationIsEnabled: false,
             validation: .failed(.extensionNotApproved),
             validatedAt: now
         )
@@ -86,7 +86,7 @@ struct EnforcementReadinessReportTests {
     @Test("The report survives the wire")
     func theReportRoundTrips() throws {
         let report = EnforcementReadinessReport(
-            filterIsArmed: true,
+            filterConfigurationIsEnabled: true,
             validation: .failed(.networkUnavailable),
             validatedAt: now
         )

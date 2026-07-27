@@ -70,16 +70,27 @@ public struct FilterPathReadiness: Hashable, Sendable {
     /// Whether the content-filter system extension is approved and running.
     public let extensionIsApproved: Bool
 
-    /// Whether the filter configuration is enabled, so flows reach the provider
-    /// at all (ADR 0014).
-    public let filterIsArmed: Bool
+    /// Whether macOS holds an enabled filter configuration naming Retreat's
+    /// provider (ADR 0014).
+    ///
+    /// A *necessary* condition for flows to reach the provider, and only that.
+    /// The filter session starts after the save returns, and a session macOS
+    /// refuses leaves the configuration enabled with nothing behind it and no
+    /// error anywhere a caller can read (issue #88 — see
+    /// ``NEFilterManagerConfiguration/inspect()`` for what macOS does and does
+    /// not expose). Nothing here may be reported as "enforcement is on";
+    /// ``EnforcementValidator`` is what establishes that, by connecting.
+    public let filterConfigurationIsEnabled: Bool
 
-    public init(extensionIsApproved: Bool, filterIsArmed: Bool) {
+    public init(extensionIsApproved: Bool, filterConfigurationIsEnabled: Bool) {
         self.extensionIsApproved = extensionIsApproved
-        self.filterIsArmed = filterIsArmed
+        self.filterConfigurationIsEnabled = filterConfigurationIsEnabled
     }
 
-    public var isReady: Bool { extensionIsApproved && filterIsArmed }
+    /// Whether the offline preconditions for a check are met — never whether
+    /// enforcement works. Both halves are things macOS was *told*; the check
+    /// they gate is what finds out.
+    public var isReady: Bool { extensionIsApproved && filterConfigurationIsEnabled }
 }
 
 /// Where the validator learns whether the filter could work at all.
@@ -248,7 +259,12 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
         // Commitment forever. Reaching here with a disarmed filter means
         // Retreat asked and the filter did not come up — a real failure, and
         // the honest name for it.
-        guard await path.filterPathReadiness().filterIsArmed else {
+        //
+        // Passing this guard is not a pass. It only means the configuration
+        // macOS holds is enabled, which is where issue #88's session was
+        // rejected with nothing to read; the two connections below are what
+        // establish that a provider is really in the path.
+        guard await path.filterPathReadiness().filterConfigurationIsEnabled else {
             await lender.withdrawValidationProbe()
             return .failed(.filterNotArmed)
         }

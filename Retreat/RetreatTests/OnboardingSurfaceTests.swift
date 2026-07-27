@@ -293,7 +293,7 @@ struct OnboardingSurfaceTests {
     func onlyAFreshPassPasses() {
         let now = Date()
         let passed = EnforcementReadinessReport(
-            filterIsArmed: true,
+            filterConfigurationIsEnabled: true,
             validation: .passed,
             validatedAt: now
         )
@@ -313,7 +313,7 @@ struct OnboardingSurfaceTests {
                 == .didNotPass(.inconclusive))
 
         let stale = EnforcementReadinessReport(
-            filterIsArmed: true,
+            filterConfigurationIsEnabled: true,
             validation: .passed,
             validatedAt: now.addingTimeInterval(-600)
         )
@@ -324,7 +324,7 @@ struct OnboardingSurfaceTests {
     func aNamedFailureSurvivesStaleness() {
         let now = Date()
         let report = EnforcementReadinessReport(
-            filterIsArmed: true,
+            filterConfigurationIsEnabled: true,
             validation: .failed(.connectionNotDropped),
             validatedAt: now.addingTimeInterval(-600)
         )
@@ -386,7 +386,7 @@ struct OnboardingSurfaceTests {
     func offlineIsItsOwnNamedCause() {
         let now = Date()
         let offline = EnforcementReadinessReport(
-            filterIsArmed: true,
+            filterConfigurationIsEnabled: true,
             validation: .failed(.networkUnavailable),
             validatedAt: now
         )

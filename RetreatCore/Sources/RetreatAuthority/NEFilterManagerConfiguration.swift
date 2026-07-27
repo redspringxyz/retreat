@@ -106,6 +106,29 @@ public struct NEFilterManagerConfiguration: FilterConfiguring {
     /// have enforced, never permitting one it cannot. Replacing the inference
     /// with a real approval signal belongs with the signed-build work on
     /// issue #21 and the health state machine in issue #9.
+    ///
+    /// **`filterConfigurationIsEnabled` says a preference is set, and macOS
+    /// offers nothing stronger (issue #88).** The property was called
+    /// `filterIsArmed`, and it read `NEFilterManager.isEnabled` — which is a
+    /// stored preference, not a running filter. `nesessionmanager` starts the
+    /// session after `saveToPreferences()` has already returned, and when it
+    /// refuses one the configuration is left enabled: observed 2026-07-26, the
+    /// daemon reported armed while the session was refused with "Content filter
+    /// provider is not installed" and no provider process existed. The save
+    /// reported no error, which is why a rejected session was reported as
+    /// enforcement.
+    ///
+    /// Nothing in `NEFilterManager` or `NEFilterProviderConfiguration` answers
+    /// "did a session start?". `NEFilterManager` has `isEnabled`,
+    /// `providerConfiguration`, `localizedDescription`, `grade`, the three
+    /// preference calls and `NEFilterConfigurationDidChangeNotification`;
+    /// there is no session or connection object of the kind `NEVPNManager`
+    /// exposes through `NEVPNConnection.status`, and
+    /// `NEFilterProviderConfiguration` carries only the settings this type
+    /// writes. So this reports what it can establish under a name that claims
+    /// exactly that, and the evidence that a provider is really in the path
+    /// stays where it was already gathered: ``EnforcementValidator``'s
+    /// end-to-end check, which connects.
     public func inspect() async throws -> FilterPathReadiness {
         let manager = NEFilterManager.shared()
         try await manager.loadFromPreferences()
@@ -114,7 +137,7 @@ public struct NEFilterManagerConfiguration: FilterConfiguring {
             == providerBundleIdentifier
         return FilterPathReadiness(
             extensionIsApproved: names,
-            filterIsArmed: names && manager.isEnabled
+            filterConfigurationIsEnabled: names && manager.isEnabled
         )
     }
 }

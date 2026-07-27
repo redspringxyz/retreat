@@ -24,7 +24,7 @@ struct ValidationPrivacyTests {
             + EnforcementValidationFailure.allCases.map(EnforcementValidation.failed)
         {
             let report = EnforcementReadinessReport(
-                filterIsArmed: true, validation: validation, validatedAt: now)
+                filterConfigurationIsEnabled: true, validation: validation, validatedAt: now)
             let rendered = String(decoding: try DaemonWireCoding.encode(report), as: UTF8.self)
             for secret in ["blocktest", "redspring", "old.", "new."] {
                 #expect(!rendered.contains(secret), "readiness leaked \(secret)")

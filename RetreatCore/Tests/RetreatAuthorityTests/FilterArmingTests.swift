@@ -19,9 +19,18 @@ final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable
     /// asked for — the ordinary case, where the system does what it was told.
     var inspected: FilterPathReadiness?
 
-    init(failingFirst failures: Int = 0, inspected: FilterPathReadiness? = nil) {
+    /// Makes ``inspect()`` throw, the way `NEFilterManager` does when the
+    /// configuration cannot be read at all.
+    var inspectionRefuses: Bool
+
+    init(
+        failingFirst failures: Int = 0,
+        inspected: FilterPathReadiness? = nil,
+        inspectionRefuses: Bool = false
+    ) {
         self.failuresRemaining = failures
         self.inspected = inspected
+        self.inspectionRefuses = inspectionRefuses
     }
 
     var calls: [FilterArmingState] { lock.withLock { storage } }
@@ -37,11 +46,12 @@ final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable
     }
 
     func inspect() async throws -> FilterPathReadiness {
+        if inspectionRefuses { throw Refusal() }
         if let inspected { return inspected }
         return lock.withLock {
             FilterPathReadiness(
                 extensionIsApproved: true,
-                filterIsArmed: storage.last == .armed
+                filterConfigurationIsEnabled: storage.last == .armed
             )
         }
     }
@@ -317,6 +327,82 @@ struct FilterArmingCoordinatorTests {
         let status = try await authority.activate(try request("reddit.com"))
         #expect(status.isActive)
         await waitUntil { await coordinator.hasUnpublishedDirective }
+    }
+
+    /// Issue #88, and the half of it no rebuild can fix.
+    ///
+    /// The daemon used to report the arming half of readiness from `desired ==
+    /// .armed` — the state it had just asked for, filed as though it were the
+    /// state of the Mac. On 2026-07-26 that read `true` while
+    /// `nesessionmanager` was refusing the filter session for want of a
+    /// resolvable provider: `NEFilterManager.saveToPreferences()` had returned
+    /// without an error, because the session starts after it returns.
+    ///
+    /// What replaces it cannot be a stronger signal — macOS exposes none — but
+    /// it can at least be *the system's answer rather than the daemon's*. The
+    /// value is read back through `inspect()`, so a configuration that did not
+    /// end up enabled is not reported as though it had.
+    @Test("What the daemon asked for is not what it reports; the system's answer is")
+    func armingReportsTheSystemsAnswerRatherThanTheIntention() async {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        // The apply succeeds, and the system still holds a configuration that
+        // is not enabled.
+        let configuration = RecordingFilterConfiguration(
+            inspected: FilterPathReadiness(
+                extensionIsApproved: true, filterConfigurationIsEnabled: false)
+        )
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore()
+        )
+        await coordinator.start()
+
+        await coordinator.setUserInterfaceIsRunning(true)
+
+        // The daemon's intention is armed, and it says so — that is what
+        // `armingState` is for.
+        #expect(await coordinator.armingState == .armed)
+        // What it reports to everyone else is what macOS holds.
+        #expect(await !authority.status().readiness.filterConfigurationIsEnabled)
+    }
+
+    /// The ordinary case, so the test above cannot pass by reporting `false`
+    /// unconditionally.
+    @Test("A configuration the system does hold as enabled is reported as enabled")
+    func armingReportsEnabledWhenTheSystemAgrees() async {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore()
+        )
+        await coordinator.start()
+        #expect(await !authority.status().readiness.filterConfigurationIsEnabled)
+
+        await coordinator.setUserInterfaceIsRunning(true)
+
+        #expect(await authority.status().readiness.filterConfigurationIsEnabled)
+    }
+
+    /// A configuration that cannot be read is not evidence of anything, and the
+    /// conservative direction costs at most a refused Commitment (ui-spec §2).
+    @Test("An inspection that fails after a successful apply reports not enabled")
+    func anUnreadableConfigurationIsNotReportedAsEnabled() async {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration(inspectionRefuses: true)
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore()
+        )
+        await coordinator.start()
+
+        await coordinator.setUserInterfaceIsRunning(true)
+
+        #expect(configuration.calls == [.disarmed, .armed])
+        #expect(await !authority.status().readiness.filterConfigurationIsEnabled)
     }
 
     @Test("A configuration that refuses to arm is retried on the next change")

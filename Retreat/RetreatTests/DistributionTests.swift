@@ -46,6 +46,16 @@ struct DistributionTests {
             .filter { $0.contains("PRODUCT_BUNDLE_IDENTIFIER = \(identifier);") }
     }
 
+    /// Every `PBXCopyFilesBuildPhase` block, as raw project text, each cut at
+    /// its own closing brace so one phase's settings cannot be read off the
+    /// next one.
+    static func copyPhases(in project: String) -> [String] {
+        project
+            .components(separatedBy: "isa = PBXCopyFilesBuildPhase;")
+            .dropFirst()
+            .map { $0.components(separatedBy: "\n\t\t};").first ?? $0 }
+    }
+
     /// One build setting's value, quotes stripped. `nil` when the configuration
     /// does not state it — an unstated setting is exactly what these tests are
     /// for, so it is never silently read as a default.
@@ -109,15 +119,16 @@ struct DistributionTests {
     /// `Scripts/release.sh`'s post-sign check is the only thing standing between
     /// a wrong entitlements file and a shipped build that can activate nothing —
     /// and until issue #60 it looked for the suffixed value on the extension
-    /// alone. This asserts it now looks for it three times: on the extension, on
-    /// the container app (issue #60), and on the wrapped daemon executable
-    /// (issue #82). A reformatting of the script that trips this test is meant
-    /// to be re-read, not deleted.
+    /// alone. This asserts it now looks for it four times: on the extension, on
+    /// the container app (issue #60), on the wrapped daemon executable (issue
+    /// #82), and on the extension inside the wrapper (issue #88). A
+    /// reformatting of the script that trips this test is meant to be re-read,
+    /// not deleted.
     ///
     /// The pattern is the whole check, `>/dev/null` included, because the
     /// redirection is what makes it read its input to the end — see
     /// `noScriptFeedsAnEarlyExitingConsumer` and issue #86.
-    @Test("The release script checks the suffixed value on all three signed components")
+    @Test("The release script checks the suffixed value on every signed component")
     func theReleaseScriptVerifiesEverySignedComponent() throws {
         let script = try String(
             contentsOf: Self.root.appending(path: "Scripts/release.sh"),
@@ -128,10 +139,11 @@ struct DistributionTests {
 
         #expect(script.contains("com.apple.developer.system-extension.install"))
         #expect(
-            checks == 3,
+            checks == 4,
             """
             release.sh must check the suffixed value on the app, the extension \
-            (issue #60) and the wrapped daemon (issue #82)
+            (issue #60), the wrapped daemon (issue #82) and the extension inside \
+            the wrapper (issue #88)
             """
         )
     }
@@ -359,6 +371,11 @@ struct DistributionTests {
     static let daemonExecutablePath =
         "Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon"
 
+    /// The wrapper's own copy of the system extension (issue #88).
+    static let daemonSystemExtensionPath =
+        "Contents/Library/Helpers/RetreatDaemon.app/Contents/Library/SystemExtensions/"
+        + "com.redspring.Retreat.filter.systemextension"
+
     /// Issue #82, and the reason Retreat's filter armed on no Mac at all.
     ///
     /// The daemon arms and disarms the content filter through `NEFilterManager`
@@ -367,7 +384,7 @@ struct DistributionTests {
     /// authorizes it. A bare Mach-O cannot embed one, and both halves of that
     /// were observed on 2026-07-26 (issue #73): signed with the entitlement, AMFI
     /// killed the daemon at exec; signed without it, the daemon ran and reported
-    /// `filterIsArmed: false`.
+    /// `filterConfigurationIsEnabled: false`.
     ///
     /// Apple's [Signing a daemon with a restricted
     /// entitlement](https://developer.apple.com/documentation/xcode/signing-a-daemon-with-a-restricted-entitlement)
@@ -467,6 +484,146 @@ struct DistributionTests {
                 "the wrapper's identifier must match the App ID its profile is minted for"
             )
         }
+    }
+
+    /// Issue #88, and the reason issue #82's armed filter enforced nothing.
+    ///
+    /// `NEFilterManager` resolves `providerBundleIdentifier` **inside the
+    /// calling process's own bundle** — `Contents/Library/SystemExtensions` and
+    /// `Contents/PlugIns` — and computes the provider's designated requirement
+    /// from what it finds there. The daemon is the process that arms the filter
+    /// (ADR 0013, ADR 0014), and the wrapper #82 gave it had neither directory,
+    /// so `nesessionmanager` refused every session with "Content filter
+    /// provider is not installed" while the configuration read enabled.
+    ///
+    /// So the extension is embedded **twice**, and both embeddings are pinned
+    /// here. Removing the app's copy would be worse than the bug: that is the
+    /// one `sysextd` activates, from `/Applications`, and it is the only place
+    /// `sysextd` accepts an activation from.
+    @Test("The system extension is embedded in the app and in the daemon's wrapper")
+    func theExtensionIsEmbeddedInBothBundles() throws {
+        let project = try String(contentsOf: Self.projectFile, encoding: .utf8)
+        let identifier = SystemExtensionActivator.providerBundleIdentifier
+        let embedding = Self.copyPhases(in: project)
+            .filter { $0.contains("\(identifier).systemextension in ") }
+
+        try #require(
+            embedding.count == 2,
+            """
+            the extension must be embedded twice — once in Retreat.app for \
+            sysextd, once in the daemon's wrapper for NEFilterManager (issue \
+            #88); found \(embedding.count) copy phase(s)
+            """
+        )
+
+        // The app's copy, at $(SYSTEM_EXTENSIONS_FOLDER_PATH), which expands to
+        // Retreat.app/Contents/Library/SystemExtensions.
+        #expect(
+            embedding.contains { $0.contains("dstPath = \"$(SYSTEM_EXTENSIONS_FOLDER_PATH)\";") },
+            "Retreat.app must keep the copy sysextd activates"
+        )
+        // The wrapper's copy. `dstSubfolderSpec = 1` is the built product's own
+        // wrapper, so this lands inside RetreatDaemon.app rather than beside it.
+        let wrapperPhase = try #require(
+            embedding.first { $0.contains("dstPath = Contents/Library/SystemExtensions;") },
+            "no copy phase puts the extension at \(Self.daemonSystemExtensionPath)"
+        )
+        #expect(
+            wrapperPhase.contains("dstSubfolderSpec = 1;"),
+            "the wrapper's copy must be relative to the daemon target's own bundle"
+        )
+    }
+
+    /// The two copies have to be the same bundle, or the designated requirement
+    /// `NEFilterManager` computes from the wrapper's copy is not the one macOS
+    /// holds for the extension `sysextd` activated — the same refusal by
+    /// another route.
+    ///
+    /// Both `PBXBuildFile` entries naming the same `fileRef` is what makes them
+    /// one product built once, rather than two things that happen to share a
+    /// name. The dependency count is the other half: the copy is only there to
+    /// be copied if `RetreatFilter` is built first, and two targets — the app
+    /// and the daemon — now depend on it.
+    @Test("Both embeddings are the one RetreatFilter product, built before the daemon")
+    func bothEmbeddingsAreTheSameProduct() throws {
+        let project = try String(contentsOf: Self.projectFile, encoding: .utf8)
+        let identifier = SystemExtensionActivator.providerBundleIdentifier
+        let references = project
+            .split(separator: "\n")
+            .filter {
+                $0.contains("isa = PBXBuildFile;")
+                    && $0.contains("\(identifier).systemextension")
+            }
+            .compactMap { Self.setting("fileRef", in: String($0)) }
+
+        try #require(
+            references.count == 2,
+            "expected two PBXBuildFile entries for the extension; found \(references.count)"
+        )
+        #expect(
+            Set(references).count == 1,
+            """
+            both embeddings must copy the one product the RetreatFilter target \
+            builds, so the two copies carry the same identifier and signature \
+            (issue #88); found \(Set(references))
+            """
+        )
+
+        #expect(
+            project.components(separatedBy: "remoteInfo = RetreatFilter;").count - 1 == 2,
+            """
+            Retreat and RetreatDaemon must both depend on RetreatFilter, or the \
+            daemon's copy phase races the product it copies
+            """
+        )
+    }
+
+    /// `release.sh` signs inside-out, and issue #88 makes that two levels deep.
+    /// Signing a bundle seals what is inside it, so the extension inside the
+    /// wrapper has to be signed before the wrapper, and the wrapper before the
+    /// app. An order that drifts produces a wrapper sealing a bundle it no
+    /// longer matches — a signature failure a long way from its cause.
+    @Test("The release script signs the wrapper's extension, then the wrapper, then the app")
+    func theReleaseScriptSignsFromTheInsideOut() throws {
+        let script = try String(
+            contentsOf: Self.root.appending(path: "Scripts/release.sh"),
+            encoding: .utf8
+        )
+
+        #expect(
+            script.contains(
+                "DAEMON_SYSTEM_EXTENSION_PATH=\"$DAEMON_WRAPPER_PATH"
+                    + "/Contents/Library/SystemExtensions/$FILTER_BUNDLE_ID.systemextension\""
+            ),
+            "release.sh must name the path the copy phase produces (issue #88)"
+        )
+        // The wrapper's copy gets the filter's profile too, so the two copies
+        // are the same bundle signed the same way.
+        #expect(
+            script.contains(
+                "cp \"$FILTER_PROFILE\" "
+                    + "\"$DAEMON_SYSTEM_EXTENSION/Contents/embedded.provisionprofile\""
+            )
+        )
+        #expect(script.contains("issue #88"), "the failure it guards must name the ticket")
+
+        var order: [Int] = []
+        for target in ["$DAEMON_SYSTEM_EXTENSION", "$DAEMON_WRAPPER", "$SYSTEM_EXTENSION", "$APP"] {
+            let signing = "sign \"\(target)\" "
+            let range = try #require(
+                script.range(of: signing),
+                "release.sh never signs \(target)"
+            )
+            order.append(script.distance(from: script.startIndex, to: range.lowerBound))
+        }
+        #expect(
+            order == order.sorted(),
+            """
+            release.sh must sign the extension inside the wrapper, then the \
+            wrapper, then the app's extension, then the app — signing a bundle \
+            seals what is inside it (issue #88)
+            """
+        )
     }
 
     /// The wrapper is worth nothing without the profile inside it, and the
@@ -599,6 +756,7 @@ struct DistributionTests {
             "com.apple.developer.networking.networkextension",
             "content-filter-provider-systemextension",
             Self.daemonWrapperPath,
+            Self.daemonSystemExtensionPath,
             "Retreat_Daemon_Developer_ID.provisionprofile",
         ] {
             #expect(document.contains(name), "docs/distribution.md never mentions \(name)")

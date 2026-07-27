@@ -39,10 +39,10 @@ final class ScriptedConnector: DiagnosticConnecting, @unchecked Sendable {
 struct StubFilterPath: FilterPathReporting {
     var readiness: FilterPathReadiness
 
-    init(extensionIsApproved: Bool = true, filterIsArmed: Bool = true) {
+    init(extensionIsApproved: Bool = true, filterConfigurationIsEnabled: Bool = true) {
         readiness = FilterPathReadiness(
             extensionIsApproved: extensionIsApproved,
-            filterIsArmed: filterIsArmed
+            filterConfigurationIsEnabled: filterConfigurationIsEnabled
         )
     }
 
@@ -137,7 +137,7 @@ struct EnforcementValidatorTests {
         let lender = RecordingLender()
         let subject = validator(
             connector: connector,
-            path: StubFilterPath(filterIsArmed: false),
+            path: StubFilterPath(filterConfigurationIsEnabled: false),
             lender: lender
         )
 

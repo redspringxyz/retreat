@@ -240,9 +240,9 @@ public actor CommitmentAuthority {
 
     /// Records whether the filter configuration is enabled.
     @discardableResult
-    public func recordFilterArming(_ isArmed: Bool) -> DaemonStatus {
+    public func recordFilterConfigurationIsEnabled(_ isEnabled: Bool) -> DaemonStatus {
         applyWithoutThrowing { machine, now in
-            machine.recordFilterArming(isArmed, now: now)
+            machine.recordFilterConfigurationIsEnabled(isEnabled, now: now)
         }
     }
 
