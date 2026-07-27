@@ -115,18 +115,54 @@ struct RetreatApp: App {
     /// The window's identifier, so the menu bar can open one.
     private static let mainWindowID = "main"
 
-    init() {
-        let authority = XPCCommitmentAuthorityClient(
-            codeSigningRequirement: Self.daemonRequirement
-        )
-        self.authority = authority
-        readinessChecker = DaemonEnforcementReadinessChecker(authority: authority)
+    #if DEBUG
+        /// The UI-test scenery (`-UITestScenery`): the real window over a
+        /// stubbed, validated, idle daemon and a sample collection in a
+        /// temporary directory, so `RetreatUITests` can stand the composed
+        /// window up — chrome, strip, split view — on a Mac whose real daemon
+        /// a debug build cannot validate against. Debug builds only; the
+        /// shipping composition has no switch.
+        static var wantsUITestScenery: Bool {
+            ProcessInfo.processInfo.arguments.contains("-UITestScenery")
+        }
+    #endif
 
+    /// The privileged authority — or, under `-UITestScenery`, the stub.
+    private static func makeAuthority() -> any CommitmentAuthorityClient {
+        #if DEBUG
+            if wantsUITestScenery {
+                return StubCommitmentAuthorityClient(
+                    currentStatus: DaemonStatus(
+                        observedAt: .now,
+                        commitment: .idle,
+                        enforcement: .healthy,
+                        readiness: SampleCollection.validatedReadiness()
+                    )
+                )
+            }
+        #endif
+        return XPCCommitmentAuthorityClient(codeSigningRequirement: daemonRequirement)
+    }
+
+    /// The user's collection — or, under `-UITestScenery`, a sample one that
+    /// cannot touch it.
+    private static func makeStore() -> CollectionStore {
+        #if DEBUG
+            if wantsUITestScenery { return SampleCollection.populatedStore() }
+        #endif
         let directory =
             (try? CollectionStore.applicationSupportDirectory())
             ?? URL.applicationSupportDirectory.appending(
                 path: "Retreat", directoryHint: .isDirectory)
-        let store = CollectionStore(directory: directory)
+        return CollectionStore(directory: directory)
+    }
+
+    init() {
+        let authority = Self.makeAuthority()
+        self.authority = authority
+        readinessChecker = DaemonEnforcementReadinessChecker(authority: authority)
+
+        let store = Self.makeStore()
 
         // The one place the real notification centre is wired in. Everything
         // else — previews, tests — gets the inert poster, so nothing but the
@@ -224,8 +260,22 @@ struct RetreatApp: App {
                 router: router,
                 makeOnboarding: makeOnboarding
             )
-            .task { systemExtension.activateIfSupported() }
+            .task {
+                // The scenery is stubbed all the way down: a UI-test launch
+                // must not ask macOS to activate a real system extension.
+                #if DEBUG
+                    guard !Self.wantsUITestScenery else { return }
+                #endif
+                systemExtension.activateIfSupported()
+            }
         }
+        // The system titlebar is hidden, not removed: the window keeps its
+        // traffic lights, floating over the top bar the content draws — the
+        // comp's `.tbar`, lights inside the strip, title centered over the
+        // whole window (screens.html). `.toolbar(.hidden, for: .windowToolbar)`
+        // is not equivalent: it takes the close/minimize/zoom buttons and the
+        // title with it, which is how the window shipped bare-headed once.
+        .windowStyle(.hiddenTitleBar)
         // Kept, deliberately, over a window that can be squashed to any size.
         //
         // The header changes with status, and the Degraded one is the worst
