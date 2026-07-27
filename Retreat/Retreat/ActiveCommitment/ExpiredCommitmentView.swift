@@ -1,43 +1,36 @@
+import AppKit
 import SwiftUI
 
-/// The moment a Commitment ends (App Map decision #7, ADR 0011).
+/// The moment a Commitment ends (ADR 0011, ux-overhaul wireframes).
 ///
-/// One line, one button, and then the window is back where it started. There
-/// are no statistics here and there is nowhere for any to come from: Retreat
-/// keeps no streaks, no time-saved estimates, no blocked-attempt counts and no
-/// history of the Commitment that just finished. The moment closes itself after
-/// a short interval for a user who has already walked away.
+/// No stats, no streaks, no celebration — the app mark and two sentences, and
+/// there is nowhere for statistics to come from: Retreat keeps no history of
+/// the Commitment that just finished. **It waits for you**: the moment stays
+/// until dismissed, and nothing else is allowed to interrupt it.
 struct ExpiredCommitmentView: View {
     let model: ActiveCommitmentModel
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 17))
+        VStack(spacing: 6) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
+
+            Text(ActiveCommitmentCopy.expiredTitle)
+                .font(.title3.bold())
+            Text(ActiveCommitmentCopy.expiredBody)
                 .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(ActiveCommitmentCopy.expiredTitle)
-                    .font(.system(size: 14, weight: .semibold))
-                Text(ActiveCommitmentCopy.expiredBody)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
+
             Button(ActiveCommitmentCopy.expiredDone, action: model.acknowledgeExpiry)
-                .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
+                .padding(.top, 6)
         }
-        .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18))
+        .frame(maxWidth: .infinity)
+        .padding(EdgeInsets(top: 20, leading: 18, bottom: 18, trailing: 18))
         .background(.quaternary.opacity(0.3))
         .overlay(alignment: .bottom) { Divider() }
-        // The return to Idle is not started here. The model schedules it when
-        // it adopts the expired status, because this window is not the only
-        // surface showing the beat — the menu bar shows it too, and can be the
-        // only thing on screen (ticket 0013).
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(ActiveCommitmentCopy.expiredTitle) \(ActiveCommitmentCopy.expiredBody)"
-        )
+        .accessibilityElement(children: .contain)
     }
 }
 

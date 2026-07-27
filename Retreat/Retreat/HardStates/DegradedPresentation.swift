@@ -4,31 +4,32 @@ import RetreatCore
 /// What a Degraded verdict is *about*.
 ///
 /// The two shapes come apart at the worst moment. Usually a Commitment is
-/// running and Retreat cannot verify that its Scope is enforced. But when no
-/// valid Scope can be recovered at all there is no Commitment to mark, and
+/// running and Retreat cannot verify that it is being enforced. But when no
+/// valid record can be recovered at all there is no Commitment to mark, and
 /// Retreat still must not claim protection — so that case says its own thing
 /// rather than borrowing sentences about a Commitment that isn't there
 /// (ADR 0018, stories 69–70).
 enum DegradedSubject: Hashable, Sendable, CaseIterable {
-    /// A Commitment is running; Retreat cannot verify its Scope is enforced.
+    /// A Commitment is running; Retreat cannot verify it is enforced.
     case commitment
     /// Nothing is running and enforcement is unverified — the fail-open case.
     case noCommitment
 }
 
 /// The Degraded treatment's words, for every reason ticket 0006 can report
-/// (ui-spec §11, ADR 0018, App Map decision #2).
+/// (ux-overhaul wireframes, ADR 0018).
 ///
 /// Three rules shape all of it, and each one is a test in
 /// `DegradedPresentationTests`:
 ///
-/// - **It says "can't verify."** Never that anything is off, failed, disabled or
-///   broken. Enforcement may well still be working; what Retreat has lost is the
-///   evidence, and the copy claims exactly that much.
+/// - **The headline says what it means** ("Can't verify blocking right now");
+///   the state name rides along as a small hatched tag, never leading a
+///   sentence or a notification. And it says "can't verify" — never that
+///   anything is off, failed, disabled or broken.
 /// - **It never becomes a lever.** There is no action on this type — no title,
 ///   no handler, nothing a view could render as a recovery button. Retries are
-///   automatic through the End Time, and a genuinely helpful step (a VPN that
-///   just changed) is *mentioned* in ``hint`` and nowhere else (ui-spec §11).
+///   automatic through the end, and a genuinely helpful fact (a VPN that just
+///   changed) is *mentioned* in ``hint`` and nowhere else.
 /// - **Fail-open does not claim blocking.** When Retreat has nothing valid left
 ///   to enforce it has stopped blocking, and ``claimsEnforcementIsInEffect``
 ///   is false so no surface can imply otherwise.
@@ -39,40 +40,27 @@ struct DegradedPresentation: Hashable, Sendable {
 
     let subject: DegradedSubject
 
-    /// The short state name, identical everywhere it appears — status card,
-    /// ribbon, and (ticket 0013) the menu bar.
+    /// The small hatched tag, identical everywhere it appears.
     let label: String
 
-    /// The status card's bold line.
+    /// The plain-language bold line.
     let headline: String
 
-    /// The lead sentence: what Retreat cannot verify, and that it keeps trying.
+    /// One sentence of reassurance (or, failing open, of honesty), once.
     let detail: String
 
     /// The one legitimately useful thing a person might know, stated as
-    /// information. Never an instruction, never a control.
-    let hint: String
-
-    let statusHeading: String
-
-    /// What the retry loop is doing right now (Hard States wireframe D1).
-    let statusValue: String
+    /// information. Never an instruction, never a control. `nil` when there is
+    /// nothing worth adding — most states need no second sentence.
+    let hint: String?
 
     /// False when Retreat has stopped blocking, so the copy may not suggest any
     /// blocking is in effect (ADR 0018).
     let claimsEnforcementIsInEffect: Bool
 
-    /// The lead sentence plus the wireframe's reassurance, when there is a
-    /// Commitment to reassure anybody about (Hard States D1). `nil` when there
-    /// isn't, so no copy claims a Commitment that is not there.
-    var reassurance: String? {
-        guard subject == .commitment else { return nil }
-        return detail + " " + DegradedCopy.commitmentStillRunning
-    }
-
     /// Everything this presentation says, for the sweeps that read all of it.
     var everyLine: [String] {
-        [label, headline, detail, hint, statusHeading, statusValue] + [reassurance].compactMap { $0 }
+        [label, headline, detail] + [hint].compactMap { $0 }
     }
 
     static func describing(
@@ -87,8 +75,6 @@ struct DegradedPresentation: Hashable, Sendable {
             headline: words.headline,
             detail: words.detail,
             hint: words.hint,
-            statusHeading: DegradedCopy.statusHeading,
-            statusValue: DegradedCopy.retrying,
             claimsEnforcementIsInEffect: reason != .failedOpen
         )
     }
@@ -101,159 +87,110 @@ struct DegradedPresentation: Hashable, Sendable {
     private static func sentences(
         _ reason: DegradedReason?,
         _ subject: DegradedSubject
-    ) -> (headline: String, detail: String, hint: String) {
+    ) -> (headline: String, detail: String, hint: String?) {
         switch (subject, reason) {
         case (.commitment, .pathUnverified):
             (
                 DegradedCopy.pathHeadline,
-                DegradedCopy.commitmentCannotVerify,
-                DegradedCopy.commitmentPathHint
+                DegradedCopy.commitmentReassurance,
+                DegradedCopy.pathHint
             )
         case (.commitment, .recoveringFromCorruption):
             (
                 DegradedCopy.recoveringHeadline,
-                DegradedCopy.commitmentCannotVerify,
+                DegradedCopy.commitmentReassurance,
                 DegradedCopy.commitmentRecoveringHint
             )
         case (.commitment, .failedOpen):
             (
                 DegradedCopy.failedOpenHeadline,
                 DegradedCopy.commitmentFailedOpen,
-                DegradedCopy.commitmentFailedOpenHint
+                nil
             )
         case (.commitment, .none):
             (
-                DegradedCopy.commitmentHeadline,
-                DegradedCopy.commitmentCannotVerify,
-                DegradedCopy.automaticRecoveryHint
+                DegradedCopy.headline,
+                DegradedCopy.commitmentReassurance,
+                nil
             )
         case (.noCommitment, .pathUnverified):
             (
                 DegradedCopy.pathHeadline,
-                DegradedCopy.noCommitmentPathUnverified,
-                DegradedCopy.noCommitmentPathHint
+                DegradedCopy.noCommitmentDetail,
+                DegradedCopy.pathHint
             )
         case (.noCommitment, .recoveringFromCorruption):
             (
                 DegradedCopy.recoveringHeadline,
-                DegradedCopy.noCommitmentRecovering,
+                DegradedCopy.noCommitmentDetail,
                 DegradedCopy.noCommitmentRecoveringHint
             )
         case (.noCommitment, .failedOpen):
             (
                 DegradedCopy.failedOpenHeadline,
                 DegradedCopy.noCommitmentFailedOpen,
-                DegradedCopy.noCommitmentFailedOpenHint
+                nil
             )
         case (.noCommitment, .none):
             (
-                DegradedCopy.noCommitmentHeadline,
-                DegradedCopy.noCommitmentCannotVerify,
-                DegradedCopy.automaticRecoveryHint
+                DegradedCopy.headline,
+                DegradedCopy.noCommitmentDetail,
+                nil
             )
         }
     }
 }
 
 /// Every sentence the Degraded surfaces say, in one place so the canonical
-/// language sweep can read all of it (ui-spec §3).
+/// language sweep can read all of it.
 ///
 /// The tone is deliberate: calm, factual, and never apologetic. Nothing has gone
 /// wrong with the *Commitment* — the Commitment is exactly as binding as it was.
 /// What Retreat has lost is the ability to prove it is being kept, and saying
-/// only that is the whole job.
+/// only that — once — is the whole job (ux-overhaul wireframes).
 enum DegradedCopy {
+    /// The small hatched tag. It survives as a state label, never as a
+    /// headline.
     static let label = "Degraded"
-    static let statusHeading = "Status"
-    static let retrying = "Retrying…"
 
-    /// The wireframe's line (Hard States D1), used when no reason accompanied
-    /// the verdict.
-    static let commitmentHeadline = "Degraded — can’t verify protection"
-    static let noCommitmentHeadline = "Degraded — can’t verify blocking"
+    // A headline per reason, so two causes never read identically where the
+    // headline stands alone (ticket 0011 scope item 5).
+    static let headline = "Can’t verify blocking right now"
+    static let pathHeadline = "Can’t verify blocking on this network"
+    static let recoveringHeadline = "Can’t verify blocking while restoring its record"
+    static let failedOpenHeadline = "Not blocking right now"
 
-    // A headline per reason, because the headline is also the notification's
-    // title: two causes that read identically there would be two notifications
-    // a person cannot tell apart (ticket 0011 scope item 5).
-    static let pathHeadline = "Degraded — can’t verify on this network"
-    static let recoveringHeadline = "Degraded — restoring what it blocks"
-    static let failedOpenHeadline = "Degraded — not blocking right now"
-
-    /// The sentence ui-spec §11 and the Hard States wireframe both lead with.
-    static let commitmentCannotVerify =
-        "Retreat can’t currently verify that all Websites in your Commitment are blocked. "
-        + "It will keep trying until the End Time."
+    /// The one sentence of reassurance, once, while a Commitment runs.
+    static let commitmentReassurance =
+        "Your Commitment is still running. Retreat keeps checking automatically until it ends."
 
     /// Fail-open, with a Commitment running: Retreat has stopped blocking, and
-    /// the sentence says so plainly rather than hiding behind "can’t verify"
-    /// (ADR 0018).
+    /// the sentence says so plainly rather than hiding behind "can't verify"
+    /// (ADR 0018). Honest, still not red.
     static let commitmentFailedOpen =
-        "Retreat couldn’t recover a Scope it can verify, so it isn’t blocking the Websites in "
-        + "your Commitment right now. It will keep trying until the End Time."
+        "Retreat couldn’t restore what this Commitment covers. It keeps trying until the end."
 
-    static let noCommitmentCannotVerify =
-        "Retreat can’t currently verify that its blocking works on this Mac, so it won’t take "
-        + "on a Commitment right now. It will keep trying."
-
-    static let noCommitmentPathUnverified =
-        "Retreat can’t verify blocking on the network this Mac is using, so it won’t take on a "
-        + "Commitment right now. It will keep trying."
-
-    static let noCommitmentRecovering =
-        "Retreat is restoring its record of what to block, so it can’t verify blocking and "
-        + "won’t take on a Commitment right now. It will keep trying."
+    /// With nothing running, the honest consequence is about the next
+    /// Commitment, not the absent one.
+    static let noCommitmentDetail =
+        "Retreat won’t take on a Commitment until it can verify blocking again. It keeps "
+        + "checking automatically."
 
     static let noCommitmentFailedOpen =
-        "Retreat has no Scope it can verify, so it isn’t blocking anything and won’t take on a "
-        + "Commitment right now. It will keep trying."
+        "Retreat isn’t blocking anything and won’t take on a Commitment until it can verify "
+        + "blocking again. It keeps checking automatically."
 
     // MARK: - Hints
     //
-    // Each one ends the same way on purpose. Whatever the cause, the answer to
-    // "what should I do?" is the same, and Degraded must never read as a task.
+    // Only where there is a genuinely useful fact to add. Never an
+    // instruction, never a control, and no trailing reassurance — that was
+    // said once above.
 
-    static let automaticRecoveryHint =
-        "Recovery is automatic — nothing is needed from you."
-
-    static let commitmentPathHint =
-        "A VPN or other network change can cause this. If you changed a VPN configuration just "
-        + "now, reconnecting it may help — but nothing is needed from you: Retreat retries on "
-        + "its own until the End Time."
+    static let pathHint = "A VPN or other network change can cause this."
 
     static let commitmentRecoveringHint =
-        "Retreat is rebuilding its record of what this Commitment covers, and is blocking the "
-        + "last copy it verified while it does — nothing is needed from you: Retreat retries on "
-        + "its own until the End Time."
-
-    static let commitmentFailedOpenHint =
-        "There is no Scope left that Retreat can verify, so it isn’t making those Websites "
-        + "unavailable right now — nothing is needed from you: Retreat retries on its own until "
-        + "the End Time."
-
-    static let noCommitmentPathHint =
-        "A VPN or other network change can cause this — nothing is needed from you: Retreat "
-        + "retries on its own."
+        "Retreat is blocking the last record it verified while it rebuilds."
 
     static let noCommitmentRecoveringHint =
-        "Retreat is rebuilding its record of what to block — nothing is needed from you: "
-        + "Retreat retries on its own."
-
-    static let noCommitmentFailedOpenHint =
-        "Retreat isn’t making any Website unavailable right now — nothing is needed from you: "
-        + "Retreat retries on its own."
-
-    /// The wireframe's reassurance (Hard States D1), minus the clause that used
-    /// a word the Degraded copy may not use. Nothing about the Commitment has
-    /// weakened; only Retreat's evidence has.
-    static let commitmentStillRunning = "Your Commitment is still running."
-
-    /// What to call the Scope when Retreat is not making it unavailable. The
-    /// healthy heading says "Websites that are blocked", which is a claim, and
-    /// a failed-open Commitment may not make it (ADR 0018).
-    static let scopeHeadingWhileNotBlocking = "Scope — Websites in your Commitment"
-
-    /// The strengthen heading while Degraded. The point of saying it out loud:
-    /// Degraded takes nothing away, and the Commitment can still be made
-    /// stricter (ADR 0004, ui-spec §11).
-    static let strengthenStillAvailable = "Strengthen — still available"
+        "Retreat is rebuilding its record of what to block."
 }

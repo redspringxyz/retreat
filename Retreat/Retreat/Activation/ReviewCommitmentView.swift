@@ -31,7 +31,7 @@ struct ReviewCommitmentView: View {
                 }
 
                 if let proposal = model.proposal {
-                    DomainChips(domains: proposal.orderedDomains)
+                    FlowingDomains(domains: proposal.orderedDomains)
                 }
 
                 oneWayNote

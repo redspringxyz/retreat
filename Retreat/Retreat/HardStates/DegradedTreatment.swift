@@ -61,67 +61,56 @@ struct DegradedSurface: View {
     }
 }
 
-/// What every Degraded surface says, laid out the same way wherever it appears.
+/// What every Degraded surface says, laid out the same way wherever it appears
+/// (ux-overhaul wireframes): a plain-language headline with the state name as
+/// a small hatched tag beside it, and one sentence underneath.
 ///
 /// There is no button on it, and that is the design. Recovery is automatic
-/// through the End Time, so a control would either do nothing or offer a way
-/// out of the Commitment — and Degraded is never a lever (ui-spec §11,
-/// ADR 0018). The one legitimately useful thing a person might know is stated
-/// as information, beside a status that says the retry loop is already running.
+/// through the end, so a control would either do nothing or offer a way out of
+/// the Commitment — and Degraded is never a lever (ADR 0018). The one
+/// legitimately useful thing a person might know is stated as information.
 struct DegradedBanner: View {
     let presentation: DegradedPresentation
 
-    /// Whether to print the retry status beside the hint. The status card has
-    /// its own row of facts to put it in.
-    var showsStatus = true
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
                 DegradedMark()
                 Text(presentation.headline)
-                    .font(.system(size: 13, weight: .bold))
+                    .fontWeight(.bold)
+                DegradedTag(label: presentation.label)
                 Spacer(minLength: 0)
-                if showsStatus {
-                    Text(presentation.statusValue)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                }
             }
 
-            Text(presentation.reassurance ?? presentation.detail)
-                .font(.system(size: 12))
+            Text(detailText)
+                .font(.callout)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-
-            DegradedHint(hint: presentation.hint)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(presentation.headline). \(presentation.reassurance ?? presentation.detail) "
-                + presentation.hint
-        )
+        .accessibilityLabel("\(presentation.headline). \(detailText)")
+    }
+
+    private var detailText: String {
+        ([presentation.detail] + [presentation.hint].compactMap { $0 })
+            .joined(separator: " ")
     }
 }
 
-/// The mentioned-never-offered line (ui-spec §11).
-struct DegradedHint: View {
-    let hint: String
+/// The small hatched state tag — "Degraded" survives as a label, never as a
+/// headline (ux-overhaul wireframes).
+struct DegradedTag: View {
+    let label: String
 
     var body: some View {
-        HStack(alignment: .top, spacing: 7) {
-            Image(systemName: "info.circle")
-                .font(.system(size: 11))
-            Text(hint)
-                .font(.system(size: 11.5))
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.secondary)
-        .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
-        .background(
-            DegradedStyle.tint.opacity(0.08),
-            in: RoundedRectangle(cornerRadius: 7)
-        )
+        Text(label.uppercased())
+            .font(.caption2.weight(.bold))
+            .kerning(0.6)
+            .foregroundStyle(DegradedStyle.tint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 1.5)
+            .background(.background.opacity(0.6), in: Capsule())
+            .overlay(Capsule().strokeBorder(DegradedStyle.tint.opacity(0.5), lineWidth: 1))
     }
 }
 

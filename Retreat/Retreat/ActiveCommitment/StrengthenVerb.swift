@@ -15,15 +15,13 @@ import RetreatIPC
 /// stop control is still a stop control on screen; ui-spec §9 says these do not
 /// exist, not that they are unavailable.
 enum StrengthenVerb: String, CaseIterable, Identifiable, Hashable, Sendable {
-    /// Add Websites — new or already in the collection — straight to the active
-    /// Scope (story 35).
+    /// Add Websites — from the collection, by group, or newly typed — straight
+    /// to what the running Commitment blocks (stories 35–37). Groups live as a
+    /// section inside this one sheet (ux-overhaul wireframes: two verbs, not a
+    /// "Strengthen" section).
     case addWebsites
 
-    /// Add Groups, resolved to concrete Websites at the moment of strengthening
-    /// (stories 36–37).
-    case addGroups
-
-    /// Move the End Time later, within the original 24-hour boundary
+    /// Move the end later, within the original 24-hour boundary
     /// (stories 38–40).
     case extend
 
@@ -31,25 +29,15 @@ enum StrengthenVerb: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .addWebsites: ActiveCommitmentCopy.addWebsitesTitle
-        case .addGroups: ActiveCommitmentCopy.addGroupsTitle
-        case .extend: ActiveCommitmentCopy.extendTitle
+        case .addWebsites: ActiveCommitmentCopy.addWebsitesButton
+        case .extend: ActiveCommitmentCopy.extendButton
         }
     }
 
     var subtitle: String {
         switch self {
-        case .addWebsites: ActiveCommitmentCopy.addWebsitesSubtitle
-        case .addGroups: ActiveCommitmentCopy.addGroupsSubtitle
-        case .extend: ActiveCommitmentCopy.extendSubtitle
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .addWebsites: "plus.circle"
-        case .addGroups: "folder.badge.plus"
-        case .extend: "clock.badge.checkmark"
+        case .addWebsites: ActiveCommitmentCopy.addWebsitesAccessibilityHint
+        case .extend: ActiveCommitmentCopy.extendAccessibilityHint
         }
     }
 
@@ -57,7 +45,7 @@ enum StrengthenVerb: String, CaseIterable, Identifiable, Hashable, Sendable {
     /// only ever makes a Commitment stricter.
     var operation: DaemonOperation {
         switch self {
-        case .addWebsites, .addGroups: .strengthen
+        case .addWebsites: .strengthen
         case .extend: .extend
         }
     }

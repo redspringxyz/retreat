@@ -58,7 +58,7 @@ struct DegradedStatusTests {
         let presentation = try #require(model.degradedPresentation)
         #expect(presentation.reason == .recoveringFromCorruption)
         #expect(presentation.subject == .commitment)
-        #expect(model.healthDetail == presentation.detail)
+        #expect(model.healthBadge == presentation.headline)
     }
 
     /// The fail-open pair — no Commitment, enforcement unverified — is Degraded
@@ -82,17 +82,16 @@ struct DegradedStatusTests {
         #expect(model.isDegraded)
     }
 
-    /// A Commitment that has failed open is not making those Websites
-    /// unavailable, and the Scope heading may not say it is (ADR 0018).
-    @Test func theScopeHeadingStopsClaimingBlockingWhenThereIsNone() {
+    /// A Commitment that has failed open is not making those websites
+    /// unavailable, and no copy on the surface may say it is (ADR 0018).
+    @Test func failingOpenStopsClaimingBlockingIsInEffect() throws {
         let (model, _, _) = makeModel()
 
-        model.apply(status(health: .degraded, reason: .pathUnverified))
-        #expect(model.scopeHeading == ActiveCommitmentCopy.scopeHeading)
-
         model.apply(status(health: .degraded, reason: .failedOpen))
-        #expect(model.scopeHeading == DegradedCopy.scopeHeadingWhileNotBlocking)
-        #expect(!model.scopeHeading.contains("blocked"))
+
+        let presentation = try #require(model.degradedPresentation)
+        #expect(presentation.claimsEnforcementIsInEffect == false)
+        #expect(presentation.headline == "Not blocking right now")
     }
 
     @Test func aHealthyCommitmentHasNoDegradedPresentation() {
@@ -134,9 +133,9 @@ struct DegradedStatusTests {
         let (model, _, _) = makeModel()
         model.apply(status(health: .degraded, reason: .failedOpen))
 
-        model.presentStrengthenChooser()
-        #expect(model.sheet == .chooser)
-        #expect(StrengthenVerb.allCases.count == 3)
+        model.presentStrengthen()
+        #expect(model.sheet == .verb(.addWebsites))
+        #expect(StrengthenVerb.allCases.count == 2)
         #expect(model.extensionOptions.isEmpty == false)
     }
 

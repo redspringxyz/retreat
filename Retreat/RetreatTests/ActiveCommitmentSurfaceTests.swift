@@ -16,9 +16,10 @@ import Testing
 /// cannot appear on screen without appearing in this test first.
 @MainActor
 struct ActiveCommitmentSurfaceTests {
-    /// The complete surface. Three verbs, all additive.
-    @Test func theActiveSurfaceOffersExactlyThreeVerbsAndAllOfThemStrengthen() {
-        #expect(StrengthenVerb.allCases == [.addWebsites, .addGroups, .extend])
+    /// The complete surface. Two verbs, both additive (ux-overhaul wireframes:
+    /// groups live inside the Add Websites sheet).
+    @Test func theActiveSurfaceOffersExactlyTwoVerbsAndBothStrengthen() {
+        #expect(StrengthenVerb.allCases == [.addWebsites, .extend])
 
         for verb in StrengthenVerb.allCases {
             #expect(verb.operation == .strengthen || verb.operation == .extend)
@@ -128,31 +129,4 @@ struct ActiveCommitmentSurfaceTests {
         #expect(ExtensionOption.available(within: 30).isEmpty)
     }
 
-    // MARK: - Scope additions are additive by construction
-
-    @Test func aScopeAdditionPreviewSeparatesWhatWouldActuallyChange() {
-        let scope = Scope(domains: [Domain("reddit.com")!])
-        let preview = ScopeAdditionPreview(
-            resolved: [
-                Domain("reddit.com")!,
-                // Hierarchical coverage: already blocked by reddit.com.
-                Domain("old.reddit.com")!,
-                Domain("youtube.com")!,
-            ],
-            against: scope
-        )
-
-        #expect(preview.newToScope.map(\.name) == ["youtube.com"])
-        #expect(preview.alreadyInScope.map(\.name) == ["old.reddit.com", "reddit.com"])
-        #expect(preview.addsNothing == false)
-    }
-
-    @Test func anAdditionThatChangesNothingSaysSo() {
-        let preview = ScopeAdditionPreview(
-            resolved: [Domain("old.reddit.com")!],
-            against: Scope(domains: [Domain("reddit.com")!])
-        )
-
-        #expect(preview.addsNothing)
-    }
 }

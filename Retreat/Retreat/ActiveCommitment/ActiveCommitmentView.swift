@@ -2,13 +2,15 @@ import RetreatCore
 import RetreatIPC
 import SwiftUI
 
-/// The main window's centerpiece while a Commitment runs (ui-spec §9).
+/// The main window's centerpiece while a Commitment runs: time, what's
+/// blocked, and two quiet ways to strengthen. Nothing else (ux-overhaul
+/// wireframes).
 ///
 /// Everything on it either **inspects** the Commitment or **strengthens** it.
 /// There is no stop, pause, shorten, remove, exception or emergency-release
 /// control here — and no disabled version of one either, because they do not
-/// exist (ADR 0004). The three buttons at the bottom come from
-/// ``StrengthenVerb/allCases``, so a fourth cannot be added by editing a view.
+/// exist (ADR 0004). The buttons come from ``StrengthenVerb/allCases``, so
+/// another cannot be added by editing a view.
 struct ActiveCommitmentView: View {
     /// Healthy is calm green; Degraded is ``DegradedStyle`` and nothing else.
     private static let healthyTint = Color.green
@@ -16,112 +18,96 @@ struct ActiveCommitmentView: View {
     @Bindable var model: ActiveCommitmentModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            healthRow
-            if model.projectionMovedLater { projectionExplanation }
-            facts
-            scope
-            strengthen
-        }
-        .padding(EdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18))
-        .background {
-            // Degraded replaces the healthy presentation rather than annotating
-            // it: amber and hatched, never red, never a subtle badge on an
-            // otherwise-calm card (ui-spec §11, App Map decision #2).
-            if model.isDegraded {
-                DegradedSurface()
-            } else {
-                Self.healthyTint.opacity(0.08)
+        VStack(spacing: 0) {
+            // Degraded is a band above the time, led by plain language — the
+            // countdown and the strengthen actions remain, because the
+            // Commitment is unchanged and the UI shows that by staying calm.
+            if let degraded = model.degradedPresentation {
+                DegradedBanner(presentation: degraded)
+                    .padding(EdgeInsets(top: 12, leading: 18, bottom: 12, trailing: 18))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background { DegradedSurface() }
+                Divider()
             }
+
+            header
         }
         .overlay(alignment: .bottom) { Divider() }
     }
 
-    // MARK: - Health
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.projectionMovedLater { projectionExplanation }
 
-    @ViewBuilder
-    private var healthRow: some View {
-        if let degraded = model.degradedPresentation {
-            // The same facts as healthy — remaining, projection, Scope, and all
-            // three strengthen verbs — presented honestly instead of hidden.
-            DegradedBanner(presentation: degraded, showsStatus: false)
-        } else {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(Self.healthyTint)
-                    .frame(width: 9, height: 9)
-                Text(model.healthBadge)
-                    .font(.system(size: 13, weight: .bold))
-                Text(model.healthDetail)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                if !model.isDegraded {
+                    Circle()
+                        .fill(Self.healthyTint)
+                        .frame(width: 9, height: 9)
+                        .accessibilityHidden(true)
+                }
+
+                // Time is the headline (wireframes). The remaining duration is
+                // the firm number; the end beside it is the projection.
+                Text(model.remainingText)
+                    .font(.title.bold())
+                    .monospacedDigit()
+
+                HStack(spacing: 5) {
+                    Text(model.remainingDetail ?? "")
+                        .foregroundStyle(.secondary)
+                    poweredOffInfo
+                }
+
+                Spacer(minLength: 12)
+
+                ForEach(StrengthenVerb.allCases) { verb in
+                    Button(verb.title) { model.present(verb) }
+                        .accessibilityHint(verb.subtitle)
+                }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(model.healthBadge). \(model.healthDetail)")
+            .accessibilityLabel(
+                "\(model.healthBadge). \(model.remainingSpoken)"
+                    + (model.endTimeText.map { ", ends \($0)" } ?? "")
+            )
+
+            chips
         }
+        .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Self.healthyTint.opacity(0.07))
     }
 
-    // MARK: - The facts
-
-    private var facts: some View {
-        HStack(alignment: .top, spacing: 26) {
-            fact(ActiveCommitmentCopy.remainingHeading) {
-                Text(model.remainingText)
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .accessibilityLabel(model.remainingSpoken)
-            }
-
-            fact(ActiveCommitmentCopy.endTimeHeading, showsPoweredOffCaveat: true) {
-                Text(model.endTimeText ?? "")
-                    .font(.system(size: 16, weight: .semibold))
-            }
-
-            fact(ActiveCommitmentCopy.startedHeading) {
-                Text(model.startedText ?? "")
-                    .font(.system(size: 13))
-            }
-
-            fact(ActiveCommitmentCopy.boundaryHeading) {
-                Text(model.boundaryText ?? "")
-                    .font(.system(size: 13))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            // Degraded adds one fact and takes none away: what the recovery loop
-            // is doing. It is a status, not a control (Hard States wireframe D1).
-            if let degraded = model.degradedPresentation {
-                fact(degraded.statusHeading) {
-                    Text(degraded.statusValue)
-                        .font(.system(size: 13))
-                }
-            }
-
-            Spacer(minLength: 0)
-        }
+    /// The powered-off caveat, behind the one ⓘ (ADR 0015).
+    private var poweredOffInfo: some View {
+        Image(systemName: "info.circle")
+            .font(.footnote)
+            .foregroundStyle(.tertiary)
+            .help(ProjectedEndTimeFormatter.poweredOffCaveat)
+            .accessibilityLabel(ProjectedEndTimeFormatter.poweredOffCaveat)
     }
 
-    private func fact(
-        _ heading: String,
-        showsPoweredOffCaveat: Bool = false,
-        @ViewBuilder value: () -> some View
-    ) -> some View {
+    /// The blocked list as chips, with "+2 more" until asked (wireframes).
+    /// This is the only place the user can see exactly what is unavailable —
+    /// there are no block pages.
+    private var chips: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                SectionHeading(heading)
-                if showsPoweredOffCaveat {
-                    // The info affordance behind every projected End Time
-                    // (App Map decision #3).
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .help(ProjectedEndTimeFormatter.poweredOffCaveat)
-                        .accessibilityLabel(ProjectedEndTimeFormatter.poweredOffCaveat)
+            FlowingDomains(domains: model.visibleScopeDomains)
+
+            if model.hiddenScopeCount > 0 {
+                Button(ActiveCommitmentCopy.moreDomains(model.hiddenScopeCount)) {
+                    model.isShowingWholeScope = true
                 }
+                .buttonStyle(.link)
+                .font(.callout)
+            } else if model.isShowingWholeScope {
+                Button(ActiveCommitmentCopy.showLess) {
+                    model.isShowingWholeScope = false
+                }
+                .buttonStyle(.link)
+                .font(.callout)
             }
-            value()
         }
     }
 
@@ -130,119 +116,39 @@ struct ActiveCommitmentView: View {
     private var projectionExplanation: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: 12))
+                .font(.callout)
             VStack(alignment: .leading, spacing: 2) {
                 Text(ActiveCommitmentCopy.projectionMovedLaterTitle)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                 Text(ActiveCommitmentCopy.projectionMovedLaterBody)
-                    .font(.system(size: 11.5))
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             Button(ActiveCommitmentCopy.dismissTitle, action: model.dismissProjectionExplanation)
                 .buttonStyle(.link)
-                .font(.system(size: 11.5))
+                .font(.callout)
         }
         .padding(EdgeInsets(top: 9, leading: 11, bottom: 9, trailing: 11))
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
     }
-
-    // MARK: - Scope
-
-    private var scope: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                SectionHeading(model.scopeHeading)
-                Text(counted(model.scopeDomains.count, "Website", "Websites"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
-
-            // A wrapping list rather than a scroller: the Scope is meant to be
-            // read, and it is the only place the user can see exactly what is
-            // unavailable (ui-spec §4 — there are no block pages).
-            FlowingDomains(domains: model.visibleScopeDomains)
-
-            if model.hiddenScopeCount > 0 || model.isShowingWholeScope {
-                Button(
-                    model.isShowingWholeScope
-                        ? ActiveCommitmentCopy.scopeShowLess
-                        : ActiveCommitmentCopy.scopeShowAll
-                ) {
-                    model.isShowingWholeScope.toggle()
-                }
-                .buttonStyle(.link)
-                .font(.system(size: 11.5))
-            }
-        }
-    }
-
-    // MARK: - Strengthen
-
-    private var strengthen: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            // Said out loud while Degraded: the Commitment can still be made
-            // stricter. Degraded takes nothing away (ADR 0004, ui-spec §11).
-            SectionHeading(
-                model.isDegraded
-                    ? DegradedCopy.strengthenStillAvailable
-                    : ActiveCommitmentCopy.strengthenHeading
-            )
-            Text(ActiveCommitmentCopy.strengthenSubtitle)
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 9) {
-                // Built from the verb list itself: the surface cannot offer an
-                // action the model does not have (ADR 0004).
-                ForEach(StrengthenVerb.allCases) { verb in
-                    Button {
-                        model.present(verb)
-                    } label: {
-                        Label(verb.title, systemImage: verb.systemImage)
-                            .font(.system(size: 12, weight: .medium))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                    }
-                    .accessibilityHint(verb.subtitle)
-                }
-            }
-        }
-    }
 }
 
-/// The small uppercase label above a block of facts. One definition, so the
-/// status card and the strengthen dialogs cannot drift apart on it.
-struct SectionHeading: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 9.5, weight: .semibold))
-            .kerning(0.7)
-            .foregroundStyle(.tertiary)
-    }
-}
-
-/// The Scope as a wrapping run of domain chips.
+/// The blocked list as a wrapping run of domain chips.
 struct FlowingDomains: View {
     let domains: [Domain]
 
     var body: some View {
         // `Grid` would align columns that have nothing to do with each other;
         // a flow keeps the list reading like the list it is.
-        FlowLayout(spacing: 6) {
+        FlowLayout(spacing: 5) {
             ForEach(domains, id: \.name) { domain in
                 Text(domain.name)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.quaternary.opacity(0.5), in: Capsule())
+                    .font(.callout)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 2.5)
+                    .background(.quaternary.opacity(0.6), in: Capsule())
             }
         }
     }
@@ -316,47 +222,32 @@ struct FlowLayout: Layout {
 // Debug-only; none of this ships.
 #if DEBUG
 
-#Preview("Status card — healthy") {
+#Preview("Active — healthy") {
     ActiveCommitmentView(model: SampleCollection.activeModel())
         .frame(width: 780)
 }
 
-#Preview("Status card — whole Scope shown") {
+#Preview("Active — whole list shown") {
     @Previewable @State var model = SampleCollection.activeModel(scopeSize: .large)
     ActiveCommitmentView(model: model)
         .frame(width: 780)
         .task { model.isShowingWholeScope = true }
 }
 
-#Preview("Status card — End Time moved later after a shutdown") {
+#Preview("Active — end moved later after a shutdown") {
     ActiveCommitmentView(model: SampleCollection.activeModel(projectionMovedLater: true))
         .frame(width: 780)
 }
 
-#Preview("Status card — at the 24-hour boundary") {
-    ActiveCommitmentView(model: SampleCollection.activeModel(atActivationBoundary: true))
-        .frame(width: 780)
-}
-
-#Preview("Status card — Degraded, path unverified") {
+#Preview("Active — Degraded, path unverified") {
     ActiveCommitmentView(
         model: SampleCollection.activeModel(health: .degraded, reason: .pathUnverified)
     )
     .frame(width: 780)
 }
 
-#Preview("Status card — Degraded, recovering from corruption") {
-    ActiveCommitmentView(
-        model: SampleCollection.activeModel(
-            health: .degraded,
-            reason: .recoveringFromCorruption
-        )
-    )
-    .frame(width: 780)
-}
-
 /// The one that must not claim any blocking is in effect (ADR 0018).
-#Preview("Status card — Degraded, failed open") {
+#Preview("Active — Degraded, failed open") {
     ActiveCommitmentView(
         model: SampleCollection.activeModel(health: .degraded, reason: .failedOpen)
     )

@@ -292,7 +292,7 @@ struct ActiveCommitmentModelTests {
         model.resolveTypedWebsite()
         model.chooseTypedSubdomain(.narrowerSubdomain)
 
-        #expect(model.typedWebsiteProblem == "old.reddit.com is already in Scope.")
+        #expect(model.typedWebsiteProblem == "old.reddit.com is already blocked.")
         #expect(model.pendingWebsiteAdditions.isEmpty)
         #expect(model.canConfirmAddWebsites == false)
     }
@@ -320,48 +320,46 @@ struct ActiveCommitmentModelTests {
         #expect(store.website(for: Domain("tumblr.com")!) != nil)
     }
 
-    // MARK: - Strengthen: add Groups (stories 36–37)
+    // MARK: - Strengthen: groups inside the sheet (stories 36–37)
 
-    /// The dialog shows the concrete Websites the Groups resolve to, before
-    /// anything is confirmed, split by what would actually change.
-    @Test func addingGroupsShowsTheConcreteWebsitesItResolvesToBeforeConfirm() throws {
+    /// Checking a group stages the concrete websites it resolves to, minus
+    /// anything already blocked, before anything is confirmed.
+    @Test func checkingAGroupStagesItsNotYetBlockedWebsites() throws {
         let (model, _, _) = makeModel()
         model.apply(activeStatus(scope: [Domain("reddit.com")!]))
-        model.present(.addGroups)
+        model.present(.addWebsites)
 
         let social = try #require(model.groups.first { $0.name == "Social" })
-        model.groupSelection.toggleGroup(social.id)
+        model.toggleGroup(social.id)
 
-        let preview = try #require(model.groupAdditionPreview)
-        #expect(preview.newToScope.map(\.name) == ["instagram.com", "youtube.com"])
-        #expect(preview.alreadyInScope.map(\.name) == ["reddit.com"])
-        #expect(model.canConfirmAddGroups)
+        #expect(
+            model.pendingWebsiteAdditions.map(\.name) == ["instagram.com", "youtube.com"]
+        )
+        #expect(model.canConfirmAddWebsites)
     }
 
-    /// Resolution happens at the moment of strengthening, so the request the
-    /// daemon resolves carries the snapshot the user just read (story 37).
+    /// Resolution happens at the moment of strengthening: an edit made while
+    /// the sheet is open is part of what gets resolved — "now" means now
+    /// (story 37).
     @Test func groupsAreResolvedAtTheMomentOfStrengthening() async throws {
         let (model, authority, store) = makeModel()
         authority.publish(activeStatus(scope: [Domain("reddit.com")!]))
         model.apply(authority.currentStatus)
-        model.present(.addGroups)
+        model.present(.addWebsites)
 
         let news = try #require(model.groups.first { $0.name == "News" })
-        model.groupSelection.toggleGroup(news.id)
-        // An edit made while the dialog is open is part of what gets resolved:
-        // "now" means now.
+        model.toggleGroup(news.id)
         store.addWebsite(domain: Domain("ft.com")!)
         try store.addWebsite(Domain("ft.com")!, toGroup: news.id)
 
-        await model.confirmAddGroups()
+        await model.confirmAddWebsites()
 
         let request = try #require(authority.strengthenRequests.first)
-        guard case .selection(let selection, let snapshot) = request else {
-            Issue.record("a Group addition must travel as a selection plus a snapshot")
+        guard case .websites(let domains) = request else {
+            Issue.record("a strengthening travels as concrete websites")
             return
         }
-        #expect(selection == .groups(NonEmptySet(news.id)))
-        #expect(snapshot.map(\.domain).contains(Domain("ft.com")!))
+        #expect(domains.contains(Domain("ft.com")!))
         let commitment = try #require(model.commitment)
         #expect(commitment.scope.domains.contains(Domain("ft.com")!))
     }
@@ -373,11 +371,11 @@ struct ActiveCommitmentModelTests {
         let social = try #require(store.groups.first { $0.name == "Social" })
         let socialDomains = Set(store.websites(inGroup: social.id).map(\.domain))
         model.apply(activeStatus(scope: socialDomains))
-        model.present(.addGroups)
-        model.groupSelection.toggleGroup(social.id)
+        model.present(.addWebsites)
+        model.toggleGroup(social.id)
 
-        #expect(try #require(model.groupAdditionPreview).addsNothing)
-        #expect(model.canConfirmAddGroups == false)
+        #expect(model.pendingWebsiteAdditions.isEmpty)
+        #expect(model.canConfirmAddWebsites == false)
     }
 
     // MARK: - Strengthen: extend the End Time (stories 38–40)
@@ -470,8 +468,7 @@ struct ActiveCommitmentModelTests {
 
         #expect(model.extensionOptions.isEmpty)
         let reason = try #require(model.extensionUnavailableReason)
-        #expect(reason.contains("24-hour"))
-        #expect(model.boundaryText == "Already at the 24-hour limit")
+        #expect(reason.contains("24-hour limit"))
         #expect(model.canConfirmExtension == false)
     }
 
@@ -501,16 +498,16 @@ struct ActiveCommitmentModelTests {
 
     // MARK: - Start → strengthen routing (ADR 0006, story 30)
 
-    @Test func theStrengthenChooserOnlyOpensWhileACommitmentIsRunning() {
+    @Test func theStrengthenSurfaceOnlyOpensWhileACommitmentIsRunning() {
         let (model, _, _) = makeModel()
 
-        model.presentStrengthenChooser()
+        model.presentStrengthen()
         #expect(model.sheet == nil)
 
         model.apply(activeStatus())
-        model.presentStrengthenChooser()
+        model.presentStrengthen()
 
-        #expect(model.sheet == .chooser)
+        #expect(model.sheet == .verb(.addWebsites))
     }
 
     @Test func openingAStrengthenSurfaceClearsWhateverTheLastOneWasHolding() {
@@ -519,10 +516,11 @@ struct ActiveCommitmentModelTests {
 
         model.present(.addWebsites)
         model.toggleCollectionWebsite(Domain("youtube.com")!)
-        model.present(.addGroups)
+        model.present(.extend)
+        model.present(.addWebsites)
 
         #expect(model.pendingWebsiteAdditions.isEmpty)
-        #expect(model.groupSelection.selection == nil)
+        #expect(model.chosenGroups.isEmpty)
     }
 
     // MARK: - Expiry (decision #7, ADR 0011)
@@ -597,7 +595,9 @@ struct ActiveCommitmentModelTests {
         #expect(model.isActive)
     }
 
-    @Test func theExpiryMomentReturnsToIdleOnItsOwn() async {
+    /// The moment waits for the user — nothing dismisses it on their behalf
+    /// (ux-overhaul wireframes).
+    @Test func theExpiryMomentWaitsUntilDismissed() {
         let (model, _, _) = makeModel()
         model.apply(
             DaemonStatus(
@@ -607,9 +607,13 @@ struct ActiveCommitmentModelTests {
             )
         )
 
-        await model.returnToIdleAfterExpiry(after: .milliseconds(1))
+        #expect(model.isShowingExpiryAcknowledgment)
+        #expect(!model.hasAcknowledgedExpiry)
+
+        model.acknowledgeExpiry()
 
         #expect(model.hasAcknowledgedExpiry)
+        #expect(!model.isShowingExpiryAcknowledgment)
     }
 
     // MARK: - Live updates through the status subscription (tickets 0003, 0014)

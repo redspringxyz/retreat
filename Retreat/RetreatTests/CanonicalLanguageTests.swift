@@ -51,10 +51,13 @@ struct CanonicalLanguageTests {
 
     /// The canonical terms should actually appear — a corpus that avoided the
     /// synonyms by avoiding the concepts would pass the test above.
+    ///
+    /// "Commitment" is the only capitalized term the user learns; websites,
+    /// groups and blocking are plain words (ux-overhaul wireframes).
     @Test func theCanonicalTermsAreTheOnesInUse() {
         let corpus = copyCorpus().joined(separator: "\n")
 
-        for term in ["Website", "Group", "Commitment", "Scope", "End Time", "All Websites"] {
+        for term in ["website", "group", "Commitment", "blocked"] {
             #expect(corpus.contains(term), "no copy mentions \(term)")
         }
     }
@@ -113,8 +116,6 @@ struct CanonicalLanguageTests {
     /// one reason nobody previewed.
     private func hardStatesCopy() -> [String] {
         var lines = SampleCollection.everyDegradedPresentation.flatMap(\.everyLine)
-        lines.append(DegradedCopy.strengthenStillAvailable)
-        lines.append(DegradedCopy.scopeHeadingWhileNotBlocking)
 
         lines.append(contentsOf: [
             SetupGateCopy.title, SetupGateCopy.body, SetupGateCopy.action,
@@ -129,34 +130,25 @@ struct CanonicalLanguageTests {
 
     private func activeCommitmentCopy() -> [String] {
         var lines = [
-            ActiveCommitmentCopy.healthyBadge, ActiveCommitmentCopy.healthyDetail,
-            ActiveCommitmentCopy.remainingHeading, ActiveCommitmentCopy.endTimeHeading,
-            ActiveCommitmentCopy.scopeHeading, ActiveCommitmentCopy.startedHeading,
-            ActiveCommitmentCopy.boundaryHeading, ActiveCommitmentCopy.boundaryReachedShort,
-            ActiveCommitmentCopy.strengthenHeading, ActiveCommitmentCopy.strengthenSubtitle,
+            ActiveCommitmentCopy.healthyBadge,
+            ActiveCommitmentCopy.remainingDetail(ends: "around 4:30 PM"),
             ActiveCommitmentCopy.projectionMovedLaterTitle,
             ActiveCommitmentCopy.projectionMovedLaterBody, ActiveCommitmentCopy.dismissTitle,
-            ActiveCommitmentCopy.scopeShowAll, ActiveCommitmentCopy.scopeShowLess,
-            ActiveCommitmentCopy.strengthenWindowTitle,
-            ActiveCommitmentCopy.strengthenChooserTitle,
-            ActiveCommitmentCopy.strengthenChooserSubtitle,
-            ActiveCommitmentCopy.irreversibleUntilEndTime,
-            ActiveCommitmentCopy.addWebsitesTitle, ActiveCommitmentCopy.addWebsitesSubtitle,
+            ActiveCommitmentCopy.moreDomains(2), ActiveCommitmentCopy.showLess,
+            ActiveCommitmentCopy.addWebsitesTitle,
             ActiveCommitmentCopy.addWebsitesCollectionHeading,
+            ActiveCommitmentCopy.addWebsitesGroupsHeading,
             ActiveCommitmentCopy.addWebsitesStagedHeading,
             ActiveCommitmentCopy.addWebsitesConfirm,
             ActiveCommitmentCopy.addWebsitesEmptyCollection,
             ActiveCommitmentCopy.typedWebsitePrompt, ActiveCommitmentCopy.typedWebsiteAdd,
             ActiveCommitmentCopy.typedWebsiteAlsoSaved, ActiveCommitmentCopy.nothingNewChosen,
-            ActiveCommitmentCopy.alreadyInScope(Domain("reddit.com")!),
-            ActiveCommitmentCopy.addGroupsTitle, ActiveCommitmentCopy.addGroupsSubtitle,
-            ActiveCommitmentCopy.addGroupsNewHeading,
-            ActiveCommitmentCopy.addGroupsAlreadyHeading,
-            ActiveCommitmentCopy.addGroupsConfirm, ActiveCommitmentCopy.addGroupsNothingNew,
-            ActiveCommitmentCopy.extendTitle, ActiveCommitmentCopy.extendSubtitle,
-            ActiveCommitmentCopy.extendNewEndTimeHeading, ActiveCommitmentCopy.extendConfirm,
-            ActiveCommitmentCopy.extendAmountHeading, ActiveCommitmentCopy.extendChooseAmount,
-            ActiveCommitmentCopy.boundaryReached(latestPermittedEndTime: "~Fri 3:00 PM"),
+            ActiveCommitmentCopy.alreadyBlocked(Domain("reddit.com")!),
+            ActiveCommitmentCopy.oneWayReminder,
+            ActiveCommitmentCopy.extendTitle,
+            ActiveCommitmentCopy.extendLead(started: "9:14 AM", boundary: "Tue 9:14 AM"),
+            ActiveCommitmentCopy.extendNewEndPrefix, ActiveCommitmentCopy.extendConfirm,
+            ActiveCommitmentCopy.boundaryReached,
             ActiveCommitmentCopy.expiredTitle, ActiveCommitmentCopy.expiredBody,
             ActiveCommitmentCopy.expiredDone,
             RemainingDurationText.spoken(for: 90 * 60),

@@ -194,8 +194,8 @@ struct RetreatNotificationTests {
     @Test func theExpiryNotificationCarriesNoStatistics() {
         let ended = RetreatNotification.commitmentEnded
 
-        #expect(ended.title == "Your Commitment has ended.")
-        #expect(ended.body == "Those Websites are available again.")
+        #expect(ended.title == "Your Commitment ended.")
+        #expect(ended.body == "Those websites are available again.")
     }
 
     /// A notification identifier per episode kind, so a second delivery of the

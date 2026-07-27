@@ -148,7 +148,7 @@ struct MainWindow: View {
     /// (ADR 0006, ui-spec §8).
     private func startOrStrengthen() {
         if active.isActive {
-            active.presentStrengthenChooser()
+            active.presentStrengthen()
             return
         }
         guard viewModel.status.canStartCommitment else { return }
@@ -178,7 +178,7 @@ struct MainWindow: View {
             // window assembled itself.
             Task {
                 await active.refresh()
-                active.presentStrengthenChooser()
+                active.presentStrengthen()
             }
         case .cancelled:
             break

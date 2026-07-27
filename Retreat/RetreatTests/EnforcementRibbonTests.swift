@@ -78,8 +78,8 @@ struct EnforcementRibbonTests {
         #expect(ribbon.label == "Degraded")
         #expect(
             ribbon.detail
-                == "Retreat can’t currently verify that all Websites in your Commitment are "
-                + "blocked. It will keep trying until the End Time."
+                == "Your Commitment is still running. Retreat keeps checking automatically "
+                + "until it ends."
         )
         for forbidden in ["failed", "disabled", "broken", "inactive"] {
             #expect(!ribbon.detail.lowercased().contains(forbidden))

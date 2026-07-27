@@ -4,11 +4,12 @@ import Testing
 
 @testable import Retreat
 
-/// The Degraded treatment's words (ui-spec §11, ADR 0018, App Map decision #2;
+/// The Degraded treatment's words (ADR 0018, ux-overhaul wireframes;
 /// issue #15 stories 70, 72, 73, 76).
 ///
-/// Degraded is an honesty state. It says Retreat cannot *verify*, it never says
-/// anything is off, and it never offers a way out of the Commitment.
+/// Degraded is an honesty state, led by plain language: the headline says what
+/// it means, "Degraded" survives only as the small tag, it never says anything
+/// is off, and it never offers a way out of the Commitment.
 @MainActor
 struct DegradedPresentationTests {
     private var everyPresentation: [DegradedPresentation] {
@@ -31,46 +32,58 @@ struct DegradedPresentationTests {
         }
     }
 
-    /// Every one of them says the same two things: Retreat cannot verify, and
-    /// it will keep trying.
-    @Test func everyVariantSaysItCannotVerifyAndWillKeepTrying() {
+    /// "Degraded" is the tag, never the headline: no headline leads with the
+    /// state name (ux-overhaul wireframes).
+    @Test func theStateNameIsTheTagAndNeverLeadsTheHeadline() {
         for presentation in everyPresentation {
             #expect(presentation.label == "Degraded")
-            #expect(presentation.detail.lowercased().contains("verif"))
-            #expect(presentation.detail.contains("keep trying"))
+            #expect(
+                !presentation.headline.hasPrefix("Degraded"),
+                "“\(presentation.headline)” leads with the state name"
+            )
         }
     }
 
-    /// The copy the ui-spec and the wireframe both lead with, word for word.
-    @Test func aDegradedCommitmentLeadsWithTheSpecSentence() {
-        let presentation = DegradedPresentation.describing(
-            .pathUnverified,
-            subject: .commitment
-        )
+    /// Every headline says what it means in plain words, and every detail says
+    /// Retreat keeps checking or trying — reassurance said once, not seven ways.
+    @Test func everyVariantSaysWhatItMeansAndThatRetreatKeepsAtIt() {
+        for presentation in everyPresentation {
+            #expect(
+                presentation.headline.lowercased().contains("verify")
+                    || presentation.headline.lowercased().contains("not blocking")
+            )
+            let detail = presentation.detail.lowercased()
+            #expect(detail.contains("keeps checking") || detail.contains("keeps trying"))
+        }
+    }
 
-        #expect(
-            presentation.detail
-                == "Retreat can’t currently verify that all Websites in your Commitment are "
-                + "blocked. It will keep trying until the End Time."
-        )
-        #expect(presentation.statusValue == "Retrying…")
+    /// The one sentence of reassurance while a Commitment runs, and no
+    /// "nothing is needed from you" tail on every hint.
+    @Test func aRunningCommitmentGetsOneSentenceOfReassurance() {
+        for reason in [DegradedReason.pathUnverified, .recoveringFromCorruption] {
+            let presentation = DegradedPresentation.describing(reason, subject: .commitment)
+            #expect(presentation.detail.contains("Your Commitment is still running."))
+        }
 
-        // The wireframe's headline is what a verdict with no stated reason
-        // falls back to; a stated reason names itself (see below).
-        #expect(
-            DegradedPresentation.describing(nil, subject: .commitment).headline
-                == "Degraded — can’t verify protection"
-        )
+        for presentation in everyPresentation {
+            for line in presentation.everyLine {
+                #expect(
+                    !line.contains("nothing is needed from you"),
+                    "“\(line)” repeats the retired reassurance tail"
+                )
+            }
+        }
     }
 
     /// ADR 0018: failing open means Retreat has stopped blocking. Its copy may
-    /// not imply otherwise.
+    /// not imply otherwise — and it keeps its stronger words, honestly, still
+    /// not red.
     @Test func theFailOpenVariantNeverClaimsBlockingIsInEffect() {
         let failedOpen = DegradedPresentation.describing(.failedOpen, subject: .commitment)
 
         #expect(failedOpen.claimsEnforcementIsInEffect == false)
-        #expect(failedOpen.detail.contains("isn’t blocking"))
-        #expect(failedOpen.detail.contains("It will keep trying until the End Time."))
+        #expect(failedOpen.headline == "Not blocking right now")
+        #expect(failedOpen.detail.contains("couldn’t restore"))
 
         for other in [DegradedReason.pathUnverified, .recoveringFromCorruption] {
             #expect(
@@ -80,21 +93,7 @@ struct DegradedPresentationTests {
         }
     }
 
-    /// The wireframe's reassurance, restored minus the clause that used a word
-    /// Degraded copy may not use (Hard States D1).
-    @Test func aRunningCommitmentIsSaidToBeStillRunning() throws {
-        let running = try #require(
-            DegradedPresentation.describing(.failedOpen, subject: .commitment).reassurance
-        )
-        #expect(running.hasSuffix("Your Commitment is still running."))
-
-        // Nothing to reassure anybody about when no Commitment is running.
-        #expect(DegradedPresentation.describing(.failedOpen, subject: .noCommitment)
-            .reassurance == nil)
-    }
-
-    /// The headline is also the notification's title, so two causes that read
-    /// identically there would be two notifications nobody can tell apart
+    /// Two causes must never read identically where the headline stands alone
     /// (ticket 0011 scope item 5).
     @Test func eachReasonGetsItsOwnHeadline() {
         let headlines = DegradedReason.allCases.map {
@@ -102,33 +101,32 @@ struct DegradedPresentationTests {
         }
 
         #expect(Set(headlines).count == DegradedReason.allCases.count)
-        #expect(headlines.allSatisfy { $0.hasPrefix("Degraded — ") })
     }
 
-    /// Story 76 and stories 67–68 read differently to a person, so each says its
-    /// own sentence rather than all three sharing a vague one.
-    @Test func eachReasonGetsItsOwnHint() {
-        let hints = DegradedReason.allCases.map {
-            DegradedPresentation.describing($0, subject: .commitment).hint
-        }
-
-        #expect(Set(hints).count == DegradedReason.allCases.count)
-        #expect(
-            DegradedPresentation.describing(.pathUnverified, subject: .commitment)
-                .hint.contains("VPN")
+    /// A hint exists only where there is a genuinely useful fact to add, and
+    /// it is information, never an instruction.
+    @Test func hintsCarryFactsNotTasks() throws {
+        let path = try #require(
+            DegradedPresentation.describing(.pathUnverified, subject: .commitment).hint
         )
+        #expect(path.contains("VPN"))
+
+        let recovering = try #require(
+            DegradedPresentation.describing(.recoveringFromCorruption, subject: .commitment).hint
+        )
+        #expect(recovering.contains("last record it verified"))
+
+        // Fail-open needs no hint: the detail already says the whole truth.
         #expect(
-            DegradedPresentation.describing(.recoveringFromCorruption, subject: .commitment)
-                .hint.contains("last copy it verified")
+            DegradedPresentation.describing(.failedOpen, subject: .commitment).hint == nil
         )
     }
 
-    /// ui-spec §11: a helpful step may be *mentioned*, never made a control —
-    /// and Degraded is never a lever to weaken the Commitment. Structurally,
-    /// there is no action on this type to render as a button.
+    /// A helpful step may be *mentioned*, never made a control — and Degraded
+    /// is never a lever to weaken the Commitment. Structurally, there is no
+    /// action on this type to render as a button.
     @Test func nothingHereAsksTheUserToDoAnything() {
         for presentation in everyPresentation {
-            #expect(presentation.hint.contains("nothing is needed from you"))
             let corpus = presentation.everyLine.joined(separator: " ").lowercased()
             for lever in ["pause", "stop", "cancel", "unblock", "exception", "shorten", "resume"] {
                 #expect(!corpus.contains(lever), "“\(corpus)” mentions \(lever)")
@@ -152,7 +150,7 @@ struct DegradedPresentationTests {
     @Test func aMissingReasonStillProducesHonestCopy() {
         let presentation = DegradedPresentation.describing(nil, subject: .commitment)
 
-        #expect(presentation.detail.contains("can’t currently verify"))
+        #expect(presentation.headline.contains("Can’t verify blocking"))
         #expect(presentation.claimsEnforcementIsInEffect)
     }
 }

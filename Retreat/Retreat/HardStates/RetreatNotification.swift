@@ -34,10 +34,17 @@ enum RetreatNotification: Hashable, Sendable {
         }
     }
 
+    /// Plain language leads — never "Degraded — …" truncating in Notification
+    /// Center (ux-overhaul wireframes). One title per reason, so two causes
+    /// cannot read identically where the title stands alone (ticket 0011).
     var title: String {
         switch self {
         case .becameDegraded(let reason):
-            DegradedPresentation.describing(reason, subject: .commitment).headline
+            switch reason {
+            case .pathUnverified: "Retreat can’t verify blocking on this network"
+            case .recoveringFromCorruption: "Retreat can’t verify blocking while it restores"
+            case .failedOpen: "Retreat isn’t blocking right now"
+            }
         case .commitmentEnded:
             ActiveCommitmentCopy.expiredTitle
         }

@@ -55,14 +55,10 @@ struct MenuBarLiveTimeTests {
         }
     }
 
-    private func model(
-        clock: SteppingClock,
-        expiryAutoReturn: Duration = .milliseconds(1)
-    ) -> ActiveCommitmentModel {
+    private func model(clock: SteppingClock) -> ActiveCommitmentModel {
         ActiveCommitmentModel(
             authority: StubCommitmentAuthorityClient(),
             collection: SampleCollection.emptyStore(),
-            expiryAutoReturn: expiryAutoReturn,
             clock: { clock.now() }
         )
     }
@@ -104,12 +100,10 @@ struct MenuBarLiveTimeTests {
         #expect(clock.readCount == readsBefore + 1)
     }
 
-    /// The App Map's menu-bar row: expiry is *briefly* reflected, then the menu
-    /// bar is back to Idle. "Briefly" cannot depend on somebody opening the
-    /// window to press Done — with no window on screen there is nothing to
-    /// press, and a menu bar still announcing a Commitment that ended hours ago
-    /// would be the surface disagreeing with the product (App Map decision #7).
-    @Test func theExpiryBeatEndsOnItsOwnWithNoWindowToDismissIt() async throws {
+    /// The end-of-Commitment moment waits for the user (ux-overhaul
+    /// wireframes) — and once acknowledged, every surface, the menu bar
+    /// included, is back to Idle.
+    @Test func theExpiryMomentWaitsAndAcknowledgingReturnsEverySurfaceToIdle() {
         let clock = SteppingClock(step: 0)
         let active = model(clock: clock)
         active.apply(
@@ -121,8 +115,9 @@ struct MenuBarLiveTimeTests {
         )
         #expect(active.isShowingExpiryAcknowledgment)
 
-        try await pollUntil { !active.isShowingExpiryAcknowledgment }
+        active.acknowledgeExpiry()
 
+        #expect(!active.isShowingExpiryAcknowledgment)
         #expect(active.menuBar.glyph == .idle)
     }
 

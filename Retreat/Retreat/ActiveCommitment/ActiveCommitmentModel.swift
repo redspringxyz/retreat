@@ -25,23 +25,13 @@ import RetreatStorage
 @MainActor
 @Observable
 final class ActiveCommitmentModel: EnforcementStatusSource {
-    /// Which strengthen surface is open, if any.
+    /// Which strengthen surface is open, if any. Two verbs, no chooser
+    /// (ux-overhaul wireframes): each is one click from where it is offered.
     enum Sheet: Hashable, Identifiable, Sendable {
-        /// The three verbs, offered together. Where a start entry point lands
-        /// while a Commitment is running (ADR 0006, story 30).
-        case chooser
         case verb(StrengthenVerb)
 
         var id: Self { self }
     }
-
-    /// How long the quiet expiry acknowledgment stays before Retreat returns to
-    /// Idle on its own (App Map decision #7).
-    ///
-    /// `nonisolated` so it can be a default argument: this type is
-    /// `@MainActor`, and a default argument is evaluated in the caller's
-    /// context, which need not be.
-    nonisolated static let expiryAutoReturnInterval: Duration = .seconds(8)
 
     // MARK: - Dependencies
 
@@ -49,7 +39,6 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     private let collection: CollectionStore
     private let normalizer: DomainNormalizer
     private let endTimeFormatter: ProjectedEndTimeFormatter
-    private let expiryAutoReturn: Duration
     private let clock: @Sendable () -> Date
 
     /// The product's whole notification surface, behind a seam (ui-spec §14).
@@ -78,8 +67,9 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// having happened — the shape a shutdown leaves behind (ADR 0015, story 46).
     private(set) var projectionMovedLater = false
 
-    /// True once the user has dismissed the expiry acknowledgment, or it has
-    /// timed out. Purely a UI beat: nothing is recorded (ADR 0011).
+    /// True once the user has dismissed the expiry acknowledgment. Purely a UI
+    /// beat: nothing is recorded (ADR 0011). It waits for the user — nothing
+    /// dismisses the moment on their behalf (ux-overhaul wireframes).
     private(set) var hasAcknowledgedExpiry = false
 
     private(set) var isCommanding = false
@@ -87,9 +77,6 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// The running ticker, held so ``startCountdown(whileActive:otherwise:)``
     /// cannot begin a second one.
     private var countdown: Task<Void, Never>?
-
-    /// The pending end of the quiet expiry beat, held for the same reason.
-    private var expiryReturn: Task<Void, Never>?
 
     /// Why the last command did not go through, in the user's words. A refused
     /// strengthening leaves the Commitment exactly as it was.
@@ -116,13 +103,11 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     private(set) var typedWebsiteProblem: String?
 
-    // MARK: - Add Groups draft
+    // MARK: - Groups, inside the Add Websites sheet
 
-    /// Reused from the activation flow on purpose: choosing Groups (or the
-    /// explicit All Websites) means the same thing when strengthening as it does
-    /// when starting, including union semantics and the impossibility of an
-    /// empty choice (ADR 0003).
-    var groupSelection = ActivationSelectionDraft()
+    /// Groups checked in the sheet's groups section. Union semantics: their
+    /// resolved, not-yet-blocked websites join the staged additions (ADR 0003).
+    private(set) var chosenGroups: Set<Group.ID> = []
 
     // MARK: - Extend draft
 
@@ -136,7 +121,6 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         normalizer: DomainNormalizer = DomainNormalizer(),
         endTimeFormatter: ProjectedEndTimeFormatter = ProjectedEndTimeFormatter(),
         notifier: any NotificationPosting = InertNotificationPoster(),
-        expiryAutoReturn: Duration = ActiveCommitmentModel.expiryAutoReturnInterval,
         clock: @escaping @Sendable () -> Date = { .now }
     ) {
         self.notifier = notifier
@@ -144,7 +128,6 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         self.collection = collection
         self.normalizer = normalizer
         self.endTimeFormatter = endTimeFormatter
-        self.expiryAutoReturn = expiryAutoReturn
         self.clock = clock
         self.now = clock()
     }
@@ -264,30 +247,6 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
         daemonStatus = pushed
         advanceClock(to: max(now, pushed.observedAt))
-        scheduleReturnToIdleIfExpired(pushed)
-    }
-
-    /// Closes the quiet expiry beat on a timer, wherever it is being shown.
-    ///
-    /// Owned here rather than by the status card, because the card is not the
-    /// only surface that shows it: the menu bar reflects expiry too, and it can
-    /// be the *only* thing on screen (App Map decision #7, menu-bar matrix row).
-    /// A beat that ended only when somebody opened a window and pressed Done
-    /// would leave a menu bar announcing a Commitment that finished hours ago.
-    private func scheduleReturnToIdleIfExpired(_ pushed: DaemonStatus) {
-        guard case .expired = pushed.commitment else {
-            expiryReturn?.cancel()
-            expiryReturn = nil
-            return
-        }
-        // Held after it finishes rather than cleared, because a finished beat
-        // is a beat that has already happened: further expired pushes describe
-        // the same ended Commitment and must not restart it. A push that is not
-        // expired — a new Commitment — clears it above.
-        guard expiryReturn == nil else { return }
-        expiryReturn = Task { [weak self, expiryAutoReturn] in
-            await self?.returnToIdleAfterExpiry(after: expiryAutoReturn)
-        }
     }
 
     /// Asked for at first arm rather than at first launch.
@@ -324,10 +283,15 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         commitment?.projectedEndTime(asOf: now)
     }
 
-    /// `"~4:30 PM"`. Always accompanied by the projected qualifier and the
-    /// powered-off explanation (App Map decision #3).
+    /// `"around 4:30 PM"`. The powered-off caveat lives behind the one ⓘ
+    /// beside it.
     var endTimeText: String? {
         projectedEndTime.map { endTimeFormatter.text(for: $0, asOf: now) }
+    }
+
+    /// The header line beside the countdown: `"remaining · ends around 4:30 PM"`.
+    var remainingDetail: String? {
+        endTimeText.map { ActiveCommitmentCopy.remainingDetail(ends: $0) }
     }
 
     /// When this Commitment originally started — the instant the 24-hour
@@ -336,21 +300,20 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         commitment.map { endTimeFormatter.text(forInstant: $0.activatedAt, asOf: now) }
     }
 
-    /// The far edge of the 24-hour boundary, or the reason there is no further
-    /// End Time to reach.
+    /// The far edge of the 24-hour boundary — the Extend dialog's fact.
     ///
     /// Also a fact rather than a projection: the boundary is fixed at
-    /// activation and cannot move, whatever happens to the End Time inside it
-    /// (ADR 0004).
+    /// activation and cannot move, whatever happens to the projected end
+    /// inside it (ADR 0004).
     var boundaryText: String? {
-        guard let commitment else { return nil }
-        guard !extensionOptions.isEmpty else { return ActiveCommitmentCopy.boundaryReachedShort }
-        return endTimeFormatter.text(forInstant: commitment.latestPermittedEndTime, asOf: now)
+        commitment.map {
+            endTimeFormatter.text(forInstant: $0.latestPermittedEndTime, asOf: now)
+        }
     }
 
     var scopeDomains: [Domain] { commitment?.orderedDomains ?? [] }
 
-    /// The first handful of the Scope, until the user asks for the rest.
+    /// The first handful of the blocked list, until the user asks for the rest.
     var visibleScopeDomains: [Domain] {
         isShowingWholeScope ? scopeDomains : Array(scopeDomains.prefix(6))
     }
@@ -364,32 +327,17 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     var isDegraded: Bool { status.isDegraded }
 
-    /// What to call the Scope. A Commitment that has failed open is not making
-    /// those Websites unavailable, and the heading may not say it is
-    /// (ADR 0018).
-    var scopeHeading: String {
-        guard let degraded = degradedPresentation, !degraded.claimsEnforcementIsInEffect else {
-            return ActiveCommitmentCopy.scopeHeading
-        }
-        return DegradedCopy.scopeHeadingWhileNotBlocking
-    }
-
     var healthBadge: String {
         degradedPresentation?.headline ?? ActiveCommitmentCopy.healthyBadge
     }
 
-    var healthDetail: String {
-        degradedPresentation?.detail ?? ActiveCommitmentCopy.healthyDetail
-    }
-
     // MARK: - Opening a strengthen surface
 
-    /// Where every start entry point goes while a Commitment is running
-    /// (ADR 0006, story 30). There is no second-Commitment path to route to.
-    func presentStrengthenChooser() {
-        guard isActive else { return }
-        resetDrafts()
-        sheet = .chooser
+    /// Where a start entry point goes while a Commitment is running (ADR 0006,
+    /// story 30). There is no second-Commitment path to route to; adding
+    /// websites is what "start" means with one already running.
+    func presentStrengthen() {
+        present(.addWebsites)
     }
 
     func present(_ verb: StrengthenVerb) {
@@ -408,7 +356,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         typedWebsite = ""
         typedAddition = nil
         typedWebsiteProblem = nil
-        groupSelection = ActivationSelectionDraft()
+        chosenGroups = []
         chosenExtension = nil
         commandProblem = nil
     }
@@ -483,14 +431,37 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
             return
         }
         typedWebsiteProblem =
-            scope.covers(resolved) ? ActiveCommitmentCopy.alreadyInScope(resolved) : nil
+            scope.covers(resolved) ? ActiveCommitmentCopy.alreadyBlocked(resolved) : nil
     }
 
-    /// Everything the Add Websites dialog would send: the picked Websites plus
-    /// the typed one, minus anything the Scope already covers.
+    // MARK: - Groups, inside the sheet
+
+    func isGroupChosen(_ id: Group.ID) -> Bool { chosenGroups.contains(id) }
+
+    func toggleGroup(_ id: Group.ID) {
+        if chosenGroups.contains(id) {
+            chosenGroups.remove(id)
+        } else {
+            chosenGroups.insert(id)
+        }
+    }
+
+    /// The websites the checked groups resolve to **right now** (story 37) —
+    /// later collection edits still can't change what's running (ADR 0005).
+    private var domainsFromChosenGroups: Set<Domain> {
+        Set(
+            collection.websites
+                .filter { !$0.groups.isDisjoint(with: chosenGroups) }
+                .map(\.domain)
+        )
+    }
+
+    /// Everything the Add Websites sheet would send: the picked websites, the
+    /// checked groups' websites, and the typed one — minus anything already
+    /// blocked.
     var pendingWebsiteAdditions: [Domain] {
         guard let scope = commitment?.scope else { return [] }
-        var domains = chosenCollectionDomains
+        var domains = chosenCollectionDomains.union(domainsFromChosenGroups)
         if let typed = typedAddition?.resolvedDomain { domains.insert(typed) }
         return domains
             .filter { !scope.covers($0) }
@@ -524,51 +495,13 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         dismissSheet()
     }
 
-    // MARK: - Add Groups
-
-    /// The concrete Websites the chosen Groups resolve to **right now**, split
-    /// into what would join the Scope and what is already in it (story 37).
-    /// Shown before anything is confirmed (ui-spec §9).
-    var groupAdditionPreview: ScopeAdditionPreview? {
-        guard let selection = groupSelection.selection, let scope = commitment?.scope else {
-            return nil
-        }
-        return ScopeAdditionPreview(
-            selection: selection,
-            collectionSnapshot: collection.websites,
-            against: scope
-        )
-    }
-
     var groups: [Group] { collection.groups }
-
-    var collectionWebsiteCount: Int { collection.websites.count }
 
     func websiteCount(inGroup id: Group.ID) -> Int {
         collection.websites.count { $0.groups.contains(id) }
     }
 
-    var canConfirmAddGroups: Bool {
-        guard !isCommanding, let preview = groupAdditionPreview else { return false }
-        return !preview.addsNothing
-    }
-
-    func confirmAddGroups() async {
-        guard let selection = groupSelection.selection, canConfirmAddGroups else { return }
-        // The very snapshot the preview was resolved from travels with the
-        // request, so the daemon resolves the same Websites the user just read
-        // (ADR 0005).
-        let snapshot = collection.websites
-
-        let accepted = await perform {
-            try await self.authority.strengthen(
-                .selection(selection, collectionSnapshot: snapshot)
-            )
-        }
-        if accepted { dismissSheet() }
-    }
-
-    // MARK: - Extend the End Time
+    // MARK: - Extend
 
     /// The amounts still inside the original 24-hour boundary.
     ///
@@ -579,12 +512,27 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         return ExtensionOption.available(within: commitment.maximumExtension(asOf: now))
     }
 
-    /// Why extension is unavailable, or `nil` when it is available. Never a
-    /// disabled control with no explanation (ADR 0004).
+    /// Whether an offered amount still fits inside the boundary. Offered-but-
+    /// outside options are disabled, so the boundary is visible as a fact
+    /// rather than narrated (ux-overhaul wireframes).
+    func isExtensionAvailable(_ option: ExtensionOption) -> Bool {
+        extensionOptions.contains(option)
+    }
+
+    /// At the limit the button row is replaced by one sentence, or `nil` while
+    /// there is still something to add.
     var extensionUnavailableReason: String? {
-        guard let commitment, extensionOptions.isEmpty else { return nil }
-        return ActiveCommitmentCopy.boundaryReached(
-            latestPermittedEndTime: endTimeFormatter.text(
+        guard commitment != nil, extensionOptions.isEmpty else { return nil }
+        return ActiveCommitmentCopy.boundaryReached
+    }
+
+    /// The Extend dialog's fact line: when this started, and how far it can
+    /// run at most. Both are facts, so neither says "around" (ADR 0004).
+    var extendLead: String? {
+        guard let commitment else { return nil }
+        return ActiveCommitmentCopy.extendLead(
+            started: endTimeFormatter.text(forInstant: commitment.activatedAt, asOf: now),
+            boundary: endTimeFormatter.text(
                 forInstant: commitment.latestPermittedEndTime,
                 asOf: now
             )
@@ -650,19 +598,10 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     // MARK: - Expiry
 
     /// Dismisses the quiet acknowledgment. Nothing is kept: no summary, no
-    /// streak, no "hours saved" (ADR 0011, App Map decision #7).
+    /// streak, no "hours saved" (ADR 0011). It waits until dismissed — the
+    /// moment is the user's to close (ux-overhaul wireframes).
     func acknowledgeExpiry() {
         hasAcknowledgedExpiry = true
-    }
-
-    /// Returns to Idle on its own after a short interval, so the moment closes
-    /// itself for a user who has already walked away.
-    func returnToIdleAfterExpiry(
-        after interval: Duration = ActiveCommitmentModel.expiryAutoReturnInterval
-    ) async {
-        try? await Task.sleep(for: interval)
-        guard !Task.isCancelled else { return }
-        acknowledgeExpiry()
     }
 
     // MARK: - Commands
