@@ -54,6 +54,10 @@ struct WebsiteListView: View {
                 // still gets its confirmation.
                 viewModel.removeSelectedWebsites(undoManager: undoManager)
             }
+            .task {
+                // Removed Websites leave no icon behind on disk.
+                FaviconStore.shared.prune(keeping: viewModel.collectionSnapshot.map(\.domain))
+            }
             .overlay {
                 if viewModel.visibleWebsites.isEmpty {
                     emptyState
@@ -101,16 +105,7 @@ private struct WebsiteRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            // The favicon placeholder: an accent-tinted globe on a soft accent
-            // square (screens.html `.favi`) — the row's one brand-derived mark.
-            Image(systemName: "globe")
-                .font(.footnote)
-                .foregroundStyle(Palette.accent)
-                .frame(width: 24, height: 24)
-                .background(
-                    Palette.accent.opacity(0.09),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
+            Favicon(domain: website.domain)
 
             Text(website.domain.name)
                 .fontWeight(.medium)
@@ -154,6 +149,39 @@ private struct WebsiteRow: View {
                     .fill(Palette.accent.opacity(0.08))
             }
         }
+    }
+}
+
+/// The row's mark on the soft accent square (screens.html `.favi`): the site's
+/// own favicon once ``FaviconStore`` has it, the accent-tinted globe until
+/// then — and forever, for a site that has none.
+private struct Favicon: View {
+    let domain: Domain
+
+    private let store = FaviconStore.shared
+
+    var body: some View {
+        ZStack {
+            if let icon = store.image(for: domain) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            } else {
+                Image(systemName: "globe")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.accent)
+            }
+        }
+        .frame(width: 24, height: 24)
+        .background(
+            Palette.accent.opacity(0.09),
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
+        // Rows are lazy, so only visible Websites ever fetch.
+        .task(id: domain) { await store.prepare(domain) }
     }
 }
 
