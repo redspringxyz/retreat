@@ -129,14 +129,16 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
         case .daemonUnavailable:
             "Retreat couldn’t reach the part of it that holds Commitments."
         case .daemonApprovedButNotRunning:
-            // Says the two things it has established and then hedges the one it
-            // has not: the app cannot read macOS's record of the background
-            // item, so "points at a copy of Retreat that has been replaced" is
+            // Says the two things it has established, what Retreat already
+            // tried on its own (issue #93's automatic re-bootstrap), and then
+            // hedges the one thing it has not: the app cannot read macOS's
+            // record of the background item, so "needs a fresh start" is
             // offered as the usual reason, never as a finding (ui-spec §2).
             "macOS reports Retreat’s background item as approved, and Retreat’s own copy of it is "
-                + "in place — and nothing answered. Usually that means macOS’s record of it still "
-                + "names a copy of Retreat that has been replaced. Nothing in System Settings "
-                + "needs changing; installing Retreat again is what clears it."
+                + "in place — and nothing answered, even after Retreat tried re-registering it. "
+                + "Usually that means macOS’s record of it needs a fresh start: switching Retreat "
+                + "off and on under Login Items & Extensions is the lightest way to give it one, "
+                + "and installing Retreat again is the surest."
         case .daemonDidNotAnswer:
             "The part of Retreat that holds Commitments took the request and didn’t answer, so "
                 + "nothing has started."

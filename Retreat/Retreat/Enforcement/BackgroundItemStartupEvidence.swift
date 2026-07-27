@@ -73,6 +73,61 @@ nonisolated enum BackgroundItemStartupEvidence: Hashable, Sendable {
     }
 }
 
+// MARK: - When Retreat may try to fix it itself (issue #93)
+
+nonisolated extension BackgroundItemStartupEvidence {
+    /// Whether the failure this evidence was read for warrants one attempt to
+    /// re-bootstrap the registration (``DaemonRegistration/rebootstrap()``)
+    /// before the state is named to anyone.
+    ///
+    /// Issue #93's log timeline proved the state this evidence narrows to —
+    /// approved, program present, nothing answering — can be cleared by
+    /// re-bootstrapping the registration: a plain uninstall → reinstall left
+    /// the record approved and the daemon never bootstrapped, and the System
+    /// Settings toggle (an unregister and register by another hand) brought it
+    /// up, consent prompt and all. So before Retreat shows anyone the recovery
+    /// steps, it makes that same move itself, once, and asks again.
+    ///
+    /// # Why this cannot disturb a Commitment
+    ///
+    /// A re-bootstrap bounces the daemon, and the daemon must never be bounced
+    /// casually while a Commitment could be running (issue #79). The app
+    /// cannot check that directly — the durable Commitment record is
+    /// root-owned and unreadable from here — so the gate is built from what
+    /// the app *can* establish:
+    ///
+    /// * **Only the unreachable answer qualifies.** The answers that prove a
+    ///   daemon process exists — it took the request and went silent
+    ///   (`daemonDidNotAnswer`), or it answered and could not be trusted
+    ///   (`notAuthorized`) — never warrant an attempt: a process that spoke
+    ///   could be enforcing, and Retreat does not bounce a component it cannot
+    ///   rule out. Unreachable is the weakest of the three claims, though not
+    ///   proof of absence: issue #79's first observation showed a still-running
+    ///   older daemon can present as unreachable too, which is why the next
+    ///   two points carry the rest of the weight.
+    /// * **Both callers sit before any Commitment this app could know about.**
+    ///   Onboarding's enforcement test runs behind the setup gate, before a
+    ///   first Commitment can be started; the activation readiness check is
+    ///   the refusal that precedes every activation, so reaching its failure
+    ///   path means no activation happened.
+    /// * **The residual is covered by design, not by this gate.** If an older
+    ///   daemon Retreat cannot see is behind the silence, a bounce still
+    ///   cannot stop, shorten, or narrow anything: the durable record is
+    ///   root-owned and untouched, a restarted daemon recovers it and re-arms,
+    ///   and a daemon restart is already inside what enforcement is designed
+    ///   to survive (stories 55–59). Nor is this a lever a person can pull: the
+    ///   attempt fires only when the daemon is unreachable from the app, which
+    ///   no unprivileged action can bring about on a healthy install.
+    ///
+    /// **Once per observation.** The caller attempts at most once, then re-runs
+    /// the same bounded check (issue #76); a second silence falls through to
+    /// the named state and its steps. No loop, no cadence.
+    func warrantsRebootstrap(after error: DaemonError) -> Bool {
+        guard case .daemonUnavailable = error else { return false }
+        return self == .approvedAndProgramPresent
+    }
+}
+
 // MARK: - Narrowing the two vocabularies
 
 /// The one narrowing rule, applied to both vocabularies from one place so

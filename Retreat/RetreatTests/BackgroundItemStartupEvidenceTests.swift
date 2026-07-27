@@ -5,13 +5,18 @@ import Testing
 
 @testable import Retreat
 
-/// Issue #79: a background item whose registration macOS reports as `enabled`,
-/// whose program is on disk in this bundle, and which still does not answer.
+/// Issues #79 and #93: a background item whose registration macOS reports as
+/// `enabled`, whose program is on disk in this bundle, and which still does
+/// not answer.
 ///
 /// Three observations on 2026-07-26/27, and each time Retreat said the item
 /// "may not be approved yet" — sending someone to a switch that was already on.
-/// These tests pin both halves of the fix: the evidence that tells the two
-/// situations apart, and the limit on what that evidence is allowed to claim.
+/// A fourth, log-proven on 2026-07-27 (issue #93), showed the state can follow
+/// a plain uninstall → reinstall and that re-bootstrapping the registration
+/// clears it. These tests pin the pieces of the fix: the evidence that tells
+/// the situations apart, the limit on what that evidence is allowed to claim,
+/// and the one automatic repair the evidence is allowed to trigger — once,
+/// only in the corroborated state, falling through honestly.
 @MainActor
 struct BackgroundItemStartupEvidenceTests {
     // MARK: - What the evidence weighs
@@ -106,14 +111,16 @@ struct BackgroundItemStartupEvidenceTests {
 
         let corroborated = await DaemonEnforcementTest(
             authority: authority,
-            backgroundItem: { .approvedAndProgramPresent }
+            backgroundItem: { .approvedAndProgramPresent },
+            rebootstrap: {}
         ).runEnforcementTest()
         #expect(corroborated == .didNotPass(.daemonApprovedButNotRunning))
         #expect(corroborated.state.didPass == false)
 
         let bare = await DaemonEnforcementTest(
             authority: authority,
-            backgroundItem: { .narrowsNothing }
+            backgroundItem: { .narrowsNothing },
+            rebootstrap: {}
         ).runEnforcementTest()
         #expect(bare == .didNotPass(.daemonUnavailable))
     }
@@ -133,13 +140,183 @@ struct BackgroundItemStartupEvidenceTests {
 
         let readiness = await DaemonEnforcementReadinessChecker(
             authority: authority,
-            backgroundItem: { .approvedAndProgramPresent }
+            backgroundItem: { .approvedAndProgramPresent },
+            rebootstrap: {}
         ).checkReadiness()
 
         #expect(readiness == .notReady(.daemonApprovedButNotRunning))
 
         let refusal = try #require(ReadinessResult(readiness: readiness, checkedAt: .now).refusal)
         #expect(refusal.cause == .daemonApprovedButNotRunning)
+    }
+
+    // MARK: - The automatic re-bootstrap (issue #93)
+
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    /// The status a healed daemon reports: a fresh pass, so a recovery can
+    /// read as a recovery rather than as "inconclusive".
+    private var passingStatus: DaemonStatus {
+        DaemonStatus(
+            observedAt: now,
+            commitment: .idle,
+            readiness: EnforcementReadinessReport(
+                filterConfigurationIsEnabled: true,
+                validation: .passed,
+                validatedAt: now))
+    }
+
+    /// The whole gate, as a table: an attempt takes both the corroborated
+    /// evidence *and* the unreachable answer. The answers that prove a daemon
+    /// process exists — it took the request, or it answered and was not
+    /// trusted — never warrant a bounce: a process that spoke could be
+    /// enforcing, and Retreat does not bounce a component it cannot rule out.
+    @Test("Only corroborated unreachability warrants an attempt")
+    func onlyCorroboratedUnreachabilityWarrantsAnAttempt() {
+        let unreachable = DaemonError.daemonUnavailable(detail: "connection invalidated")
+
+        #expect(
+            BackgroundItemStartupEvidence.approvedAndProgramPresent
+                .warrantsRebootstrap(after: unreachable))
+        #expect(
+            !BackgroundItemStartupEvidence.narrowsNothing
+                .warrantsRebootstrap(after: unreachable))
+
+        #expect(
+            !BackgroundItemStartupEvidence.approvedAndProgramPresent
+                .warrantsRebootstrap(after: .daemonDidNotAnswer(afterSeconds: 5)))
+        #expect(
+            !BackgroundItemStartupEvidence.approvedAndProgramPresent
+                .warrantsRebootstrap(after: .notAuthorized))
+        #expect(
+            !BackgroundItemStartupEvidence.approvedAndProgramPresent
+                .warrantsRebootstrap(after: .internalFailure(detail: "unexpected")))
+    }
+
+    /// Issue #93's happy path: the attempt brings the daemon up, the re-run
+    /// check passes, and the person never sees the failure state.
+    @Test("A re-bootstrap that brings the daemon up passes without a word")
+    func aSuccessfulRebootstrapPassesQuietly() async {
+        let authority = StubCommitmentAuthorityClient(currentStatus: passingStatus)
+        authority.validationFailure = .daemonUnavailable(detail: "connection invalidated")
+
+        let spy = RebootstrapSpy()
+        spy.onAttempt = { authority.validationFailure = nil }
+
+        let outcome = await DaemonEnforcementTest(
+            authority: authority,
+            now: { self.now },
+            backgroundItem: { .approvedAndProgramPresent },
+            rebootstrap: { @MainActor in spy.record() }
+        ).runEnforcementTest()
+
+        #expect(outcome == .passed)
+        #expect(spy.attempts == 1)
+        #expect(authority.validationRequests == 2)
+    }
+
+    @Test("A daemon that stays silent gets one attempt, not a loop")
+    func oneAttemptThenTheNamedState() async {
+        let authority = StubCommitmentAuthorityClient()
+        authority.validationFailure = .daemonUnavailable(detail: "connection invalidated")
+
+        let spy = RebootstrapSpy()
+        let outcome = await DaemonEnforcementTest(
+            authority: authority,
+            backgroundItem: { .approvedAndProgramPresent },
+            rebootstrap: { @MainActor in spy.record() }
+        ).runEnforcementTest()
+
+        #expect(outcome == .didNotPass(.daemonApprovedButNotRunning))
+        #expect(spy.attempts == 1)
+        // One attempt, one more bounded check — the "asked again" the copy
+        // claims, and nothing after it.
+        #expect(authority.validationRequests == 2)
+    }
+
+    @Test("Uncorroborated silence attempts nothing")
+    func uncorroboratedSilenceAttemptsNothing() async {
+        let authority = StubCommitmentAuthorityClient()
+        authority.validationFailure = .daemonUnavailable(detail: "connection invalidated")
+
+        let spy = RebootstrapSpy()
+        let outcome = await DaemonEnforcementTest(
+            authority: authority,
+            backgroundItem: { .narrowsNothing },
+            rebootstrap: { @MainActor in spy.record() }
+        ).runEnforcementTest()
+
+        #expect(outcome == .didNotPass(.daemonUnavailable))
+        #expect(spy.attempts == 0)
+        #expect(authority.validationRequests == 1)
+    }
+
+    @Test("A daemon that spoke is never bounced, whatever the evidence")
+    func aDaemonThatSpokeIsNeverBounced() async {
+        let authority = StubCommitmentAuthorityClient()
+        let spy = RebootstrapSpy()
+
+        for failure: DaemonError in [.daemonDidNotAnswer(afterSeconds: 5), .notAuthorized] {
+            authority.validationFailure = failure
+            _ = await DaemonEnforcementTest(
+                authority: authority,
+                backgroundItem: { .approvedAndProgramPresent },
+                rebootstrap: { @MainActor in spy.record() }
+            ).runEnforcementTest()
+        }
+
+        #expect(spy.attempts == 0)
+    }
+
+    /// The attempt itself can move the registration — an unregister that lands
+    /// without its register, say — so the named state must follow the evidence
+    /// as it stands after the attempt, not before it.
+    @Test("The second silence is named from fresh evidence")
+    func theSecondSilenceIsNamedFromFreshEvidence() async {
+        let authority = StubCommitmentAuthorityClient()
+        authority.validationFailure = .daemonUnavailable(detail: "connection invalidated")
+
+        let evidence = ScriptedEvidence([.approvedAndProgramPresent, .narrowsNothing])
+        let outcome = await DaemonEnforcementTest(
+            authority: authority,
+            backgroundItem: { evidence.next() },
+            rebootstrap: {}
+        ).runEnforcementTest()
+
+        #expect(outcome == .didNotPass(.daemonUnavailable))
+    }
+
+    /// The activation path keeps the same policy as onboarding's: recover
+    /// quietly when the attempt lands, refuse with the named cause when it
+    /// does not — one rule, both surfaces (ui-spec §2 principle 6).
+    @Test("The readiness check recovers the same way, or refuses the same way")
+    func theReadinessCheckRecoversOrRefusesTheSameWay() async {
+        let healing = StubCommitmentAuthorityClient(currentStatus: passingStatus)
+        healing.validationFailure = .daemonUnavailable(detail: "connection invalidated")
+        let healingSpy = RebootstrapSpy()
+        healingSpy.onAttempt = { healing.validationFailure = nil }
+
+        let recovered = await DaemonEnforcementReadinessChecker(
+            authority: healing,
+            now: { self.now },
+            backgroundItem: { .approvedAndProgramPresent },
+            rebootstrap: { @MainActor in healingSpy.record() }
+        ).checkReadiness()
+        #expect(recovered == .ready)
+        #expect(healingSpy.attempts == 1)
+
+        let silent = StubCommitmentAuthorityClient()
+        silent.validationFailure = .daemonUnavailable(detail: "connection invalidated")
+        let silentSpy = RebootstrapSpy()
+
+        let refused = await DaemonEnforcementReadinessChecker(
+            authority: silent,
+            backgroundItem: { .approvedAndProgramPresent },
+            rebootstrap: { @MainActor in silentSpy.record() }
+        ).checkReadiness()
+        #expect(refused == .notReady(.daemonApprovedButNotRunning))
+        #expect(silentSpy.attempts == 1)
+        #expect(silent.validationRequests == 2)
     }
 
     // MARK: - The words
@@ -161,21 +338,47 @@ struct BackgroundItemStartupEvidenceTests {
         }
     }
 
-    /// Nothing in System Settings is wrong in this state, so nothing may send
-    /// anyone there — the specific harm the old sentence did.
-    @Test("The named state sends nobody to System Settings")
-    func theNamedStateSendsNobodyToSystemSettings() {
+    /// Issue #93 changed what System Settings is *for* in this state: the pane
+    /// is named to be toggled, never to be approved. The approval is the one
+    /// thing already established, and the old sentence's harm was sending
+    /// people to check a switch that was on — the toggle is a different errand
+    /// in the same pane, and the copy has to keep the two apart.
+    @Test("System Settings is offered as a toggle, never as an approval")
+    func systemSettingsIsAToggleNeverAnApproval() throws {
         let cause = OnboardingCopy.cause(.daemonApprovedButNotRunning)
         let refusal = ActivationRefusal(cause: .daemonApprovedButNotRunning).causeDetail
+        let steps = OnboardingCopy.steps(for: .daemonApprovedButNotRunning)
 
         #expect(cause.contains("approved"))
         #expect(cause.contains("nothing here to approve"))
-        #expect(!cause.contains("Login Items"))
-        #expect(refusal.contains("Nothing in System Settings needs changing"))
 
-        for line in OnboardingCopy.steps(for: .daemonApprovedButNotRunning) {
-            #expect(!line.contains("System Settings"), "“\(line)” routes through the wrong pane")
+        // The lighter remedy leads, and it is the toggle — the move issue #93's
+        // log timeline showed working.
+        let toggle = try #require(steps.first)
+        #expect(toggle.contains("Login Items & Extensions"))
+        #expect(toggle.contains("off"))
+        #expect(toggle.contains("back on"))
+        #expect(refusal.contains("Login Items & Extensions"))
+
+        // Nothing may read as "go grant the approval" — it is already granted.
+        for line in [cause, refusal] + steps {
+            #expect(!line.localizedCaseInsensitiveContains("approve it"))
+            #expect(!line.contains("may not be approved"))
         }
+    }
+
+    /// Both surfaces say Retreat already tried the repair itself, because by
+    /// the time either shows this state, it has (issue #93) — and "tried",
+    /// not "did": the attempt can be refused by SMAppService, and the retry
+    /// runs either way.
+    @Test("Both surfaces say the automatic attempt already happened")
+    func bothSurfacesSayTheAttemptHappened() {
+        #expect(
+            OnboardingCopy.cause(.daemonApprovedButNotRunning)
+                .contains("tried re-registering"))
+        #expect(
+            ActivationRefusal(cause: .daemonApprovedButNotRunning).causeDetail
+                .contains("tried re-registering"))
     }
 
     /// Retreat cannot read launchd's record of the background item, so the
@@ -190,15 +393,23 @@ struct BackgroundItemStartupEvidenceTests {
         #expect(refusal.contains("Usually"))
     }
 
-    /// The recovery is the whole cycle, because nothing shorter was observed to
-    /// clear it — and the restart is the step that cannot be dropped.
-    @Test("The fix is the full cycle, in order")
-    func theFixIsTheWholeCycle() throws {
+    /// The recovery goes lightest first: the toggle issue #93 proved out, then
+    /// the whole cycle — because nothing shorter was observed to clear a stale
+    /// record, and the restart is the step that cannot be dropped.
+    @Test("The fix leads with the toggle and keeps the full cycle, in order")
+    func theFixLeadsWithTheToggleAndKeepsTheWholeCycle() throws {
         let steps = OnboardingCopy.steps(for: .daemonApprovedButNotRunning)
-        #expect(steps.count == 4)
+        #expect(steps.count == 5)
 
-        let uninstall = try #require(steps.first)
-        #expect(uninstall.contains("Uninstall Retreat…"))
+        let toggle = try #require(steps.first)
+        #expect(toggle.contains("switch Retreat off"))
+        // The toggle re-raises the consent alert (issue #93's observed
+        // sequence), so the step says what to answer.
+        #expect(toggle.contains("Allow"))
+        #expect(toggle.contains("run this test again"))
+
+        let uninstall = try #require(steps.first { $0.contains("Uninstall Retreat…") })
+        #expect(uninstall.contains("If nothing changes"))
 
         let trash = try #require(steps.first { $0.contains("Trash") })
         #expect(trash.contains("empty the Trash"))
@@ -209,10 +420,15 @@ struct BackgroundItemStartupEvidenceTests {
         let reinstall = try #require(steps.last)
         #expect(reinstall.contains("Install Retreat again"))
 
-        // Order matters: the restart has to come after the deletion and before
-        // the reinstall, or the record survives (docs/distribution.md).
+        // Order matters: the toggle before anything destructive, and the
+        // restart after the deletion and before the reinstall, or the record
+        // survives (docs/distribution.md).
+        let toggleIndex = try #require(steps.firstIndex(of: toggle))
+        let uninstallIndex = try #require(steps.firstIndex(of: uninstall))
         let restartIndex = try #require(steps.firstIndex(of: restart))
         let trashIndex = try #require(steps.firstIndex(of: trash))
+        #expect(toggleIndex < uninstallIndex)
+        #expect(uninstallIndex < trashIndex)
         #expect(trashIndex < restartIndex)
         #expect(restartIndex < steps.count - 1)
     }
@@ -255,5 +471,36 @@ struct BackgroundItemStartupEvidenceTests {
             ActivationRefusal(cause: $0).causeDetail
         }
         #expect(Set(causes).count == causes.count)
+    }
+}
+
+/// Counts re-bootstrap attempts, so the tests can hold the policy to its
+/// "once per observation" word — and optionally heals the stub daemon, the way
+/// a real re-bootstrap brings the real one up.
+@MainActor
+private final class RebootstrapSpy {
+    private(set) var attempts = 0
+    var onAttempt: () -> Void = {}
+
+    func record() {
+        attempts += 1
+        onAttempt()
+    }
+}
+
+/// A scripted sequence of evidence readings, for the paths that read twice.
+/// Locked rather than actor-hopped because the seam it feeds is synchronous.
+private final class ScriptedEvidence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var readings: [BackgroundItemStartupEvidence]
+
+    init(_ readings: [BackgroundItemStartupEvidence]) {
+        self.readings = readings
+    }
+
+    func next() -> BackgroundItemStartupEvidence {
+        lock.lock()
+        defer { lock.unlock() }
+        return readings.isEmpty ? .narrowsNothing : readings.removeFirst()
     }
 }
