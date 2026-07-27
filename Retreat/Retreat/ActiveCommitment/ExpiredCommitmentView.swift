@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// The moment a Commitment ends — its own dialog, not a band in the window
@@ -15,10 +14,8 @@ struct ExpiredCommitmentView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 4) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .frame(width: 40, height: 40)
-                    .accessibilityHidden(true)
+                // The cairn is the whole celebration (screens.html, expiry).
+                CairnBadge(size: 40)
 
                 Text(ActiveCommitmentCopy.expiredTitle)
                     .font(.title3.bold())
@@ -35,8 +32,10 @@ struct ExpiredCommitmentView: View {
                 .keyboardShortcut(.defaultAction)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
+                .background(Palette.chrome)
         }
         .frame(width: 380)
+        .background(Palette.content)
         .accessibilityElement(children: .contain)
     }
 }

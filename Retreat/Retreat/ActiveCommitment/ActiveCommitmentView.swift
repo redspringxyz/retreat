@@ -12,9 +12,6 @@ import SwiftUI
 /// exist (ADR 0004). The buttons come from ``StrengthenVerb/allCases``, so
 /// another cannot be added by editing a view.
 struct ActiveCommitmentView: View {
-    /// Healthy is calm green; Degraded is ``DegradedStyle`` and nothing else.
-    private static let healthyTint = Color.green
-
     @Bindable var model: ActiveCommitmentModel
 
     var body: some View {
@@ -42,10 +39,9 @@ struct ActiveCommitmentView: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 HStack(spacing: 10) {
                     if !model.isDegraded {
-                        Circle()
-                            .fill(Self.healthyTint)
-                            .frame(width: 8, height: 8)
-                            .accessibilityHidden(true)
+                        // Healthy is the palette's active green; Degraded is
+                        // ``DegradedStyle`` and nothing else.
+                        StatusDot(tone: .active, diameter: 9)
                     }
 
                     // Time is the headline (wireframes). The remaining
@@ -53,6 +49,7 @@ struct ActiveCommitmentView: View {
                     // projection.
                     Text(model.remainingText)
                         .font(.title.bold())
+                        .fontDesign(.rounded)
                         .monospacedDigit()
                 }
 
@@ -80,15 +77,10 @@ struct ActiveCommitmentView: View {
         }
         .padding(EdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20))
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The wireframe's band: the brand forest as a quiet wash over the
-        // window's own background — never a colour block, and the same
-        // surface in light and dark.
-        .background {
-            ZStack {
-                Color(nsColor: .windowBackgroundColor)
-                RetreatBrand.forest.opacity(0.07)
-            }
-        }
+        // The active wash (screens.html `.activeband`): a quiet green-tinted
+        // surface from the palette, opaque in both appearances — never a
+        // colour block.
+        .background(Palette.activeWash)
     }
 
     /// The powered-off caveat, behind the one ⓘ (ADR 0015).
@@ -106,11 +98,7 @@ struct ActiveCommitmentView: View {
     private var chips: some View {
         FlowLayout(spacing: 5) {
             ForEach(model.visibleScopeDomains, id: \.name) { domain in
-                Text(domain.name)
-                    .font(.callout)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 2.5)
-                    .background(RetreatBrand.forest.opacity(0.09), in: Capsule())
+                Chip(label: domain.name)
             }
 
             if model.hiddenScopeCount > 0 {
@@ -153,7 +141,7 @@ struct ActiveCommitmentView: View {
                 .font(.callout)
         }
         .padding(EdgeInsets(top: 9, leading: 11, bottom: 9, trailing: 11))
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .background(Palette.noteWash, in: RoundedRectangle(cornerRadius: 9))
     }
 }
 
@@ -166,11 +154,7 @@ struct FlowingDomains: View {
         // a flow keeps the list reading like the list it is.
         FlowLayout(spacing: 5) {
             ForEach(domains, id: \.name) { domain in
-                Text(domain.name)
-                    .font(.callout)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 2.5)
-                    .background(.quaternary.opacity(0.6), in: Capsule())
+                Chip(label: domain.name)
             }
         }
     }

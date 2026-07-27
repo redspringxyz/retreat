@@ -94,6 +94,11 @@ enum Palette {
     /// legible on the accent-tinted chip fill in both appearances.
     static let chipText = dynamic(light: 0x2C4939, dark: 0x99BEA1)
 
+    /// The quiet inline-note card fill: a whisper of ink, not a gray
+    /// (screens.html `.note`).
+    static let noteWash = dynamic(
+        light: 0x23291F, lightAlpha: 0.045, dark: 0xEAE8DD, darkAlpha: 0.045)
+
     // MARK: - Making dynamic colors
 
     /// One color per token, resolved per appearance by AppKit — so every view
