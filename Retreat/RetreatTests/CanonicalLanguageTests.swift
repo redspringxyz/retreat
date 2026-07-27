@@ -67,7 +67,6 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: groupDeletionCopy())
         lines.append(contentsOf: websiteDeletionCopy())
         lines.append(contentsOf: additionCopy())
-        lines.append(contentsOf: matchingCopy())
         lines.append(contentsOf: viewModelCopy())
         lines.append(contentsOf: activationCopy())
         lines.append(contentsOf: refusalCopy())
@@ -291,25 +290,19 @@ struct CanonicalLanguageTests {
 
     private func additionCopy() -> [String] {
         let normalizer = DomainNormalizer()
-        let inputs = ["https://www.reddit.com/r/all", "reddit.com", "old.reddit.com", "bücher.de"]
+        let inputs = ["https://old.reddit.com/r/all", "old.reddit.com"]
         var lines = inputs.flatMap { input -> [String] in
             guard let normalization = try? normalizer.normalize(input) else { return [] }
-            var addition = PendingWebsiteAddition(
+            let addition = PendingWebsiteAddition(
                 input: input,
                 normalization: normalization,
                 existingDomains: []
             )
-            var result = [
-                addition.inputHeading,
-                addition.matchingSentence,
+            return [
+                addition.questionTitle,
                 addition.candidateDetail(for: .registrableDomain),
                 addition.candidateDetail(for: .narrowerSubdomain),
             ]
-            result.append(contentsOf: addition.summary.sentences)
-            addition.choice = .narrowerSubdomain
-            result.append(addition.matchingSentence)
-            result.append(contentsOf: addition.summary.sentences)
-            return result
         }
 
         let errors: [DomainNormalizationError] = [
@@ -318,12 +311,6 @@ struct CanonicalLanguageTests {
         ]
         lines.append(contentsOf: errors.map(AddWebsiteErrorCopy.message))
         return lines
-    }
-
-    private func matchingCopy() -> [String] {
-        [WebsiteMatching.domainAndSubdomains, .subdomainOnly].flatMap {
-            [$0.rowDescription, $0.entrySentence(for: Domain("old.reddit.com")!)]
-        }
     }
 
     private func viewModelCopy() -> [String] {
@@ -353,7 +340,7 @@ struct CanonicalLanguageTests {
             empty.collectionSummary,
         ]
             + [
-                populated.duplicateNotice,
+                populated.freshAdditionNote,
                 empty.startCommitmentUnavailableReason,
                 populated.startCommitmentUnavailableReason,
             ].compactMap { $0 }

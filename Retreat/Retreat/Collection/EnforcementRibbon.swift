@@ -112,11 +112,11 @@ struct EnforcementRibbon: Hashable, Sendable {
         }
     }
 
-    /// The light persistent hint the collection carries while a Commitment runs
-    /// (ui-spec §7, story 18). `nil` when no Commitment is active.
+    /// The footer's quiet note while a Commitment runs (story 18) — five words
+    /// in the footer, replacing the full-width tinted banner (ux-overhaul
+    /// wireframes). `nil` when no Commitment is active.
     static func collectionEditHint(for status: EnforcementStatus) -> String? {
         guard status.activeCommitment != nil else { return nil }
-        return "A Commitment is active. Edits here apply to future Commitments — they don’t "
-            + "change the Scope running now."
+        return "Edits apply to future Commitments"
     }
 }

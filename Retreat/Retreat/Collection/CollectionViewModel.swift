@@ -54,14 +54,15 @@ final class CollectionViewModel {
     // MARK: Add a Website
 
     var draftWebsite = ""
+    /// The subdomain question — the only add that asks (ux-overhaul
+    /// wireframes). Every other add saves directly with a transient note.
     var pendingAddition: PendingWebsiteAddition?
     var addWebsiteError: String?
-    /// Set when an add resolved to a Website already in the collection: a
-    /// Website is a unique domain, so this is a normal outcome, not an error
-    /// (story 2, ui-spec §7).
-    var duplicateNotice: String?
     /// The row to scroll to and flash after an add or a duplicate add.
     var highlightedDomain: Domain?
+    /// The transient note beside the fresh row: what was saved and what it
+    /// covers — ADR 0002's visible normalization without a modal toll booth.
+    var freshAdditionNote: String?
 
     // MARK: Confirmations
 
@@ -84,11 +85,7 @@ final class CollectionViewModel {
 
     var status: EnforcementStatus { enforcement.status }
 
-    func ribbon(asOf now: Date = .now) -> EnforcementRibbon {
-        EnforcementRibbon.describing(status, asOf: now, formatter: endTimeFormatter)
-    }
-
-    /// The light persistent hint shown while a Commitment is active.
+    /// The footer's quiet note while a Commitment is active.
     var collectionEditHint: String? {
         EnforcementRibbon.collectionEditHint(for: status)
     }
@@ -155,17 +152,16 @@ final class CollectionViewModel {
         websites(for: selection).count
     }
 
-    /// The footer tally, e.g. `"14 Websites · 3 Groups"`.
+    /// The footer tally, e.g. `"14 websites"`.
     var collectionSummary: String {
-        counted(store.websites.count, "Website", "Websites") + " · "
-            + counted(store.groups.count, "Group", "Groups")
+        counted(store.websites.count, "website", "websites")
     }
 
     /// While a Commitment is active there is no second-Commitment path: the
     /// primary action becomes strengthening the running one (ADR 0006).
     /// The flow behind it is ticket 0009's (and 0010's for strengthen).
     var startCommitmentTitle: String {
-        status.activeCommitment == nil ? "Start a Commitment…" : "Strengthen Commitment…"
+        status.activeCommitment == nil ? "Start Commitment…" : "Strengthen Commitment…"
     }
 
     /// Why the primary action is unavailable, or `nil` when it is available.
@@ -177,7 +173,7 @@ final class CollectionViewModel {
         if status.activeCommitment != nil { return nil }
         if let reason = EnforcementRibbon.startUnavailableReason(for: status) { return reason }
         if store.websites.isEmpty {
-            return "Add a Website first — a Commitment needs at least one."
+            return "Add a website first — a Commitment needs at least one."
         }
         return nil
     }
@@ -202,12 +198,14 @@ final class CollectionViewModel {
 
     // MARK: - Adding a Website
 
-    /// Resolves the draft input and stages it for confirmation. Nothing is
-    /// saved here: the normalization must be visible first (ADR 0002).
+    /// Resolves the draft input and adds it directly — pressing Return is the
+    /// add. The one input that opens a question is a typed subdomain, because
+    /// that is the one add with a real question to answer (ux-overhaul
+    /// wireframes; ADR 0002's normalization stays visible through the saved
+    /// row and its transient note).
     func submitDraftWebsite() {
         let input = draftWebsite.trimmingCharacters(in: .whitespacesAndNewlines)
         addWebsiteError = nil
-        duplicateNotice = nil
         guard !input.isEmpty else { return }
 
         let normalization: DomainNormalizationResult
@@ -227,40 +225,61 @@ final class CollectionViewModel {
             existingDomains: Set(store.websites.map(\.domain))
         )
 
-        // A plain re-add of a Website already in the collection needs no
-        // confirmation and is not an error: select and highlight the row the
-        // user already has. When the input offered a subdomain choice the sheet
-        // still opens — the narrower candidate may be genuinely new.
-        if !candidate.offersSubdomainChoice, candidate.resolvedDomainIsAlreadyInCollection {
-            noteDuplicate(candidate.resolvedDomain)
-            draftWebsite = ""
+        if candidate.offersSubdomainChoice {
+            pendingAddition = candidate
             return
         }
 
-        pendingAddition = candidate
+        add(candidate)
+        draftWebsite = ""
     }
 
     func cancelPendingAddition() {
         pendingAddition = nil
     }
 
-    /// Saves the staged Website — the only place in this window that adds one.
+    /// Saves the staged subdomain choice — the popover's Add.
     func confirmPendingAddition() {
         guard let pending = pendingAddition else { return }
-        let outcome = store.addWebsite(pending.normalization, choosing: pending.choice)
         pendingAddition = nil
+        add(pending)
         draftWebsite = ""
-        if outcome.wasAlreadyInCollection {
-            noteDuplicate(outcome.website.domain)
-        } else {
-            duplicateNotice = nil
-            reveal(outcome.website.domain)
-        }
     }
 
-    private func noteDuplicate(_ domain: Domain) {
-        duplicateNotice = "\(domain.name) is already in your collection."
+    /// Saves a resolved addition — the only place in this window that adds one.
+    ///
+    /// Adding while a Group is selected adds into that Group; the row appears
+    /// where the user is rather than bouncing them back to All Websites.
+    private func add(_ candidate: PendingWebsiteAddition) {
+        let outcome = store.addWebsite(candidate.normalization, choosing: candidate.choice)
+        let domain = outcome.website.domain
+        if case .group(let id) = sidebarSelection, !isWebsite(domain, inGroup: id) {
+            toggleGroup(id, forWebsite: domain)
+        }
+        freshAdditionNote = additionNote(
+            for: domain,
+            input: candidate.input,
+            wasAlreadyInCollection: outcome.wasAlreadyInCollection
+        )
         reveal(domain)
+    }
+
+    /// The transient note beside the fresh row. It carries the two facts the
+    /// old confirmation sheet existed for: the name that was actually saved,
+    /// and what it covers — each shown only when it says something.
+    private func additionNote(
+        for domain: Domain,
+        input: String,
+        wasAlreadyInCollection: Bool
+    ) -> String {
+        if wasAlreadyInCollection { return "already in your collection" }
+        let added = input.lowercased() == domain.name ? "added" : "added as \(domain.name)"
+        let coverage =
+            switch WebsiteMatching.of(domain) {
+            case .domainAndSubdomains: "covers all subdomains"
+            case .subdomainOnly: "just this subdomain"
+            }
+        return "\(added) — \(coverage)"
     }
 
     /// Makes a row visible and selects it, clearing whatever was hiding it.
@@ -279,10 +298,7 @@ final class CollectionViewModel {
 
     func clearHighlight() {
         highlightedDomain = nil
-    }
-
-    func dismissDuplicateNotice() {
-        duplicateNotice = nil
+        freshAdditionNote = nil
     }
 
     // MARK: - Group membership

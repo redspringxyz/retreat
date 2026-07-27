@@ -29,9 +29,10 @@ struct WebsiteListView: View {
                 withAnimation { proxy.scrollTo(domain, anchor: .center) }
             }
             // The flash points the row out; the selection is what persists.
+            // Long enough to read the add note riding along with it.
             .task(id: viewModel.highlightedDomain) {
                 guard viewModel.highlightedDomain != nil else { return }
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(5))
                 guard !Task.isCancelled else { return }
                 withAnimation { viewModel.clearHighlight() }
             }
@@ -56,32 +57,24 @@ struct WebsiteListView: View {
     private var emptyState: some View {
         if viewModel.isCollectionEmpty {
             ContentUnavailableView {
-                Label("No Websites yet", systemImage: "globe")
+                Label("No websites yet", systemImage: "globe")
             } description: {
-                Text(
-                    "Add a Website to build the collection you choose from when you start a "
-                        + "Commitment. Each Website covers a domain and all of its subdomains."
-                )
+                Text("Add a website above — reddit.com, or paste a link.")
             }
         } else if !viewModel.filterText.isEmpty {
             ContentUnavailableView.search(text: viewModel.filterText)
         } else {
             ContentUnavailableView {
-                Label("No Websites in “\(viewModel.selectedSidebarTitle)”", systemImage: "tray")
+                Label("No websites in “\(viewModel.selectedSidebarTitle)”", systemImage: "tray")
             } description: {
-                Text(
-                    "Drag a Website onto this Group, or use the + button on a row to add it. "
-                        + "Every Website stays in All Websites either way."
-                )
+                Text("Drag a website here, or use the + on a row.")
             }
         }
     }
 }
 
-/// One Website: its domain, what it matches, and its Group tokens.
-///
-/// The matching semantics are stated on the row itself — that is where the truth
-/// is (ADR 0002).
+/// One website: its domain and its group chips, on one line. Ungrouped is a
+/// normal state — nothing on the row marks it (ux-overhaul wireframes).
 private struct WebsiteRow: View {
     let viewModel: CollectionViewModel
     let website: Website
@@ -93,29 +86,27 @@ private struct WebsiteRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "globe")
-                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(website.domain.name)
-                    .font(.system(size: 13, weight: .semibold))
-                HStack(spacing: 4) {
-                    Text(viewModel.matching(for: website).rowDescription)
-                    if tokens.isEmpty {
-                        Text("·")
-                        Text("ungrouped")
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+            Text(website.domain.name)
+                .fontWeight(.medium)
+
+            // The transient add note: the saved name and what it covers, said
+            // at the moment of adding and nowhere else (ADR 0002).
+            if viewModel.highlightedDomain == website.domain,
+                let note = viewModel.freshAdditionNote
+            {
+                Text(note)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .transition(.opacity)
             }
 
             Spacer(minLength: 8)
 
             ForEach(tokens) { group in
                 Text(group.name)
-                    .font(.system(size: 10.5))
+                    .font(.footnote)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2.5)
                     .background(.quaternary, in: Capsule())
@@ -125,17 +116,17 @@ private struct WebsiteRow: View {
                 isShowingGroupPicker = true
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.borderless)
-            .help("Add \(website.domain.name) to Groups")
-            .accessibilityLabel("Add \(website.domain.name) to Groups")
+            .help("Add \(website.domain.name) to groups")
+            .accessibilityLabel("Add \(website.domain.name) to groups")
             .popover(isPresented: $isShowingGroupPicker, arrowEdge: .bottom) {
                 GroupMembershipPopover(viewModel: viewModel, website: website)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
         .background {
             if viewModel.highlightedDomain == website.domain {
                 RoundedRectangle(cornerRadius: 5)
@@ -156,17 +147,16 @@ private struct GroupMembershipPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("ADD TO GROUPS")
-                .font(.system(size: 10, weight: .semibold))
-                .kerning(0.8)
-                .foregroundStyle(.tertiary)
+            Text("Groups")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
                 .padding(.bottom, 4)
 
             if viewModel.groups.isEmpty {
-                Text("No Groups yet.")
-                    .font(.system(size: 12))
+                Text("No groups yet.")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)
@@ -177,7 +167,7 @@ private struct GroupMembershipPopover: View {
                     get: { viewModel.isWebsite(website.domain, inGroup: group.id) },
                     set: { _ in viewModel.toggleGroup(group.id, forWebsite: website.domain) }
                 )) {
-                    Text(group.name).font(.system(size: 12.5))
+                    Text(group.name)
                 }
                 .toggleStyle(.checkbox)
                 .padding(.horizontal, 10)
@@ -189,7 +179,6 @@ private struct GroupMembershipPopover: View {
             if isNamingNewGroup {
                 TextField("Group name", text: $newGroupName)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12))
                     .padding(.horizontal, 10)
                     .padding(.bottom, 8)
                     .onSubmit(createGroup)
@@ -198,19 +187,11 @@ private struct GroupMembershipPopover: View {
                     isNamingNewGroup = true
                 } label: {
                     Label("New Group…", systemImage: "plus")
-                        .font(.system(size: 12.5))
                 }
                 .buttonStyle(.borderless)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
             }
-
-            Text("Unchecking every Group leaves it ungrouped — still in All Websites.")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
         }
         .frame(width: 240)
     }

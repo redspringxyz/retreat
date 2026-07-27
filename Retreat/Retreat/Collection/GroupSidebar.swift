@@ -58,8 +58,8 @@ struct GroupSidebar: View {
                     }
                 }
                 if viewModel.groups.isEmpty {
-                    Text("No Groups yet")
-                        .font(.system(size: 11.5))
+                    Text("No groups yet")
+                        .font(.callout)
                         .foregroundStyle(.tertiary)
                         .selectionDisabled()
                 }
@@ -72,7 +72,7 @@ struct GroupSidebar: View {
                 isNamingNewGroup = true
             } label: {
                 Label("New Group", systemImage: "plus")
-                    .font(.system(size: 12))
+                    .font(.callout)
             }
             .buttonStyle(.accessoryBar)
             .padding(8)
@@ -89,8 +89,6 @@ struct GroupSidebar: View {
                     viewModel.sidebarSelection = .group(group.id)
                 }
             }
-        } message: {
-            Text("A Group is a label over your one collection of Websites.")
         }
         .quittableAlert("Rename Group", isPresented: $renamingGroup.isPresent()) {
             TextField("Name", text: $renamedGroupName)
@@ -113,16 +111,15 @@ struct GroupSidebar: View {
         HStack(spacing: 7) {
             Image(systemName: systemImage)
                 .foregroundStyle(isPinned ? Color.accentColor : .secondary)
-                .font(.system(size: 12))
+                .font(.callout)
             Text(title)
-                .font(.system(size: 13, weight: isPinned ? .semibold : .regular))
+                .fontWeight(isPinned ? .semibold : .regular)
                 .lineLimit(1)
             Spacer(minLength: 6)
             Text("\(count)")
-                .font(.system(size: 11))
-                .monospacedDigit()
+                .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
-        .accessibilityLabel("\(title), \(count) Websites")
+        .accessibilityLabel("\(title), \(counted(count, "website", "websites"))")
     }
 }

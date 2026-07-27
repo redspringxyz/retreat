@@ -52,7 +52,6 @@ struct MainWindow: View {
             CollectionWindow(
                 viewModel: viewModel,
                 onStartCommitment: startOrStrengthen,
-                showsEnforcementRibbon: !showsStatusHeader,
                 onFinishSetup: finishSetup
             )
         }
@@ -110,10 +109,6 @@ struct MainWindow: View {
             // is too important to leave to a one-line ribbon (ADR 0018).
             UnverifiedEnforcementView(presentation: degraded)
         }
-    }
-
-    private var showsStatusHeader: Bool {
-        active.isActive || active.isShowingExpiryAcknowledgment || active.isDegraded
     }
 
     /// The setup gate's one action: ticket 0012's onboarding flow (ui-spec §6).

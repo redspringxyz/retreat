@@ -139,8 +139,7 @@ struct EnforcementRibbonTests {
         #expect(EnforcementRibbon.collectionEditHint(for: .setupIncomplete) == nil)
         #expect(
             EnforcementRibbon.collectionEditHint(for: .active(SampleCollection.commitment()))
-                == "A Commitment is active. Edits here apply to future Commitments — they don’t "
-                + "change the Scope running now."
+                == "Edits apply to future Commitments"
         )
     }
 }

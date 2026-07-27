@@ -161,8 +161,8 @@ struct AddWebsitesToScopeView: View {
                 // Visible normalization: nothing enters the Scope until the user
                 // has seen the domain that will actually be added (ADR 0002).
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(addition.summary.sentences, id: \.self) { sentence in
-                        Text(.init(sentence))
+                    if addition.input.lowercased() != addition.resolvedDomain.name {
+                        Text("Will be added as \(addition.resolvedDomain.name).")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

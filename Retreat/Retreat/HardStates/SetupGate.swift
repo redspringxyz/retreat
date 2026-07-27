@@ -45,22 +45,17 @@ struct SetupGate: Hashable, Sendable {
     }
 }
 
-/// The gate's words (ui-spec §3, §6).
+/// The gate's words (ux-overhaul wireframes: one sentence, naming the proof).
 enum SetupGateCopy {
     static let title = "Finish setting up Retreat"
 
-    /// Names the proof, not the paperwork. The user is not being asked to
-    /// approve things for their own sake — they are being asked so Retreat can
-    /// demonstrate that blocking actually works on this Mac (ADR 0014).
-    static let body =
-        "Retreat needs macOS permission to make Websites unavailable system-wide, and it runs "
-        + "a quick test that blocks one of its own test domains to prove blocking really works. "
-        + "Until that test passes, Retreat won’t offer to take on a Commitment it can’t keep."
+    /// Names the proof, not the paperwork (ADR 0014) — in one sentence.
+    static let body = "Blocking has to pass a quick test first."
 
-    static let action = "Finish setup…"
+    static let action = "Finish Setup…"
 
     /// Shown where the start entry point would be. The collection is still the
     /// user's to build in the meantime.
     static let collectionStillEditable =
-        "You can add Websites and Groups now — they’ll be ready when setup is done."
+        "You can add websites and groups now — they’ll be ready when setup is done."
 }

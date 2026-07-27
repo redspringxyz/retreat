@@ -45,9 +45,8 @@ struct SetupGateTests {
         let gate = try #require(SetupGate.describing(.setupIncomplete))
 
         #expect(gate.title == "Finish setting up Retreat")
-        #expect(gate.actionTitle == "Finish setup…")
+        #expect(gate.actionTitle == "Finish Setup…")
         #expect(gate.body.contains("test"))
-        #expect(gate.body.contains("Commitment"))
 
         let corpus = gate.everyLine.joined(separator: " ").lowercased()
         for evasion in ["skip", "later", "anyway", "continue without", "ignore"] {
@@ -94,7 +93,7 @@ struct SetupGateTests {
         #expect(model.offersStartEntryPoint)
         #expect(
             model.startCommitmentUnavailableReason
-                == "Add a Website first — a Commitment needs at least one."
+                == "Add a website first — a Commitment needs at least one."
         )
     }
 

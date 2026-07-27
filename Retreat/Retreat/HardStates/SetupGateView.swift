@@ -17,14 +17,14 @@ struct SetupGateView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "shield.lefthalf.filled")
-                .font(.system(size: 18))
+                .font(.title3)
                 .foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(gate.title)
-                    .font(.system(size: 13, weight: .bold))
+                    .fontWeight(.bold)
                 Text(gate.body)
-                    .font(.system(size: 12))
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

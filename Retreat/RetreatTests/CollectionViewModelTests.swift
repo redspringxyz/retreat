@@ -59,11 +59,10 @@ struct CollectionViewModelTests {
     @Test func theFooterTallyIsSingularWhenItShouldBe() {
         let store = SampleCollection.emptyStore()
         let viewModel = makeViewModel(store: store)
-        #expect(viewModel.collectionSummary == "0 Websites · 0 Groups")
+        #expect(viewModel.collectionSummary == "0 websites")
 
         store.addWebsite(domain: domain("reddit.com"))
-        store.createGroup(named: "Social")
-        #expect(viewModel.collectionSummary == "1 Website · 1 Group")
+        #expect(viewModel.collectionSummary == "1 website")
     }
 
     @Test func groupTokensFollowTheOrderTheUserCreatedGroups() throws {
@@ -76,42 +75,73 @@ struct CollectionViewModelTests {
 
     // MARK: - Adding a Website
 
-    @Test func submittingAPastedURLStagesItWithoutSavingAnything() {
-        let store = SampleCollection.emptyStore()
-        let viewModel = makeViewModel(store: store)
-
-        viewModel.draftWebsite = "https://www.reddit.com/r/all"
-        viewModel.submitDraftWebsite()
-
-        #expect(viewModel.pendingAddition?.resolvedDomain == domain("reddit.com"))
-        #expect(store.websites.isEmpty, "nothing may be saved before the user confirms")
-    }
-
-    @Test func confirmingSavesTheResolvedDomainAndSelectsTheNewRow() {
-        let store = SampleCollection.emptyStore()
-        let viewModel = makeViewModel(store: store)
-
-        viewModel.draftWebsite = "https://www.reddit.com/r/all"
-        viewModel.submitDraftWebsite()
-        viewModel.confirmPendingAddition()
-
-        #expect(store.websites.map(\.domain.name) == ["reddit.com"])
-        #expect(viewModel.pendingAddition == nil)
-        #expect(viewModel.draftWebsite.isEmpty)
-        #expect(viewModel.selectedDomains == [domain("reddit.com")])
-        #expect(viewModel.highlightedDomain == domain("reddit.com"))
-    }
-
-    @Test func cancellingStagesNothing() {
+    /// Adding is direct: typing and pressing Return adds it, and the row's
+    /// transient note carries what the sheet used to say (ux-overhaul
+    /// wireframes; ADR 0002's normalization stays visible through the note).
+    @Test func submittingABareDomainAddsItDirectlyWithANote() {
         let store = SampleCollection.emptyStore()
         let viewModel = makeViewModel(store: store)
 
         viewModel.draftWebsite = "reddit.com"
         viewModel.submitDraftWebsite()
+
+        #expect(store.websites.map(\.domain.name) == ["reddit.com"])
+        #expect(viewModel.pendingAddition == nil, "there was no question to ask")
+        #expect(viewModel.draftWebsite.isEmpty)
+        #expect(viewModel.selectedDomains == [domain("reddit.com")])
+        #expect(viewModel.highlightedDomain == domain("reddit.com"))
+        #expect(viewModel.freshAdditionNote == "added — covers all subdomains")
+    }
+
+    /// URL cleanup happens silently; the note shows the saved name so the
+    /// normalization stays visible without a modal toll booth (ADR 0002).
+    @Test func submittingAPastedURLAddsTheRegistrableDomainAndNamesIt() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "https://www.reddit.com/r/all"
+        viewModel.submitDraftWebsite()
+
+        #expect(store.websites.map(\.domain.name) == ["reddit.com"])
+        #expect(viewModel.freshAdditionNote == "added as reddit.com — covers all subdomains")
+    }
+
+    /// A typed subdomain is the only add that asks — nothing is saved until
+    /// the question is answered.
+    @Test func aSubdomainStagesTheQuestionWithoutSavingAnything() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "old.reddit.com"
+        viewModel.submitDraftWebsite()
+
+        #expect(viewModel.pendingAddition?.resolvedDomain == domain("reddit.com"))
+        #expect(store.websites.isEmpty, "nothing may be saved before the question is answered")
+    }
+
+    @Test func cancellingTheSubdomainQuestionStagesNothing() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "old.reddit.com"
+        viewModel.submitDraftWebsite()
         viewModel.cancelPendingAddition()
 
         #expect(store.websites.isEmpty)
         #expect(viewModel.pendingAddition == nil)
+    }
+
+    @Test func answeringWithTheWholeSiteSavesTheRegistrableDomain() {
+        let store = SampleCollection.emptyStore()
+        let viewModel = makeViewModel(store: store)
+
+        viewModel.draftWebsite = "old.reddit.com"
+        viewModel.submitDraftWebsite()
+        viewModel.confirmPendingAddition()
+
+        #expect(store.websites.map(\.domain.name) == ["reddit.com"])
+        #expect(viewModel.draftWebsite.isEmpty)
+        #expect(viewModel.freshAdditionNote == "added as reddit.com — covers all subdomains")
     }
 
     @Test func keepingTheNarrowSubdomainSavesExactlyThat() {
@@ -124,6 +154,7 @@ struct CollectionViewModelTests {
         viewModel.confirmPendingAddition()
 
         #expect(store.websites.map(\.domain.name) == ["old.reddit.com"])
+        #expect(viewModel.freshAdditionNote == "added — just this subdomain")
     }
 
     /// Story 2: a Website is a unique domain, so re-adding one selects and
@@ -138,7 +169,7 @@ struct CollectionViewModelTests {
 
         #expect(viewModel.pendingAddition == nil, "no confirmation is needed to add nothing")
         #expect(viewModel.addWebsiteError == nil)
-        #expect(viewModel.duplicateNotice == "reddit.com is already in your collection.")
+        #expect(viewModel.freshAdditionNote == "already in your collection")
         #expect(viewModel.selectedDomains == [domain("reddit.com")])
         #expect(viewModel.highlightedDomain == domain("reddit.com"))
         #expect(store.websites.count == 1)
@@ -166,16 +197,15 @@ struct CollectionViewModelTests {
 
         viewModel.draftWebsite = "reddit.com"
         viewModel.submitDraftWebsite()
-        viewModel.confirmPendingAddition()
 
         #expect(viewModel.filterText.isEmpty)
         #expect(viewModel.visibleWebsites.map(\.domain.name) == ["reddit.com"])
     }
 
-    /// A new Website is ungrouped, so a Group-scoped list would not show it.
-    /// Fall back to All Websites rather than classifying it behind the user's
-    /// back.
-    @Test func revealingARowLeavesAGroupThatWouldHideIt() throws {
+    /// Adding into a Group you're viewing adds it to that Group — the row
+    /// appears where the user is, rather than bouncing them back to
+    /// All Websites on every add (ux-overhaul wireframes).
+    @Test func addingIntoAViewedGroupAddsToThatGroup() throws {
         let store = SampleCollection.populatedStore()
         let viewModel = makeViewModel(store: store)
         let news = try #require(store.groups.first { $0.name == "News" })
@@ -183,10 +213,10 @@ struct CollectionViewModelTests {
 
         viewModel.draftWebsite = "bbc.com"
         viewModel.submitDraftWebsite()
-        viewModel.confirmPendingAddition()
 
-        #expect(viewModel.sidebarSelection == .allWebsites)
-        #expect(store.website(for: domain("bbc.com"))?.groups.isEmpty == true)
+        #expect(viewModel.sidebarSelection == .group(news.id))
+        #expect(store.website(for: domain("bbc.com"))?.groups.contains(news.id) == true)
+        #expect(viewModel.visibleWebsites.contains { $0.domain == domain("bbc.com") })
     }
 
     @Test func unusableInputExplainsItselfAndStagesNothing() {
@@ -378,7 +408,7 @@ struct CollectionViewModelTests {
             store: SampleCollection.populatedStore()
         )
 
-        #expect(viewModel.startCommitmentTitle == "Start a Commitment…")
+        #expect(viewModel.startCommitmentTitle == "Start Commitment…")
         #expect(
             viewModel.startCommitmentUnavailableReason
                 == "Finish setting up Retreat to start a Commitment."
@@ -390,7 +420,7 @@ struct CollectionViewModelTests {
 
         #expect(
             viewModel.startCommitmentUnavailableReason
-                == "Add a Website first — a Commitment needs at least one."
+                == "Add a website first — a Commitment needs at least one."
         )
     }
 
@@ -398,7 +428,7 @@ struct CollectionViewModelTests {
         let viewModel = makeViewModel(store: SampleCollection.populatedStore())
 
         #expect(viewModel.startCommitmentUnavailableReason == nil)
-        #expect(viewModel.startCommitmentTitle == "Start a Commitment…")
+        #expect(viewModel.startCommitmentTitle == "Start Commitment…")
     }
 
     /// ADR 0006: while a Commitment runs there is never a path that appears to
@@ -420,7 +450,6 @@ struct CollectionViewModelTests {
 
         viewModel.draftWebsite = "bbc.com"
         viewModel.submitDraftWebsite()
-        viewModel.confirmPendingAddition()
 
         #expect(store.website(for: domain("bbc.com")) != nil)
     }
@@ -436,7 +465,7 @@ struct CollectionViewModelTests {
         let store = SampleCollection.emptyStore()
         let viewModel = makeViewModel(store: store)
 
-        viewModel.draftWebsite = "reddit.com/r/all"
+        viewModel.draftWebsite = "old.reddit.com"
         viewModel.submitDraftWebsite()
         viewModel.confirmPendingAddition()
         #expect(viewModel.pendingAddition == nil)
@@ -444,14 +473,13 @@ struct CollectionViewModelTests {
         viewModel.confirmPendingAddition()
 
         #expect(store.websites.map(\.domain.name) == ["reddit.com"])
-        #expect(viewModel.duplicateNotice == nil, "the second confirm is not a duplicate add")
     }
 
     @Test func cancellingAnAdditionAfterItWasConfirmedStagesNothingNew() {
         let store = SampleCollection.emptyStore()
         let viewModel = makeViewModel(store: store)
 
-        viewModel.draftWebsite = "reddit.com/r/all"
+        viewModel.draftWebsite = "old.reddit.com"
         viewModel.submitDraftWebsite()
         viewModel.confirmPendingAddition()
         viewModel.cancelPendingAddition()

@@ -31,12 +31,6 @@ struct CollectionWindow: View {
     /// anything itself: there is no inline or quick activation (ADR 0004).
     var onStartCommitment: () -> Void = {}
 
-    /// False when the window above is already showing the active-Commitment
-    /// status card (ticket 0010), which carries the same truth in more detail.
-    /// Two status surfaces stacked on each other would be two chances to
-    /// disagree (ui-spec §2 principle 6).
-    var showsEnforcementRibbon = true
-
     /// Opens ticket 0012's onboarding flow from the setup gate.
     var onFinishSetup: () -> Void = {}
 
@@ -52,15 +46,10 @@ struct CollectionWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             if let gate = viewModel.setupGate {
-                // The gate replaces the ribbon rather than sitting beside it:
-                // before the end-to-end test passes there is one thing to say
-                // and one thing to do (ADR 0014).
+                // The gate is the window's one banner in this state: before
+                // the end-to-end test passes there is one thing to say and one
+                // thing to do (ADR 0014).
                 SetupGateView(gate: gate, onFinishSetup: onFinishSetup)
-            } else if showsEnforcementRibbon {
-                EnforcementRibbonView(ribbon: viewModel.ribbon())
-            }
-            if let hint = viewModel.collectionEditHint {
-                ActiveCommitmentHintView(hint: hint)
             }
             storageWarnings
             Divider()
@@ -80,22 +69,13 @@ struct CollectionWindow: View {
             .navigationSplitViewStyle(.balanced)
         }
         .frame(minWidth: Self.minimumWidth, minHeight: Self.minimumHeight)
-        // `quittableSheet` rather than `.sheet` on all three, for the reason
-        // given in `QuittableSheet.swift`: a window-modal sheet would otherwise
+        // `quittableSheet` rather than `.sheet` on both, for the reason given
+        // in `QuittableSheet.swift`: a window-modal sheet would otherwise
         // refuse a quit — and a logout — before Retreat was asked (issue #55).
-        // The two `isPresented:` sheets bind through ``StagedPresentation``
+        // The `isPresented:` sheet binds through ``StagedPresentation``
         // rather than through `Binding($viewModel.…)`: the projection SwiftUI
         // builds for that force-unwraps on every read, and the view model clears
-        // both of these optionals while the sheet is still on screen (issue #72).
-        .quittableSheet(isPresented: $viewModel.pendingAddition.isPresent()) {
-            if let addition = stagedAddition.binding(into: $viewModel.pendingAddition) {
-                AddWebsiteSheet(
-                    addition: addition,
-                    onCancel: viewModel.cancelPendingAddition,
-                    onAdd: viewModel.confirmPendingAddition
-                )
-            }
-        }
+        // the optional while the sheet is still on screen (issue #72).
         .quittableSheet(isPresented: $viewModel.pendingGroupDeletion.isPresent()) {
             if let deletion = stagedGroupDeletion.binding(into: $viewModel.pendingGroupDeletion) {
                 DeleteGroupSheet(
@@ -120,43 +100,39 @@ struct CollectionWindow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 TextField(
-                    "Add a Website…",
+                    "Add a website",
                     text: $viewModel.draftWebsite,
-                    prompt: Text("Add a Website — a domain, URL, or www. address")
+                    prompt: Text("Add a website — reddit.com, or paste a link")
                 )
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(viewModel.submitDraftWebsite)
-
-                Button("Add…", action: viewModel.submitDraftWebsite)
-                    .disabled(viewModel.draftWebsite.trimmingCharacters(in: .whitespaces).isEmpty)
+                // The subdomain question — the only add that asks — anchors to
+                // the field it came from. Staged for the reason given above
+                // (issue #72).
+                .popover(
+                    isPresented: $viewModel.pendingAddition.isPresent(),
+                    arrowEdge: .bottom
+                ) {
+                    if let addition = stagedAddition.binding(into: $viewModel.pendingAddition) {
+                        SubdomainQuestionView(
+                            addition: addition,
+                            onCancel: viewModel.cancelPendingAddition,
+                            onAdd: viewModel.confirmPendingAddition
+                        )
+                    }
+                }
 
                 TextField("Filter", text: $viewModel.filterText)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 150)
-                    .accessibilityLabel("Filter Websites")
+                    .accessibilityLabel("Filter websites")
             }
-
-            // Matching semantics at the point of entry (ui-spec §7).
-            Text("A Website covers the domain and all of its subdomains.")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
 
             if let error = viewModel.addWebsiteError {
                 Label(error, systemImage: "exclamationmark.circle")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.orange)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let notice = viewModel.duplicateNotice {
-                HStack(spacing: 6) {
-                    Label(notice, systemImage: "checkmark.circle")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                    Button("Dismiss", action: viewModel.dismissDuplicateNotice)
-                        .buttonStyle(.link)
-                        .font(.system(size: 11.5))
-                }
             }
         }
         .padding(EdgeInsets(top: 12, leading: 16, bottom: 10, trailing: 16))
@@ -164,17 +140,28 @@ struct CollectionWindow: View {
 
     // MARK: - Footer
 
+    /// One status, one place: a dot and a word beside the one primary action
+    /// (ux-overhaul wireframes, main window). While a Commitment runs the
+    /// window's header carries the status, and this line quietly notes that
+    /// edits land on future Commitments.
     private var footer: some View {
         HStack(spacing: 12) {
             Text(viewModel.collectionSummary)
-                .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
             Spacer()
-            if viewModel.offersStartEntryPoint {
+            if let hint = viewModel.collectionEditHint {
+                Text(hint)
+                    .foregroundStyle(.secondary)
+            } else if viewModel.offersStartEntryPoint {
                 if let reason = viewModel.startCommitmentUnavailableReason {
                     Text(reason)
-                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                } else {
+                    Circle()
+                        .fill(.blue)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text("Ready")
                 }
                 Button(viewModel.startCommitmentTitle, action: onStartCommitment)
                     .buttonStyle(.borderedProminent)
@@ -184,11 +171,11 @@ struct CollectionWindow: View {
                 // end-to-end enforcement test has not passed, so the path does
                 // not exist to be pressed (ADR 0014, ticket 0011).
                 Text(viewModel.startEntryPointAbsentNote)
-                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16))
+        .font(.callout)
+        .padding(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
         .background(.quaternary.opacity(0.25))
     }
 
