@@ -68,10 +68,14 @@ struct MainWindow: View {
         // Measured after: Idle 520, expiry 568, Degraded 625, Active 767.
         .frame(minWidth: CollectionWindow.minimumWidth)
         // The branded-native surfaces (screens.html): warm ivory content
-        // behind everything, and the chrome tone behind the titlebar. The
-        // palette does the branding — the controls stay standard.
+        // behind everything. The palette does the branding — the controls
+        // stay standard.
         .containerBackground(Palette.content, for: .window)
-        .toolbarBackground(Palette.chrome, for: .windowToolbar)
+        // No toolbar at all (screens.html `.tbar`): the top bar is one narrow
+        // full-width strip with the title centered over the *window*, and the
+        // sidebar starts below it. With the split view's toolbar present the
+        // title centers inside the detail section instead, visibly off-center.
+        .toolbar(.hidden, for: .windowToolbar)
         // The window says what it is: the setup flow is the window's content
         // on a Mac that isn't set up (ux-overhaul wireframes), and the title
         // follows.
