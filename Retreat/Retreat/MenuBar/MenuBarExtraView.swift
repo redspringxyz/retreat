@@ -112,7 +112,7 @@ struct MenuBarContentView: View {
                     DegradedMark(diameter: 9)
                 }
                 Text(presentation.headline ?? "")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                 if let degraded = presentation.degraded {
                     DegradedTag(label: degraded.label)
                 }
@@ -121,7 +121,7 @@ struct MenuBarContentView: View {
 
             if let detail = presentation.detail {
                 Text(detail)
-                    .font(.system(size: 11.5))
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -193,11 +193,11 @@ private struct MenuBarEntryLabel: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(item.title)
-                .font(.system(size: 13))
+                .font(.callout)
             Spacer(minLength: 0)
             if let key = item.keyEquivalent {
                 Text(key)
-                    .font(.system(size: 12))
+                    .font(.footnote)
                     .foregroundStyle(.tertiary)
             }
         }

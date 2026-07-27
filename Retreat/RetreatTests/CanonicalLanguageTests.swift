@@ -49,6 +49,55 @@ struct CanonicalLanguageTests {
         }
     }
 
+    /// Terms the redesign retired from user-facing copy (ux-overhaul
+    /// wireframes): "Commitment" is the only capitalized term the user learns.
+    /// "Scope", "End Time", the macOS component nouns, and Degraded-as-headline
+    /// all name things by what they do now — these are case-sensitive where the
+    /// capital is the offence.
+    private let retired = [
+        #"\bScope\b"#,
+        #"\bEnd Time\b"#,
+        #"(?i)\bsystem extension\b"#,
+        #"(?i)\bbackground item\b"#,
+        // "Degraded" survives as the bare state tag, never leading a sentence.
+        #"Degraded — "#,
+        #"^Degraded ."#,
+    ]
+
+    @Test func noUserFacingCopyUsesARetiredTerm() {
+        for line in copyCorpus() {
+            for pattern in retired {
+                #expect(
+                    line.range(of: pattern, options: .regularExpression) == nil,
+                    "“\(line)” uses the retired term \(pattern)"
+                )
+            }
+        }
+    }
+
+    /// Websites and groups are ordinary lowercase words in prose. The
+    /// title-case survivors are deliberate UI labels — the sidebar's
+    /// "All Websites" and button titles like "Add Websites…" — and nothing
+    /// else may capitalize them mid-sentence.
+    @Test func websitesAndGroupsAreLowercaseInProse() {
+        let allowedTitles = ["All Websites", "Add Websites", "Remove Website", "New Group"]
+
+        for line in copyCorpus() {
+            var prose = line
+            for title in allowedTitles {
+                prose = prose.replacingOccurrences(of: title, with: "")
+            }
+            // Sentence-leading capitals are ordinary English; the offence is a
+            // capitalized noun mid-sentence.
+            for pattern in [#"(?<!^)(?<!\. )\bWebsites?\b"#, #"(?<!^)(?<!\. )\bGroups?\b"#] {
+                #expect(
+                    prose.range(of: pattern, options: .regularExpression) == nil,
+                    "“\(line)” capitalizes a plain word mid-sentence"
+                )
+            }
+        }
+    }
+
     /// The canonical terms should actually appear — a corpus that avoided the
     /// synonyms by avoiding the concepts would pass the test above.
     ///

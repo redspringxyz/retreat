@@ -185,7 +185,7 @@ struct CollectionWindow: View {
         if !warnings.isEmpty {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 11))
+                    .font(.footnote)
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(warnings, id: \.self) { warning in
                         Text(warning)
@@ -196,7 +196,7 @@ struct CollectionWindow: View {
                 Button("Dismiss", action: viewModel.acknowledgeStorageWarnings)
                     .buttonStyle(.link)
             }
-            .font(.system(size: 11.5))
+            .font(.callout)
             .foregroundStyle(.orange)
             .padding(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
             .background(Color.orange.opacity(0.10))
