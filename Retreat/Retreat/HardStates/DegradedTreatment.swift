@@ -9,8 +9,8 @@ import SwiftUI
 /// is Retreat's evidence, and amber is the honest register for that.
 enum DegradedStyle {
     /// Ochre rather than the system's alert orange, so Degraded reads as its own
-    /// state and not as a warning badge.
-    static let tint = Color(red: 0.72, green: 0.49, blue: 0.10)
+    /// state and not as a warning badge (``Palette/ochre``).
+    static let tint = Palette.ochre
 
     static let surfaceOpacity = 0.10
     static let hatchOpacity = 0.16
@@ -24,7 +24,7 @@ enum DegradedStyle {
 /// the same mark ticket 0013 fills the menu bar glyph with, so the three states
 /// read the same way in both places (App Map decision #6).
 struct DiagonalHatch: Shape {
-    var spacing: CGFloat = 7
+    var spacing: CGFloat = 6
 
     /// Where each stripe crosses the top edge. Runs from off the left edge, so
     /// the stripes that slope in from outside the rect are drawn too and the
@@ -44,10 +44,10 @@ struct DiagonalHatch: Shape {
     }
 }
 
-/// The amber wash and hatch that replace the healthy presentation.
+/// The ochre wash and hatch that replace the healthy presentation.
 struct DegradedSurface: View {
     var body: some View {
-        DegradedStyle.tint.opacity(DegradedStyle.surfaceOpacity)
+        Palette.ochreWash
             .overlay {
                 DiagonalHatch()
                     .stroke(
@@ -109,8 +109,8 @@ struct DegradedTag: View {
             .foregroundStyle(DegradedStyle.tint)
             .padding(.horizontal, 7)
             .padding(.vertical, 1.5)
-            .background(.background.opacity(0.6), in: Capsule())
-            .overlay(Capsule().strokeBorder(DegradedStyle.tint.opacity(0.5), lineWidth: 1))
+            .background(Palette.card.opacity(0.7), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.ochreLine, lineWidth: 1))
     }
 }
 
