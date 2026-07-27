@@ -67,6 +67,11 @@ struct MainWindow: View {
         // status state is measured at a width the window can actually have.
         // Measured after: Idle 520, expiry 568, Degraded 625, Active 767.
         .frame(minWidth: CollectionWindow.minimumWidth)
+        // The branded-native surfaces (screens.html): warm ivory content
+        // behind everything, and the chrome tone behind the titlebar. The
+        // palette does the branding — the controls stay standard.
+        .containerBackground(Palette.content, for: .window)
+        .toolbarBackground(Palette.chrome, for: .windowToolbar)
         // The window says what it is: the setup flow is the window's content
         // on a Mac that isn't set up (ux-overhaul wireframes), and the title
         // follows.

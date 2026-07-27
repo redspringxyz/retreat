@@ -66,6 +66,10 @@ struct GroupSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        // The tinted sidebar (screens.html, main window): an opaque warm
+        // surface from the palette in place of the system material, so the
+        // column reads as part of the ivory window rather than a translucency.
+        .scrollContentBackground(.hidden)
         // Breathing room between the toolbar and the first row — the list
         // otherwise draws "All Websites" flush against the top bar. A safe-area
         // strip rather than `contentMargins`, which re-applied unpredictably as
@@ -84,6 +88,7 @@ struct GroupSidebar: View {
             .buttonStyle(.accessoryBar)
             .padding(8)
         }
+        .background(Palette.sidebar)
         // `quittableAlert` rather than `.alert` on both, for the reason given in
         // `QuittableAlert.swift`: a SwiftUI alert is a window-modal sheet, and it
         // would otherwise refuse a quit — and a logout — before Retreat was ever

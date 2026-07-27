@@ -150,11 +150,9 @@ struct CollectionWindow: View {
                     Text(reason)
                         .foregroundStyle(.secondary)
                 } else {
-                    Circle()
-                        .fill(.blue)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
+                    StatusDot(tone: .ready)
                     Text("Ready")
+                        .fontWeight(.medium)
                 }
                 Button(viewModel.startCommitmentTitle, action: onStartCommitment)
                     .buttonStyle(.borderedProminent)
@@ -166,7 +164,9 @@ struct CollectionWindow: View {
         }
         .font(.callout)
         .padding(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-        .background(.quaternary.opacity(0.25))
+        // The status bar is chrome, like the titlebar — one tone for the
+        // window's framing surfaces (screens.html, main window).
+        .background(Palette.chrome)
     }
 
     @ViewBuilder
@@ -187,9 +187,9 @@ struct CollectionWindow: View {
                     .buttonStyle(.link)
             }
             .font(.callout)
-            .foregroundStyle(.orange)
+            .foregroundStyle(DegradedStyle.tint)
             .padding(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-            .background(Color.orange.opacity(0.10))
+            .background(Palette.ochreWash)
         }
     }
 }

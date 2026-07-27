@@ -29,7 +29,10 @@ struct WebsiteListView: View {
                         }
                 }
             }
-            .alternatingRowBackgrounds()
+            // One quiet list on the content surface — hairline-separated rows,
+            // no alternating stripes (screens.html, main window).
+            .scrollContentBackground(.hidden)
+            .background(Palette.content)
             .onChange(of: viewModel.highlightedDomain) { _, domain in
                 guard let domain else { return }
                 withAnimation { proxy.scrollTo(domain, anchor: .center) }
@@ -88,8 +91,16 @@ private struct WebsiteRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            // The favicon placeholder: an accent-tinted globe on a soft accent
+            // square (screens.html `.favi`) — the row's one brand-derived mark.
             Image(systemName: "globe")
-                .foregroundStyle(.secondary)
+                .font(.footnote)
+                .foregroundStyle(Palette.accent)
+                .frame(width: 24, height: 24)
+                .background(
+                    Palette.accent.opacity(0.09),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
 
             Text(website.domain.name)
                 .fontWeight(.medium)
@@ -108,11 +119,7 @@ private struct WebsiteRow: View {
             Spacer(minLength: 8)
 
             ForEach(tokens) { group in
-                Text(group.name)
-                    .font(.footnote)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2.5)
-                    .background(.quaternary, in: Capsule())
+                Chip(label: group.name)
             }
 
             Button {
@@ -131,9 +138,10 @@ private struct WebsiteRow: View {
         }
         .padding(.vertical, 4)
         .background {
+            // The freshly added row's transient wash (screens.html `.wrow.fresh`).
             if viewModel.highlightedDomain == website.domain {
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(Color.accentColor.opacity(0.16))
+                    .fill(Palette.accent.opacity(0.08))
             }
         }
     }
