@@ -160,6 +160,10 @@ private struct Favicon: View {
 
     private let store = FaviconStore.shared
 
+    /// Increased on the forest selection, where the accent-on-accent tints
+    /// would disappear.
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
     var body: some View {
         ZStack {
             if let icon = store.image(for: domain) {
@@ -172,12 +176,17 @@ private struct Favicon: View {
             } else {
                 Image(systemName: "globe")
                     .font(.footnote)
-                    .foregroundStyle(Palette.accent)
+                    .foregroundStyle(
+                        backgroundProminence == .increased
+                            ? Palette.onAccent : Palette.accent
+                    )
             }
         }
         .frame(width: 24, height: 24)
         .background(
-            Palette.accent.opacity(0.09),
+            backgroundProminence == .increased
+                ? AnyShapeStyle(.white.opacity(0.14))
+                : AnyShapeStyle(Palette.accent.opacity(0.09)),
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
         // Rows are lazy, so only visible Websites ever fetch.
