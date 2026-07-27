@@ -113,13 +113,17 @@ struct DistributionTests {
     /// the container app (issue #60), and on the wrapped daemon executable
     /// (issue #82). A reformatting of the script that trips this test is meant
     /// to be re-read, not deleted.
+    ///
+    /// The pattern is the whole check, `>/dev/null` included, because the
+    /// redirection is what makes it read its input to the end — see
+    /// `noScriptFeedsAnEarlyExitingConsumer` and issue #86.
     @Test("The release script checks the suffixed value on all three signed components")
     func theReleaseScriptVerifiesEverySignedComponent() throws {
         let script = try String(
             contentsOf: Self.root.appending(path: "Scripts/release.sh"),
             encoding: .utf8
         )
-        let pattern = "grep -q 'content-filter-provider-systemextension'"
+        let pattern = "grep 'content-filter-provider-systemextension' >/dev/null"
         let checks = script.components(separatedBy: pattern).count - 1
 
         #expect(script.contains("com.apple.developer.system-extension.install"))
@@ -130,6 +134,57 @@ struct DistributionTests {
             (issue #60) and the wrapped daemon (issue #82)
             """
         )
+    }
+
+    /// Issue #86, and the reason a correct build failed its own verification.
+    /// The scripts run under `set -o pipefail`, where a consumer that stops
+    /// reading — `grep -q`, `head`, `grep -m1` — leaves the producer to die of
+    /// SIGPIPE; the pipeline's status becomes 141 and `||` reads it as "the check
+    /// did not pass". The signed daemon wrapper's `Identifier=` is line 2 of
+    /// `codesign --display --verbose=2`'s fourteen, so the check failed *because*
+    /// it matched, on a build that was correct.
+    ///
+    /// The rule that replaces it is mechanical, so it can be checked mechanically:
+    /// a check consumes all of its input — `grep … >/dev/null` rather than
+    /// `grep -q`, `sed -n '1p'` rather than `head -1`. Every shell script in
+    /// `Scripts/` is held to it, not `release.sh` alone: the next verification
+    /// written is as likely to land in the dev loop or the uninstaller.
+    ///
+    /// Comments are excluded, because the rule is written down in `release.sh`
+    /// beside `set -euo pipefail` and names the forms it forbids.
+    @Test("No script pipes a verification into a consumer that stops reading")
+    func noScriptFeedsAnEarlyExitingConsumer() throws {
+        let directory = Self.root.appending(path: "Scripts")
+        let scripts = try FileManager.default
+            .contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "sh" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        for expected in ["release.sh", "dev-daemon.sh", "uninstall.sh"] {
+            try #require(
+                scripts.contains { $0.lastPathComponent == expected },
+                "Scripts/\(expected) is not among the scripts this test found"
+            )
+        }
+
+        for script in scripts {
+            let commands = try String(contentsOf: script, encoding: .utf8)
+                .split(separator: "\n", omittingEmptySubsequences: false)
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
+                .joined(separator: "\n")
+
+            for consumer in ["grep -q", "head -", "| head", "grep -m"] {
+                #expect(
+                    !commands.contains(consumer),
+                    """
+                    Scripts/\(script.lastPathComponent) feeds a pipeline into `\(consumer)`, \
+                    which stops reading and leaves the producer to die of SIGPIPE — 141, which \
+                    pipefail reports as a failed check (issue #86). Consume the whole input: \
+                    `grep … >/dev/null`, `sed -n '1p'`.
+                    """
+                )
+            }
+        }
     }
 
     /// The shape the daemon shipped in between issues #73 and #82, kept

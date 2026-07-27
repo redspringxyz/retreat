@@ -276,6 +276,18 @@ What the script refuses to guess at, and names when it is missing:
 `--skip-notarize` signs and packages without submitting, for a dry run; it says
 loudly that the result must not ship.
 
+**A verification that fails must have read everything.** The script runs under
+`set -o pipefail`, where a check that stops reading its input — `grep -q`,
+`head`, `grep -m1` — leaves the tool upstream of it to die of SIGPIPE; the
+pipeline's status becomes 141, and the `||` beside it reads that as "the check
+did not pass". That happened on a correct build (issue #86): the daemon
+wrapper's `Identifier=` is line 2 of `codesign --display --verbose=2`'s
+fourteen, so `grep -q` matched, exited, and the check failed *because* it
+matched. Every check now consumes all of its input — `grep … >/dev/null`,
+`sed -n '1p'` — the rule is written beside `set -euo pipefail` in the script,
+and `DistributionTests` holds every script in `Scripts/` to it. A verification
+failure you can disprove by hand is worth re-reading for this shape first.
+
 **The script deletes its own copies of the app** — `.build/release/stage`,
 `.build/release/dmg` and `.build/release/DerivedData` — once the disk image is
 built and signed, so a release stops leaving extra `Retreat.app`s for
