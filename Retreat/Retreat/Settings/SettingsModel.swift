@@ -2,32 +2,29 @@ import Foundation
 import Observation
 import RetreatStorage
 
-/// Settings, whole (ui-spec §13).
+/// Settings, whole: two tabs (ux-overhaul wireframes).
 ///
 /// The list is closed and the view is built from it, so the surface cannot grow
-/// a fourth section without this enum growing a case first — the same device
-/// ``StrengthenVerb`` uses to keep the active surfaces to three verbs. "Keep it
+/// a third tab without this enum growing a case first — the same device
+/// ``StrengthenVerb`` uses to keep the active surfaces to two verbs. "Keep it
 /// small" is a design decision that has to survive contact with later tickets,
 /// and a list is how it does.
 enum SettingsSection: String, CaseIterable, Hashable, Sendable, Identifiable {
-    case menuBar
-    case updates
+    case general
     case about
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .menuBar: SettingsCopy.menuBarSection
-        case .updates: SettingsCopy.updatesSection
+        case .general: SettingsCopy.generalSection
         case .about: SettingsCopy.aboutSection
         }
     }
 
     var systemImage: String {
         switch self {
-        case .menuBar: "menubar.rectangle"
-        case .updates: "arrow.triangle.2.circlepath"
+        case .general: "gearshape"
         case .about: "info.circle"
         }
     }
@@ -136,6 +133,18 @@ final class SettingsModel {
         }
     }
 
+    /// The manual check (ux-overhaul wireframes — today there is no manual
+    /// update check anywhere in the app). A check, never an install.
+    func checkForUpdatesNow() {
+        updateChecks.checkNow()
+    }
+
+    /// `"Last checked today, 9:02 AM"`, or `nil` when the updater has never
+    /// completed a check — a staged update should leave a visible trace.
+    func lastCheckedText(asOf now: Date = .now) -> String? {
+        updateChecks.lastCheckDate.map { SettingsCopy.lastChecked($0) }
+    }
+
     // MARK: - About
 
     var about: AboutInfo { .current() }
@@ -177,48 +186,50 @@ struct AboutInfo: Hashable, Sendable {
 
 /// Every sentence Settings says, in one place so the canonical-language sweep
 /// and the "nothing here weakens anything" sweeps can read all of it.
+///
+/// Each preference states its one caveat once (ux-overhaul wireframes): the
+/// two visibility toggles share a single note, and the update deferral is one
+/// line beside the toggle it qualifies.
 enum SettingsCopy {
-    // MARK: - Menu bar
+    // MARK: - General
 
-    static let menuBarSection = "Menu bar"
+    static let generalSection = "General"
 
     static let showMenuBarExtra = "Show Retreat in the menu bar"
 
-    static let showMenuBarExtraNote =
-        "The menu bar shows the same status as the main window. Hiding it changes what you see, "
-        + "not what Retreat blocks."
-
     static let launchAtLogin = "Open Retreat at login"
 
-    /// Story 66, said where the switch is.
-    static let launchAtLoginNote =
-        "This affects visibility only. A Commitment keeps running whether Retreat is open or "
-        + "not — blocking never depends on this preference."
+    /// The one shared caveat for the two visibility preferences (story 66).
+    static let visibilityNote =
+        "These change what you see — never what’s blocked. A Commitment runs whether Retreat "
+        + "is open or not."
 
     static let loginItemRefused =
-        "macOS didn’t allow Retreat to open at login. Nothing about a Commitment has changed — "
-        + "this preference only affects whether Retreat is visible. You can allow it under "
-        + "Login Items in System Settings."
+        "macOS didn’t allow Retreat to open at login. You can allow it under Login Items in "
+        + "System Settings."
 
     /// Said when the two have come apart behind Retreat's back, rather than
     /// leaving a switch on that nothing is behind.
     static let loginItemNoLongerRegistered =
-        "Retreat is no longer set to open at login — it was removed under Login Items in System "
-        + "Settings. Nothing about a Commitment has changed."
-
-    // MARK: - Updates
-
-    static let updatesSection = "Updates"
+        "Retreat is no longer set to open at login — it was removed under Login Items in "
+        + "System Settings."
 
     static let checkForUpdates = "Check for updates automatically"
 
-    /// ADR 0016, stated beside the toggle it qualifies — and, since ticket
-    /// 0015, saying the same thing the dialog says: Retreat asks before it
-    /// replaces anything.
-    static let updatesNote =
-        "An update found while a Commitment is active is downloaded and set aside. Retreat "
-        + "offers to install it once the Commitment ends, so updating can never interrupt a "
-        + "Commitment."
+    /// ADR 0016 in one line, beside the toggle it qualifies.
+    static let updatesNote = "Updates found during a Commitment install after it ends."
+
+    static let checkNow = "Check Now"
+
+    /// `"Last checked today, 9:02 AM"` — a staged update leaves a visible
+    /// trace.
+    static func lastChecked(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return "Last checked \(formatter.string(from: date))"
+    }
 
     // MARK: - About
 
@@ -233,15 +244,22 @@ enum SettingsCopy {
 
     static let openSource = "Retreat is free and open-source software."
 
+    /// The resistance boundary's permanent home (ADR 0001) — stated in full
+    /// here so the welcome can keep it to one clause.
+    static let resistanceBoundary =
+        "Retreat resists workarounds during normal use of your Mac, including from an "
+        + "administrator. It does not survive erasing macOS, starting up in Recovery Mode, or "
+        + "a device-management profile removing it."
+
     /// Every line, including the row labels: a sentence the sweeps cannot read
     /// is a sentence nothing is checking, so nothing user-visible in
     /// ``SettingsView`` may be written as a literal.
     static var everyLine: [String] {
         [
-            menuBarSection, showMenuBarExtra, showMenuBarExtraNote, launchAtLogin,
-            launchAtLoginNote, loginItemRefused, loginItemNoLongerRegistered, updatesSection,
-            checkForUpdates, updatesNote, aboutSection, versionLabel, licenceLabel, sourceTitle,
-            openSource, AboutInfo.licence,
+            generalSection, showMenuBarExtra, launchAtLogin, visibilityNote,
+            loginItemRefused, loginItemNoLongerRegistered, checkForUpdates, updatesNote,
+            checkNow, lastChecked(.now), aboutSection, versionLabel, licenceLabel, sourceTitle,
+            openSource, resistanceBoundary, AboutInfo.licence,
         ] + SettingsSection.allCases.map(\.title)
     }
 }

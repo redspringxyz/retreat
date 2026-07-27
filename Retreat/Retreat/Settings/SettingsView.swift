@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Settings (ui-spec §13). Three sections, and the view is built from
-/// ``SettingsSection/allCases`` so it cannot quietly grow a fourth.
+/// Settings: two tabs, each preference stating its one caveat once
+/// (ux-overhaul wireframes). The view is built from
+/// ``SettingsSection/allCases`` so it cannot quietly grow a third.
 struct SettingsView: View {
     @Bindable var model: SettingsModel
 
@@ -23,47 +24,44 @@ struct SettingsView: View {
     @ViewBuilder
     private func content(for section: SettingsSection) -> some View {
         switch section {
-        case .menuBar: menuBar
-        case .updates: updates
+        case .general: general
         case .about: about
         }
     }
 
-    // MARK: - Menu bar
+    // MARK: - General
 
-    private var menuBar: some View {
+    private var general: some View {
         Form {
             Section {
                 Toggle(SettingsCopy.showMenuBarExtra, isOn: $model.showsMenuBarExtra)
-                note(SettingsCopy.showMenuBarExtraNote)
-            }
-
-            Section {
                 Toggle(SettingsCopy.launchAtLogin, isOn: $model.launchesAtLogin)
-                // Story 66, next to the switch it is about — not buried in a
-                // help page nobody opens.
-                note(SettingsCopy.launchAtLoginNote)
+                // One shared caveat for the two visibility preferences
+                // (story 66) — not a full paragraph under each.
+                note(SettingsCopy.visibilityNote)
 
                 if let problem = model.loginItemProblem {
                     Label(problem, systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 11.5))
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        }
-        .formStyle(.grouped)
-    }
 
-    // MARK: - Updates
-
-    private var updates: some View {
-        Form {
             Section {
                 Toggle(SettingsCopy.checkForUpdates, isOn: $model.checksForUpdatesAutomatically)
-                // ADR 0016. Ticket 0015 owns everything that happens after the
-                // check; what the user is told here is already settled.
+                // ADR 0016 in one line. Ticket 0015 owns everything that
+                // happens after the check.
                 note(SettingsCopy.updatesNote)
+
+                HStack(spacing: 10) {
+                    Button(SettingsCopy.checkNow) { model.checkForUpdatesNow() }
+                    if let lastChecked = model.lastCheckedText() {
+                        Text(lastChecked)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
         .formStyle(.grouped)
@@ -80,10 +78,16 @@ struct SettingsView: View {
                 note(SettingsCopy.openSource)
             }
 
-            // The supported uninstall lives here rather than in a fourth
-            // Settings section: ``SettingsSection`` is closed at three on
-            // purpose (ui-spec §13), and About is where a person looks for
-            // what this app is and how to be rid of it.
+            // The resistance boundary's permanent home (ADR 0001): the welcome
+            // states it as one clause, and this is where the full statement
+            // lives.
+            Section {
+                note(SettingsCopy.resistanceBoundary)
+            }
+
+            // The supported uninstall lives here rather than in a tab of its
+            // own: About is where a person looks for what this app is and how
+            // to be rid of it.
             if model.canUninstall {
                 Section {
                     Button(UninstallCopy.menuItem) { model.beginUninstall() }
@@ -96,7 +100,7 @@ struct SettingsView: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11.5))
+            .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }

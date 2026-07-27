@@ -83,6 +83,11 @@ final class NoUpdater: UpdateDriving {
 
     private(set) var checksAutomatically = false
 
+    /// Manual checks asked for, counted so a test can see the request went
+    /// through the seam. Nothing is looked for, so ``lastCheckDate`` honestly
+    /// stays `nil` — this updater has never completed a check.
+    private(set) var manualChecks = 0
+
     /// `nonisolated` so it can be a default argument: this type is
     /// `@MainActor`, and a default argument is evaluated in the caller's
     /// context, which need not be.
@@ -91,4 +96,10 @@ final class NoUpdater: UpdateDriving {
     func setChecksAutomatically(_ enabled: Bool) {
         checksAutomatically = enabled
     }
+
+    func checkNow() {
+        manualChecks += 1
+    }
+
+    var lastCheckDate: Date? { nil }
 }

@@ -88,6 +88,12 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
         driver.setChecksAutomatically(enabled)
     }
 
+    func checkNow() {
+        driver.checkNow()
+    }
+
+    var lastCheckDate: Date? { driver.lastCheckDate }
+
     // MARK: - The gate
 
     func mayInstall(

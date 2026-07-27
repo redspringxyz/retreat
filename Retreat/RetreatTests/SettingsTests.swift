@@ -5,8 +5,8 @@ import Testing
 
 @testable import Retreat
 
-/// Settings, and the two things it has to get right: it is **small** — exactly
-/// the three sections ui-spec §13 names — and none of it can touch enforcement
+/// Settings, and the two things it has to get right: it is **small** — the
+/// two tabs the wireframes draw — and none of it can touch enforcement
 /// (ADR 0013, story 66).
 @MainActor
 struct SettingsTests {
@@ -33,10 +33,9 @@ struct SettingsTests {
 
     // MARK: - Deliberately small
 
-    /// ui-spec §13, and the acceptance criterion: exactly these three, in this
-    /// order, and nothing else.
-    @Test func settingsHasExactlyThreeSections() {
-        #expect(SettingsSection.allCases == [.menuBar, .updates, .about])
+    /// Two tabs, in this order, and nothing else (ux-overhaul wireframes).
+    @Test func settingsHasExactlyTwoTabs() {
+        #expect(SettingsSection.allCases == [.general, .about])
     }
 
     /// No accounts, no sync, no payment surfaces of any kind (ADR 0012, 0019,
@@ -114,7 +113,7 @@ struct SettingsTests {
 
         #expect(settings.launchesAtLogin == false)
         let problem = try #require(settings.loginItemProblem)
-        #expect(problem.contains("Commitment"))
+        #expect(problem.contains("Login Items"))
     }
 
     /// The login item can be turned off in System Settings without Retreat
@@ -132,7 +131,7 @@ struct SettingsTests {
         settings.reconcileLoginItem()
 
         #expect(settings.launchesAtLogin == false)
-        #expect(try #require(settings.loginItemProblem).contains("Commitment"))
+        #expect(try #require(settings.loginItemProblem).contains("no longer"))
         #expect(CollectionStore(directory: directory).preferences.launchesAtLogin == false)
     }
 
@@ -150,11 +149,11 @@ struct SettingsTests {
         #expect(settings.loginItemProblem == nil)
     }
 
-    /// Story 66, as copy: the preference is about seeing Retreat, never about
-    /// what Retreat enforces.
-    @Test func theLaunchAtLoginCopySaysItAffectsVisibilityOnly() {
-        #expect(SettingsCopy.launchAtLoginNote.contains("visibility"))
-        #expect(SettingsCopy.launchAtLoginNote.contains("Commitment"))
+    /// Story 66, as copy: one shared caveat for the two visibility toggles,
+    /// saying they are about seeing Retreat, never about what it enforces.
+    @Test func theVisibilityCaveatIsSharedAndSaysWhatItMeans() {
+        #expect(SettingsCopy.visibilityNote.contains("what you see"))
+        #expect(SettingsCopy.visibilityNote.contains("Commitment"))
     }
 
     /// Hiding the menu bar extra is a visibility choice too — and it is the one
@@ -214,9 +213,32 @@ struct SettingsTests {
     }
 
     /// ADR 0016 in one sentence, stated where the toggle is.
-    @Test func theUpdatesSectionSaysInstallsWaitForTheEndTime() {
+    @Test func theUpdatesSectionSaysInstallsWaitForTheEnd() {
         #expect(SettingsCopy.updatesNote.contains("Commitment"))
         #expect(SettingsCopy.updatesNote.range(of: "install", options: .caseInsensitive) != nil)
+    }
+
+    /// The manual check (wireframes: today there is no manual update check
+    /// anywhere in the app). It reaches the seam and never installs anything.
+    @Test func checkNowReachesTheUpdaterSeam() {
+        let updates = StubUpdateChecks()
+        let settings = model(updates: updates)
+
+        #expect(settings.lastCheckedText() == nil)
+
+        settings.checkForUpdatesNow()
+
+        #expect(updates.manualChecks == 1)
+    }
+
+    /// A completed check leaves a visible trace.
+    @Test func theLastCheckIsSaidOutLoud() throws {
+        let updates = StubUpdateChecks()
+        updates.lastCheckDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let settings = model(updates: updates)
+
+        let text = try #require(settings.lastCheckedText())
+        #expect(text.hasPrefix("Last checked "))
     }
 
     // MARK: - About
@@ -234,6 +256,17 @@ struct SettingsTests {
     @Test func theShippingBundleReportsAVersion() {
         #expect(!AboutInfo.current().version.isEmpty)
         #expect(!AboutInfo.current().build.isEmpty)
+    }
+
+    /// The resistance boundary's permanent home (ADR 0001): stated in full
+    /// here, so the setup welcome can keep it to one clause.
+    @Test func aboutCarriesTheFullResistanceBoundary() {
+        let boundary = SettingsCopy.resistanceBoundary
+
+        #expect(boundary.contains("erasing macOS"))
+        #expect(boundary.contains("Recovery Mode"))
+        #expect(boundary.contains("device-management"))
+        #expect(boundary.contains("administrator"))
     }
 }
 
@@ -265,9 +298,15 @@ struct StubLoginItemRefusal: Error {}
 @MainActor
 final class StubUpdateChecks: AutomaticUpdateChecking {
     private(set) var changes: [Bool] = []
+    private(set) var manualChecks = 0
+    var lastCheckDate: Date?
 
     func setChecksAutomatically(_ enabled: Bool) {
         changes.append(enabled)
+    }
+
+    func checkNow() {
+        manualChecks += 1
     }
 }
 

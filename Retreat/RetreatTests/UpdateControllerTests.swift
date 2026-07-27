@@ -342,6 +342,15 @@ final class FakeUpdater: UpdateDriving {
         checksAutomatically = enabled
     }
 
+    /// Manual checks asked for, and the date the last one "completed".
+    private(set) var manualChecks = 0
+    private(set) var lastCheckDate: Date?
+
+    func checkNow() {
+        manualChecks += 1
+        lastCheckDate = .now
+    }
+
     func stageUpdate(_ update: StagedUpdate) async {
         guard let decider = installationDecider else { return }
 
