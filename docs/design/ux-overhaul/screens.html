@@ -1,0 +1,1051 @@
+<title>Retreat — Polished Screens</title>
+<style>
+  /* ————————————————— page chrome ————————————————— */
+  :root {
+    --bg: #F6F4EC; --card: #FFFFFF; --ink: #1E2921; --muted: #67705F; --faint: #9AA08F;
+    --line: #E4E1D3; --forest: #2E523F; --forest-soft: #E8EEE7; --ochre: #A87B22;
+    --shadow: 0 1px 2px rgba(30,41,33,.06), 0 14px 44px rgba(30,41,33,.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171A16; --card: #20241F; --ink: #E7E5D9; --muted: #A2A896; --faint: #6E7466;
+      --line: #2E332B; --forest: #8FB39C; --forest-soft: #24312A; --ochre: #C9973F;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 44px rgba(0,0,0,.4);
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #F6F4EC; --card: #FFFFFF; --ink: #1E2921; --muted: #67705F; --faint: #9AA08F;
+    --line: #E4E1D3; --forest: #2E523F; --forest-soft: #E8EEE7; --ochre: #A87B22;
+    --shadow: 0 1px 2px rgba(30,41,33,.06), 0 14px 44px rgba(30,41,33,.10);
+  }
+  :root[data-theme="dark"] {
+    --bg: #171A16; --card: #20241F; --ink: #E7E5D9; --muted: #A2A896; --faint: #6E7466;
+    --line: #2E332B; --forest: #8FB39C; --forest-soft: #24312A; --ochre: #C9973F;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 44px rgba(0,0,0,.4);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 28px 140px; }
+  header.hero { padding: 80px 0 30px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--forest); font-weight: 600; margin: 0 0 10px; }
+  h1 { font-size: 38px; line-height: 1.12; font-weight: 700; letter-spacing: -.015em; margin: 0 0 14px; text-wrap: balance; }
+  .lede { font-size: 17px; color: var(--muted); max-width: 62ch; margin: 0; }
+  section { margin-top: 92px; }
+  .kicker { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); font-weight: 600; margin: 0 0 8px; }
+  h2 { font-size: 25px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 26px; max-width: 66ch; }
+  h3 { font-size: 17px; font-weight: 650; margin: 46px 0 14px; }
+  h3 .tag {
+    font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--faint); border: 1px solid var(--line); border-radius: 99px; padding: 2px 9px;
+    vertical-align: 2px; margin-left: 9px;
+  }
+  .caption { font-size: 13.5px; color: var(--muted); max-width: 70ch; margin: 14px 0 0; }
+  .caption b { color: var(--ink); font-weight: 600; }
+  .row2 { display: flex; gap: 26px; flex-wrap: wrap; align-items: flex-start; }
+
+  /* ————————————————— foundations swatches ————————————————— */
+  .tokens { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin: 18px 0 0; }
+  .tok { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
+  .tok .sw { height: 46px; }
+  .tok .nm { font-size: 11px; padding: 6px 9px 2px; font-weight: 600; }
+  .tok .hx { font-size: 10.5px; padding: 0 9px 7px; color: var(--faint); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* ═══════════════════ SCREEN SYSTEM ═══════════════════ */
+  .screen {
+    /* light appearance tokens */
+    --w-chrome: #F2EFE7;      /* titlebar / toolbar */
+    --w-bg: #FBFAF5;          /* content */
+    --w-side: #EFECE2;        /* sidebar */
+    --w-card: #FFFFFF;
+    --w-line: #E1DDCF;
+    --w-hair: #ECE9DD;
+    --w-ink: #23291F;
+    --w-mut: #6F7566;
+    --w-faint: #9DA292;
+    --w-accent: #2E5240;
+    --w-accent-hi: #3B664E;
+    --w-onaccent: #F5F2E8;
+    --w-field: #FFFFFF;
+    --w-fline: #D6D2C3;
+    --w-hover: rgba(46,82,64,.07);
+    --w-sel: rgba(46,82,64,.13);
+    --w-ready: #3D6FA3;
+    --w-active: #3E7C4F;
+    --w-activewash: #EFF4EC;
+    --w-ochre: #A87B22;
+    --w-ochrewash: #F8F2E2;
+    --w-ochreline: #E4D3A8;
+    --w-shadow: 0 0 0 .5px rgba(35,41,31,.18), 0 2px 6px rgba(35,41,31,.08), 0 18px 50px rgba(35,41,31,.16);
+    color: var(--w-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    font-size: 13px; line-height: 1.45;
+  }
+  .screen.dark {
+    --w-chrome: #272B23;
+    --w-bg: #1E221B;
+    --w-side: #23271F;
+    --w-card: #272C24;
+    --w-line: #363B31;
+    --w-hair: #2B3027;
+    --w-ink: #EAE8DD;
+    --w-mut: #A4A997;
+    --w-faint: #757A6C;
+    --w-accent: #4E7A60;
+    --w-accent-hi: #5C8A6E;
+    --w-onaccent: #F2F5EC;
+    --w-field: #2B3027;
+    --w-fline: #424840;
+    --w-hover: rgba(143,179,156,.09);
+    --w-sel: rgba(143,179,156,.16);
+    --w-ready: #82A9CB;
+    --w-active: #85B492;
+    --w-activewash: #242C23;
+    --w-ochre: #C9973F;
+    --w-ochrewash: #2E2A1D;
+    --w-ochreline: #4E4426;
+    --w-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4), 0 18px 50px rgba(0,0,0,.5);
+  }
+
+  .win {
+    background: var(--w-bg); border-radius: 11px; overflow: hidden;
+    box-shadow: var(--w-shadow); width: 100%; max-width: 840px;
+  }
+  .win.sheetw { max-width: 560px; }
+  .win.dlgw { max-width: 400px; }
+
+  .tbar {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--w-chrome); border-bottom: 1px solid var(--w-line);
+    padding: 0 14px; height: 48px; position: relative;
+  }
+  .tbar.slim { height: 40px; }
+  .lights { display: flex; gap: 7.5px; flex-shrink: 0; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.12); }
+  .lights i:nth-child(1){ background:#FF5F57; } .lights i:nth-child(2){ background:#FEBC2E; } .lights i:nth-child(3){ background:#28C840; }
+  .lights.dim i { background: #C6C3B8; }
+  .screen.dark .lights.dim i { background: #4A4F45; }
+  .tbar .ttl {
+    position: absolute; left: 0; right: 0; text-align: center; pointer-events: none;
+    font-size: 13px; font-weight: 600;
+  }
+
+  /* icons */
+  .ic { width: 15px; height: 15px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.sm { width: 12px; height: 12px; }
+  .ic.fill { fill: currentColor; stroke: none; }
+
+  /* layout */
+  .split { display: flex; min-height: 340px; }
+  .side { width: 200px; flex-shrink: 0; background: var(--w-side); border-right: 1px solid var(--w-line); padding: 10px 9px; display: flex; flex-direction: column; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--w-bg); }
+
+  .srow {
+    display: flex; align-items: center; gap: 8px; padding: 5.5px 10px; border-radius: 7px;
+    font-size: 13px; color: var(--w-ink);
+  }
+  .srow .ic { color: var(--w-mut); }
+  .srow .cnt { margin-left: auto; color: var(--w-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .srow.sel { background: var(--w-sel); font-weight: 600; }
+  .srow.sel .ic { color: var(--w-accent); }
+  .screen.dark .srow.sel .ic { color: var(--w-active); }
+  .shead { font-size: 11px; font-weight: 650; color: var(--w-faint); padding: 16px 10px 5px; }
+  .sfoot { margin-top: auto; padding: 7px 10px; color: var(--w-mut); font-size: 12.5px; display: flex; align-items: center; gap: 7px; border-radius: 7px; }
+
+  .toolrow { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-bottom: 1px solid var(--w-hair); }
+  .fld {
+    display: flex; align-items: center; gap: 7px; flex: 1;
+    background: var(--w-field); border: 1px solid var(--w-fline); border-radius: 7px;
+    padding: 5px 10px; font-size: 13px; color: var(--w-faint);
+    box-shadow: inset 0 .5px 1.5px rgba(0,0,0,.045);
+  }
+  .fld b { color: var(--w-ink); font-weight: 450; }
+  .fld.mini { flex: 0 0 148px; }
+  .fld .ic { color: var(--w-faint); }
+
+  .wrow { display: flex; align-items: center; gap: 11px; padding: 8.5px 16px; border-bottom: 1px solid var(--w-hair); font-size: 13px; }
+  .wrow:last-of-type { border-bottom: none; }
+  .favi {
+    width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--w-accent) 9%, transparent); color: var(--w-accent);
+  }
+  .screen.dark .favi { color: var(--w-active); }
+  .wrow .dom { font-weight: 500; }
+  .wrow .note { color: var(--w-mut); font-size: 12px; }
+  .wrow .chips { margin-left: auto; display: flex; gap: 5px; }
+  .wrow.fresh { background: color-mix(in srgb, var(--w-accent) 7%, transparent); }
+  .chip {
+    font-size: 11px; padding: 2.5px 9px; border-radius: 99px;
+    background: color-mix(in srgb, var(--w-accent) 10%, transparent);
+    color: color-mix(in srgb, var(--w-accent) 78%, var(--w-ink));
+    white-space: nowrap;
+  }
+  .screen.dark .chip { color: color-mix(in srgb, var(--w-active) 80%, var(--w-ink)); }
+
+  .statusbar {
+    margin-top: auto; display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; border-top: 1px solid var(--w-line); background: var(--w-chrome);
+    font-size: 12.5px; color: var(--w-mut);
+  }
+  .grow { flex: 1; }
+
+  /* buttons */
+  .b {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 13px; padding: 4.5px 15px; border-radius: 7px; white-space: nowrap;
+    background: var(--w-card); border: 1px solid var(--w-fline); color: var(--w-ink);
+    box-shadow: 0 .5px 1.5px rgba(0,0,0,.09);
+  }
+  .screen.dark .b { background: #333830; border-color: #454B41; box-shadow: 0 .5px 1.5px rgba(0,0,0,.3); }
+  .b.primary {
+    background: linear-gradient(180deg, var(--w-accent-hi), var(--w-accent));
+    border-color: color-mix(in srgb, var(--w-accent) 80%, black); color: var(--w-onaccent); font-weight: 550;
+    box-shadow: 0 .5px 1.5px rgba(0,0,0,.18), inset 0 .5px 0 rgba(255,255,255,.14);
+  }
+  .b.dis { opacity: .45; }
+  .b.link { background: none; border: none; box-shadow: none; color: var(--w-accent); padding-left: 4px; padding-right: 4px; }
+  .screen.dark .b.link { color: var(--w-active); }
+
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .dot.ready { background: var(--w-ready); }
+  .dot.act { background: var(--w-active); }
+  .dot.setup { background: var(--w-faint); }
+  .dot.deg { background: repeating-linear-gradient(45deg, var(--w-ochre) 0 2px, color-mix(in srgb, var(--w-ochre) 35%, var(--w-bg)) 2px 4px); }
+
+  /* sheets & dialogs */
+  .sbody { padding: 24px 28px 22px; }
+  .sbody h5 { margin: 0 0 4px; font-size: 17px; font-weight: 700; letter-spacing: -.005em; }
+  .sbody .lead { margin: 0 0 18px; color: var(--w-mut); font-size: 13px; }
+  .sfoot2 { display: flex; align-items: center; gap: 9px; padding: 14px 28px; border-top: 1px solid var(--w-line); background: var(--w-chrome); }
+  .microlabel { font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--w-faint); margin: 20px 0 8px; }
+  .microlabel:first-child { margin-top: 0; }
+
+  .card {
+    display: flex; align-items: center; gap: 11px; padding: 10px 13px;
+    border: 1px solid var(--w-line); border-radius: 9px; background: var(--w-card); margin-bottom: 8px;
+    font-size: 13px; box-shadow: 0 .5px 1.5px rgba(0,0,0,.04);
+  }
+  .card .cnt { margin-left: auto; color: var(--w-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .card.on { border-color: var(--w-accent); box-shadow: 0 0 0 1px var(--w-accent) inset, 0 .5px 1.5px rgba(0,0,0,.04); }
+  .card.quiet { border: none; background: none; box-shadow: none; padding: 5px 3px; margin-bottom: 2px; }
+  .card.dim { opacity: .5; }
+
+  .radio { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--w-fline); background: var(--w-field); flex-shrink: 0; }
+  .radio.on { border: 4.5px solid var(--w-accent); background: #fff; }
+  .cb { width: 15px; height: 15px; border-radius: 4.5px; border: 1.5px solid var(--w-fline); background: var(--w-field); flex-shrink: 0; position: relative; }
+  .cb.on { background: var(--w-accent); border-color: var(--w-accent); }
+  .cb.on::after { content: ""; position: absolute; left: 4.2px; top: 1.4px; width: 4px; height: 8px; border: solid #fff; border-width: 0 1.6px 1.6px 0; transform: rotate(43deg); }
+
+  .switch { width: 34px; height: 20px; border-radius: 99px; background: var(--w-fline); position: relative; flex-shrink: 0; }
+  .switch::after { content:""; position:absolute; top:1.5px; left:1.5px; width:17px; height:17px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); }
+  .switch.on { background: var(--w-accent); }
+  .switch.on::after { left: auto; right: 1.5px; }
+
+  .seg { display: inline-flex; background: color-mix(in srgb, var(--w-ink) 7%, transparent); border-radius: 8px; padding: 2.5px; gap: 2px; }
+  .seg span { padding: 3.5px 14px; border-radius: 6px; font-size: 13px; }
+  .seg span.on { background: var(--w-card); box-shadow: 0 1px 2.5px rgba(0,0,0,.14); font-weight: 600; }
+  .screen.dark .seg span.on { background: #3A4036; }
+
+  .note {
+    display: flex; gap: 9px; align-items: flex-start;
+    background: color-mix(in srgb, var(--w-ink) 4.5%, transparent);
+    border-radius: 9px; padding: 10px 13px; font-size: 12px; color: var(--w-mut); margin-top: 14px;
+  }
+  .note .ic { margin-top: 1px; color: var(--w-faint); }
+  .note b { color: var(--w-ink); font-weight: 600; }
+
+  /* approvals rows */
+  .aprow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--w-line); border-radius: 10px; background: var(--w-card); margin-bottom: 9px; box-shadow: 0 .5px 1.5px rgba(0,0,0,.04); }
+  .aprow b { display: block; font-size: 13.5px; }
+  .aprow .st { font-size: 12px; color: var(--w-mut); }
+  .apmark { width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+  .apmark.done { background: var(--w-active); color: #fff; }
+  .apmark.wait { border: 2px solid var(--w-accent); position: relative; }
+  .apmark.wait::after { content:""; position:absolute; inset:5px; border-radius:50%; background:var(--w-accent); }
+
+  /* status bands */
+  .band { display: flex; align-items: flex-start; gap: 11px; padding: 13px 18px; border-bottom: 1px solid var(--w-line); font-size: 13px; }
+  .band .bd { font-size: 12.5px; color: var(--w-mut); margin-top: 1px; }
+  .band.deg {
+    background:
+      repeating-linear-gradient(45deg, color-mix(in srgb, var(--w-ochre) 7%, transparent) 0 6px, color-mix(in srgb, var(--w-ochre) 14%, transparent) 6px 8px),
+      var(--w-ochrewash);
+    border-bottom-color: var(--w-ochreline);
+  }
+  .degtag {
+    font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: color-mix(in srgb, var(--w-ochre) 85%, var(--w-ink));
+    border: 1px solid var(--w-ochreline); padding: 1.5px 8px; border-radius: 99px;
+    background: color-mix(in srgb, var(--w-card) 70%, transparent);
+  }
+
+  .activeband { background: var(--w-activewash); border-bottom: 1px solid color-mix(in srgb, var(--w-active) 22%, var(--w-line)); padding: 16px 18px; }
+  .bigtime { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; line-height: 1.1; }
+
+  /* menu bar */
+  .mstrip {
+    display: inline-flex; align-items: center; gap: 16px;
+    background: rgba(246,244,238,.85); border: 1px solid rgba(0,0,0,.1); border-radius: 10px;
+    padding: 5px 14px; font-size: 12.5px; backdrop-filter: blur(6px);
+  }
+  .screen.dark .mstrip { background: rgba(36,40,33,.85); border-color: rgba(255,255,255,.09); }
+  .mitem { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+  .menu {
+    background: color-mix(in srgb, var(--w-chrome) 92%, var(--w-card));
+    border: 1px solid color-mix(in srgb, var(--w-ink) 16%, transparent);
+    border-radius: 10px; box-shadow: var(--w-shadow);
+    width: 262px; overflow: hidden; font-size: 13px;
+  }
+  .mhead { padding: 11px 14px 10px; border-bottom: 1px solid var(--w-line); }
+  .mhead .h { font-weight: 600; display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  .mhead .d { font-size: 11.5px; color: var(--w-mut); margin-top: 2.5px; }
+  .mhead.deg {
+    background:
+      repeating-linear-gradient(45deg, color-mix(in srgb, var(--w-ochre) 7%, transparent) 0 6px, color-mix(in srgb, var(--w-ochre) 14%, transparent) 6px 8px),
+      var(--w-ochrewash);
+    border-bottom-color: var(--w-ochreline);
+  }
+  .mi { padding: 5px 14px; display: flex; gap: 9px; align-items: center; }
+  .mi.hov { background: var(--w-accent); color: var(--w-onaccent); margin: 0 5px; border-radius: 6px; padding: 5px 9px; }
+  .msep { height: 1px; background: var(--w-line); margin: 4.5px 10px; }
+  .mi .kbd { margin-left: auto; color: var(--w-faint); font-size: 11.5px; }
+  .mi.hov .kbd { color: color-mix(in srgb, var(--w-onaccent) 70%, transparent); }
+
+  /* native system menu (menu bar) */
+  .nmenu {
+    background: rgba(246,246,244,.94); border: .5px solid rgba(0,0,0,.16); border-radius: 8px;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.05), 0 10px 34px rgba(0,0,0,.22);
+    width: 236px; padding: 5px; font-size: 13px; color: #1d1d1f;
+    backdrop-filter: blur(20px);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  .screen.dark .nmenu { background: rgba(46,46,44,.94); border-color: rgba(255,255,255,.12); color: #EDEDEB; }
+  .ni { display: flex; align-items: center; gap: 8px; padding: 3.5px 9px; border-radius: 5px; }
+  .ni.hov { background: #3878F6; color: #fff; }
+  .ni.head { font-size: 12.5px; font-weight: 600; color: #7c7c80; padding-bottom: 1px; }
+  .ni.sub2 { font-size: 11.5px; color: #98989d; padding-top: 0; }
+  .screen.dark .ni.head { color: #98989d; } .screen.dark .ni.sub2 { color: #7c7c80; }
+  .nsep { height: 1px; background: rgba(0,0,0,.1); margin: 5px 10px; }
+  .screen.dark .nsep { background: rgba(255,255,255,.12); }
+  .ni .kbd { margin-left: auto; color: #98989d; font-size: 12px; }
+  .ni.hov .kbd { color: rgba(255,255,255,.7); }
+  .minidot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* settings */
+  .settabs { display: flex; justify-content: center; gap: 6px; padding: 7px 0 9px; background: var(--w-chrome); border-bottom: 1px solid var(--w-line); }
+  .settab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--w-mut); padding: 4px 16px; border-radius: 8px; }
+  .settab.on { background: color-mix(in srgb, var(--w-ink) 7%, transparent); color: var(--w-ink); font-weight: 600; }
+
+  .setrow { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 13px; }
+  .sethint { font-size: 11.5px; color: var(--w-mut); margin: 2px 0 14px 46px; max-width: 46ch; }
+
+  .cairnbadge { border-radius: 22.5%; display: block; }
+
+  /* presentation context: sheets & dialogs sit over a dimmed parent window */
+  .ctx { position: relative; max-width: 800px; }
+  .ctx-parent { position: relative; border-radius: 11px; overflow: hidden; box-shadow: var(--w-shadow); background: var(--w-bg); }
+  .ctx-rows { height: 128px; }
+  .ctx-veil { position: absolute; inset: 0; background: color-mix(in srgb, var(--w-ink) 14%, transparent); }
+  .ctx-float { position: relative; margin: -96px auto 0; z-index: 2; width: calc(100% - 90px); }
+  .ctx-float.narrow { width: auto; max-width: 400px; }
+  .ctx-cap { font-size: 11px; color: var(--w-mut); text-align: center; margin: 8px 0 0; letter-spacing: .04em; text-transform: uppercase; font-weight: 600; }
+
+  /* popover anchor arrow */
+  .pop { position: relative; margin-top: 12px; }
+  .pop::before {
+    content: ""; position: absolute; top: -6.5px; left: 52px; width: 12px; height: 12px;
+    background: var(--w-bg); border-left: .5px solid rgba(0,0,0,.18); border-top: .5px solid rgba(0,0,0,.18);
+    transform: rotate(45deg); z-index: 3;
+  }
+
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .86em; background: color-mix(in srgb, var(--line) 55%, transparent); border-radius: 4px; padding: 1px 5px; }
+  .hair { border: none; border-top: 1px solid var(--line); margin: 80px 0 0; }
+</style>
+
+<!-- reusable icons -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><ellipse cx="8" cy="8" rx="2.8" ry="6.2"/><path d="M2 8h12M2.9 5h10.2M2.9 11h10.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 13.6 13.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.6 6.4 12 13 4.6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.4v3.6M8 5.1v.2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.4 1.6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2.2 4.4c0-.7.5-1.2 1.2-1.2h3l1.4 1.6h4.8c.7 0 1.2.5 1.2 1.2v5.6c0 .7-.5 1.2-1.2 1.2H3.4c-.7 0-1.2-.5-1.2-1.2z"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 16 16"><path d="M8 2.6 14 5.8 8 9 2 5.8zM3.2 8.8 8 11.4l4.8-2.6M3.2 11.6 8 14.2l4.8-2.6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6 11 5M5 11l-1.4 1.4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M2.6 8h10.2M9.2 4.4 12.8 8l-3.6 3.6"/></symbol>
+  <symbol id="i-window" viewBox="0 0 16 16"><rect x="2.2" y="3" width="11.6" height="10" rx="1.6"/><path d="M2.2 6h11.6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M6.6 5.6v4.8L10.6 8z"/></symbol>
+  <symbol id="cairn3" viewBox="0 0 56 56">
+    <ellipse cx="28" cy="40.5" rx="15" ry="6.5"/><ellipse cx="28" cy="29.5" rx="11" ry="5.5"/><ellipse cx="28" cy="20" rx="7" ry="4.5"/>
+  </symbol>
+</svg>
+
+<div class="wrap">
+
+<header class="hero">
+  <svg class="cairnbadge" width="56" height="56" viewBox="0 0 56 56" style="margin-bottom:26px;">
+    <rect fill="#2E523F" width="56" height="56" rx="13"/>
+    <use href="#cairn3" fill="#F0EAD8"/>
+  </svg>
+  <p class="eyebrow">Retreat · Visual design</p>
+  <h1>Polished screens, every surface.</h1>
+  <p class="lede">The wireframes carried into a finished visual language: <b>branded native</b> — SF typography and macOS structure, with warm ivory surfaces, forest green as the single accent, and the cairn as the only brand mark. Light leads; the key screens are settled in dark as well.</p>
+</header>
+
+<!-- ═══════════════ FOUNDATIONS ═══════════════ -->
+<section id="foundations">
+  <p class="kicker">Foundations</p>
+  <h2>Color, type, and state</h2>
+  <p class="sub">One accent (forest), three status hues that never work alone, and warm neutrals throughout — no pure gray anywhere. Dark mode re-derives every surface from the same green-biased neutrals rather than inverting.</p>
+
+  <h3>Light appearance</h3>
+  <div class="tokens">
+    <div class="tok"><div class="sw" style="background:#F2EFE7;"></div><div class="nm">Chrome</div><div class="hx">#F2EFE7</div></div>
+    <div class="tok"><div class="sw" style="background:#FBFAF5;"></div><div class="nm">Content</div><div class="hx">#FBFAF5</div></div>
+    <div class="tok"><div class="sw" style="background:#EFECE2;"></div><div class="nm">Sidebar</div><div class="hx">#EFECE2</div></div>
+    <div class="tok"><div class="sw" style="background:#23291F;"></div><div class="nm">Ink</div><div class="hx">#23291F</div></div>
+    <div class="tok"><div class="sw" style="background:#2E5240;"></div><div class="nm">Accent · forest</div><div class="hx">#2E5240</div></div>
+    <div class="tok"><div class="sw" style="background:#3D6FA3;"></div><div class="nm">Ready · blue</div><div class="hx">#3D6FA3</div></div>
+    <div class="tok"><div class="sw" style="background:#3E7C4F;"></div><div class="nm">Active · green</div><div class="hx">#3E7C4F</div></div>
+    <div class="tok"><div class="sw" style="background:repeating-linear-gradient(45deg,#A87B22 0 5px,#E8D9B4 5px 8px);"></div><div class="nm">Degraded · ochre + hatch</div><div class="hx">#A87B22</div></div>
+  </div>
+
+  <h3>Dark appearance</h3>
+  <div class="tokens">
+    <div class="tok"><div class="sw" style="background:#272B23;"></div><div class="nm">Chrome</div><div class="hx">#272B23</div></div>
+    <div class="tok"><div class="sw" style="background:#1E221B;"></div><div class="nm">Content</div><div class="hx">#1E221B</div></div>
+    <div class="tok"><div class="sw" style="background:#23271F;"></div><div class="nm">Sidebar</div><div class="hx">#23271F</div></div>
+    <div class="tok"><div class="sw" style="background:#EAE8DD;"></div><div class="nm">Ink</div><div class="hx">#EAE8DD</div></div>
+    <div class="tok"><div class="sw" style="background:#4E7A60;"></div><div class="nm">Accent · forest</div><div class="hx">#4E7A60</div></div>
+    <div class="tok"><div class="sw" style="background:#82A9CB;"></div><div class="nm">Ready · blue</div><div class="hx">#82A9CB</div></div>
+    <div class="tok"><div class="sw" style="background:#85B492;"></div><div class="nm">Active · green</div><div class="hx">#85B492</div></div>
+    <div class="tok"><div class="sw" style="background:repeating-linear-gradient(45deg,#C9973F 0 5px,#4E4426 5px 8px);"></div><div class="nm">Degraded · ochre + hatch</div><div class="hx">#C9973F</div></div>
+  </div>
+
+  <p class="caption"><b>Type</b> is SF Pro at macOS system sizes — 13&nbsp;pt body, 11.5&nbsp;pt secondary, 17&nbsp;pt sheet titles, 28&nbsp;pt rounded countdown with tabular numerals — mapped to Dynamic Type text styles in implementation (body, callout, title2, largeTitle). <b>Status is always color + word + form:</b> the Degraded hatch, the dot beside every status label, and text that names the state.</p>
+
+  <h3>How to read these mockups</h3>
+  <ul class="caption" style="list-style:none; padding:0; margin-top:0; display:flex; flex-direction:column; gap:7px;">
+    <li><b>Main window</b> — full chrome with traffic lights. Setup, the collection, and the active Commitment all live here. Settings is the app's only other window.</li>
+    <li><b>Sheet</b> — no traffic lights, shown overlapping a <em>dimmed main window</em>. New Commitment (Choose → Review) presents this way; Esc or Cancel returns to the window beneath.</li>
+    <li><b>Dialog</b> — same dimmed-window treatment, smaller card: Extend, expiry, quit, remove, delete-group, update.</li>
+    <li><b>Popover</b> — a small arrowed card anchored to the control that raised it: the subdomain question, the powered-off-time ⓘ.</li>
+  </ul>
+</section>
+
+<hr class="hair">
+
+<!-- ═══════════════ SETUP ═══════════════ -->
+<section id="setup">
+  <p class="kicker">Flow 1</p>
+  <h2>Setup</h2>
+  <p class="sub">Three steps. Setup <b>is</b> the main window — its content replaces the collection until setup completes. No sheet over an unusable app, so these carry traffic lights.</p>
+
+  <h3>Welcome <span class="tag">Main window · Light</span></h3>
+  <div class="screen">
+    <div class="win sheetw">
+      <div class="tbar slim"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Set Up Retreat</div></div>
+      <div class="sbody" style="padding: 34px 40px 26px;">
+        <div style="text-align:center; margin-bottom: 24px;">
+          <svg class="cairnbadge" width="52" height="52" viewBox="0 0 56 56" style="margin:0 auto;"><rect fill="#2E523F" width="56" height="56" rx="13"/><use href="#cairn3" fill="#F0EAD8"/></svg>
+          <h5 style="font-size:20px; margin-top:14px; letter-spacing:-.01em;">Block distracting websites,<br>for as long as you choose.</h5>
+        </div>
+        <div class="card quiet"><svg class="ic" style="color:var(--w-accent);"><use href="#i-clock"/></svg><span>Choose websites and a duration — up to 24 hours.</span></div>
+        <div class="card quiet"><svg class="ic" style="color:var(--w-accent);"><use href="#i-arrow"/></svg><span>Once started, a Commitment can't be stopped early or shortened. It can only grow.</span></div>
+        <div class="card quiet"><svg class="ic" style="color:var(--w-accent);"><use href="#i-check"/></svg><span>It holds through normal use of your Mac — but not through erasing macOS or Recovery&nbsp;Mode.</span></div>
+      </div>
+      <div class="sfoot2"><span style="font-size:11.5px; color:var(--w-mut);">Setup takes two approvals and a quick test.</span><span class="grow"></span><span class="b primary">Continue</span></div>
+    </div>
+  </div>
+
+  <h3>Approvals <span class="tag">Main window · Light</span></h3>
+  <div class="screen">
+    <div class="win sheetw">
+      <div class="tbar slim"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Set Up Retreat</div></div>
+      <div class="sbody">
+        <h5>Allow Retreat in System Settings</h5>
+        <p class="lead">macOS asks you to approve two things. This list updates by itself.</p>
+        <div class="aprow">
+          <span class="apmark done"><svg class="ic sm" style="stroke-width:2;"><use href="#i-check"/></svg></span>
+          <div><b>Website blocking</b><span class="st">Approved</span></div>
+        </div>
+        <div class="aprow" style="border-color: var(--w-accent);">
+          <span class="apmark wait"></span>
+          <div><b>Background protection</b><span class="st">Waiting for approval…</span></div>
+        </div>
+        <div class="note"><svg class="ic sm"><use href="#i-info"/></svg><span>macOS will also ask about <b>filtering network content</b> — choose Allow. That's how blocking works.</span></div>
+        <p style="margin:14px 0 0;"><span class="b link" style="font-size:12px;">Approval not appearing?</span></p>
+      </div>
+      <div class="sfoot2"><span class="grow"></span><span class="b primary">Open System Settings</span></div>
+    </div>
+  </div>
+
+  <h3>Test → Ready <span class="tag">Main window · Light</span></h3>
+  <div class="screen">
+    <div class="row2">
+      <div class="win sheetw" style="max-width:380px;">
+        <div class="tbar slim"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Set Up Retreat</div></div>
+        <div class="sbody" style="text-align:center; padding:42px 34px;">
+          <svg width="30" height="30" viewBox="0 0 30 30" style="margin-bottom:16px;"><circle cx="15" cy="15" r="12" fill="none" stroke="var(--w-line)" stroke-width="3"/><path d="M15 3 a12 12 0 0 1 10.4 6" fill="none" stroke="var(--w-accent)" stroke-width="3" stroke-linecap="round"/></svg>
+          <h5>Checking that blocking works…</h5>
+          <p class="lead" style="margin-bottom:0;">Retreat briefly blocks one of its own test pages and makes sure this Mac can't reach it.</p>
+        </div>
+      </div>
+      <div class="win sheetw" style="max-width:380px;">
+        <div class="tbar slim"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Set Up Retreat</div></div>
+        <div class="sbody" style="text-align:center; padding:32px 34px 22px;">
+          <span style="display:inline-flex; width:38px; height:38px; border-radius:50%; background:var(--w-active); color:#fff; align-items:center; justify-content:center;"><svg class="ic" style="stroke-width:2;"><use href="#i-check"/></svg></span>
+          <h5 style="margin-top:12px;">Retreat is ready.</h5>
+          <p class="lead">Nothing is blocked yet — that begins with your first Commitment.</p>
+          <div class="card" style="text-align:left;"><span class="switch"></span><div style="font-size:12.5px;"><b>Open Retreat at login</b><div style="color:var(--w-mut); font-size:11.5px;">Blocking never depends on this — it only affects what you see.</div></div></div>
+        </div>
+        <div class="sfoot2"><span class="grow"></span><span class="b primary">Done</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="caption">Approval states use the forest ring-and-dot for “waiting” and a filled green check for “approved” — the same marks the rest of the app uses. Failure keeps this layout: the spinner becomes one plain sentence and a <b>Try Again</b> button, detail behind a disclosure.</p>
+</section>
+
+<!-- ═══════════════ MAIN WINDOW ═══════════════ -->
+<section id="main">
+  <p class="kicker">Flow 2</p>
+  <h2>Main window</h2>
+  <p class="sub">Warm ivory chrome, a tinted sidebar, one status in the footer beside the one primary action. The freshly added row shows the transient confirmation inline.</p>
+
+  <h3>Idle <span class="tag">Main window · Light</span></h3>
+  <div class="screen">
+    <div class="win">
+      <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+      <div class="split">
+        <div class="side">
+          <div class="srow sel"><svg class="ic"><use href="#i-stack"/></svg> All Websites <span class="cnt">12</span></div>
+          <div class="shead">GROUPS</div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> Social <span class="cnt">5</span></div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> News <span class="cnt">4</span></div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> Video <span class="cnt">3</span></div>
+          <div class="sfoot"><svg class="ic sm"><use href="#i-plus"/></svg> New Group</div>
+        </div>
+        <div class="main">
+          <div class="toolrow">
+            <div class="fld"><svg class="ic sm"><use href="#i-plus"/></svg> Add a website — reddit.com, or paste a link</div>
+            <div class="fld mini"><svg class="ic sm"><use href="#i-search"/></svg> Filter</div>
+          </div>
+          <div class="wrow fresh">
+            <span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span>
+            <span class="dom">reddit.com</span><span class="note">added — covers all subdomains</span>
+            <span class="chips"><span class="chip">Social</span></span>
+          </div>
+          <div class="wrow"><span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span><span class="dom">news.ycombinator.com</span><span class="chips"><span class="chip">News</span></span></div>
+          <div class="wrow"><span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span><span class="dom">twitter.com</span><span class="chips"><span class="chip">Social</span></span></div>
+          <div class="wrow"><span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span><span class="dom">youtube.com</span><span class="chips"><span class="chip">Video</span></span></div>
+          <div class="wrow"><span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span><span class="dom">theatlantic.com</span><span class="chips"><span class="chip">News</span></span></div>
+          <div class="statusbar">
+            <span>12 websites</span>
+            <span class="grow"></span>
+            <span class="dot ready"></span><span style="color:var(--w-ink); font-weight:550;">Ready</span>
+            <span class="b primary">Start Commitment…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>The subdomain question <span class="tag">Popover · anchored to the add field</span></h3>
+  <div class="screen">
+    <div style="max-width:620px;">
+      <div class="win" style="max-width:620px;">
+        <div class="toolrow" style="border-bottom:none;">
+          <div class="fld"><svg class="ic sm"><use href="#i-plus"/></svg> <b>old.reddit.com</b><span style="display:inline-block; width:1px; height:14px; background:var(--w-ink);"></span></div>
+          <div class="fld mini"><svg class="ic sm"><use href="#i-search"/></svg> Filter</div>
+        </div>
+      </div>
+      <div class="win dlgw pop" style="max-width:380px; margin-left:22px;">
+        <div class="sbody" style="padding:18px 20px 14px;">
+          <p style="margin:0 0 12px; font-size:13px;">You typed <b>old.reddit.com</b> — a subdomain.</p>
+          <div class="card on"><span class="radio on"></span><div><b>reddit.com</b><div style="font-size:11.5px; color:var(--w-mut);">The whole site, including old.reddit.com. Usually what you want.</div></div></div>
+          <div class="card"><span class="radio"></span><div><b>old.reddit.com</b><div style="font-size:11.5px; color:var(--w-mut);">Just this subdomain.</div></div></div>
+        </div>
+        <div class="sfoot2" style="padding:11px 20px;"><span class="grow"></span><span class="b">Cancel</span><span class="b primary">Add</span></div>
+      </div>
+      <p class="ctx-cap" style="text-align:left; margin-left:22px;">Popover — anchored to the add field, dismissed by Esc or clicking away</p>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ ACTIVATION ═══════════════ -->
+<section id="activation">
+  <p class="kicker">Flow 3</p>
+  <h2>Starting a Commitment</h2>
+  <p class="sub">Choose, then review. A live consequence line in the footer; a plain default button carries the confirm.</p>
+
+  <h3>Choose <span class="tag">Sheet · over the main window · Light</span></h3>
+  <div class="screen">
+    <div class="ctx">
+      <div class="ctx-parent">
+        <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+        <div class="ctx-rows"></div>
+        <div class="ctx-veil"></div>
+      </div>
+      <div class="win sheetw ctx-float">
+        <div class="tbar slim"><div class="ttl">New Commitment</div></div>
+        <div class="sbody">
+          <div class="microlabel">Block</div>
+          <div class="card"><span class="radio"></span> All websites <span class="cnt">12 websites</span></div>
+          <div class="card on"><span class="cb on"></span> Social <span class="cnt">5 websites</span></div>
+          <div class="card on"><span class="cb on"></span> Video <span class="cnt">3 websites</span></div>
+          <div class="card"><span class="cb"></span> News <span class="cnt">4 websites</span></div>
+          <div class="microlabel">For</div>
+          <span class="seg"><span>30m</span><span>1h</span><span class="on">2h</span><span>4h</span><span>8h</span><span>Custom</span></span>
+        </div>
+        <div class="sfoot2">
+          <span style="font-size:12px; color:var(--w-mut);">8 websites · until around 4:30&nbsp;PM</span>
+          <span class="grow"></span><span class="b">Cancel</span><span class="b primary">Review</span>
+        </div>
+      </div>
+      <p class="ctx-cap">Sheet — the main window stays behind, dimmed</p>
+    </div>
+  </div>
+
+  <h3>Custom duration <span class="tag">Same sheet · Custom selected</span></h3>
+  <div class="screen">
+    <div class="win sheetw">
+      <div class="tbar slim"><div class="ttl">New Commitment</div></div>
+      <div class="sbody">
+        <div class="microlabel">Block</div>
+        <div class="card"><span class="radio"></span> All websites <span class="cnt">12 websites</span></div>
+        <div class="card on"><span class="cb on"></span> Social <span class="cnt">5 websites</span></div>
+        <div class="card on"><span class="cb on"></span> Video <span class="cnt">3 websites</span></div>
+        <div class="card"><span class="cb"></span> News <span class="cnt">4 websites</span></div>
+        <div class="microlabel">For</div>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <span class="seg"><span>30m</span><span>1h</span><span>2h</span><span>4h</span><span>8h</span><span class="on">Custom</span></span>
+        </div>
+        <div style="display:flex; align-items:center; gap:11px; margin-top:12px;">
+          <div class="fld" style="flex:0 0 118px; border-color: var(--w-accent); box-shadow: inset 0 .5px 1.5px rgba(0,0,0,.045), 0 0 0 3px color-mix(in srgb, var(--w-accent) 22%, transparent); font-variant-numeric: tabular-nums;"><b>1h 45m</b><span style="display:inline-block; width:1px; height:14px; background:var(--w-ink); margin-left:1px;"></span></div>
+          <span style="font-size:12.5px; color:var(--w-mut);">1 hour 45 minutes</span>
+        </div>
+      </div>
+      <div class="sfoot2">
+        <span style="font-size:12px; color:var(--w-mut);">8 websites · until around 4:15&nbsp;PM</span>
+        <span class="grow"></span><span class="b">Cancel</span><span class="b primary">Review</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen" style="margin-top:22px;">
+    <div class="row2">
+      <div class="win dlgw" style="max-width:400px;">
+        <div class="sbody" style="padding:18px 22px;">
+          <div class="microlabel" style="margin-top:0;">For</div>
+          <div style="display:flex; align-items:center; gap:11px;">
+            <div class="fld" style="flex:0 0 118px; border-color: var(--w-accent); box-shadow: inset 0 .5px 1.5px rgba(0,0,0,.045), 0 0 0 3px color-mix(in srgb, var(--w-accent) 22%, transparent); font-variant-numeric: tabular-nums;"><b style="background: color-mix(in srgb, var(--w-accent) 24%, transparent); border-radius:2px; padding:0 1px;">2h</b></div>
+            <span style="font-size:12.5px; color:var(--w-mut);">2 hours</span>
+          </div>
+          <p style="margin:9px 0 0; font-size:11.5px; color:var(--w-faint);">Hours and minutes — 1h 45m, 90m, or 1:45.</p>
+        </div>
+      </div>
+      <div class="win dlgw" style="max-width:400px;">
+        <div class="sbody" style="padding:18px 22px;">
+          <div class="microlabel" style="margin-top:0;">For</div>
+          <div style="display:flex; align-items:center; gap:11px;">
+            <div class="fld" style="flex:0 0 118px; border-color: var(--w-ochre); box-shadow: inset 0 .5px 1.5px rgba(0,0,0,.045), 0 0 0 3px color-mix(in srgb, var(--w-ochre) 22%, transparent); font-variant-numeric: tabular-nums;"><b>26h</b><span style="display:inline-block; width:1px; height:14px; background:var(--w-ink); margin-left:1px;"></span></div>
+            <span style="font-size:12.5px; color:color-mix(in srgb, var(--w-ochre) 80%, var(--w-ink));">A Commitment can run for up to 24 hours.</span>
+          </div>
+          <p style="margin:9px 0 0; font-size:11.5px; color:var(--w-faint);">Review stays disabled until the duration fits.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="caption"><b>Choosing Custom keeps you in the same screen</b> — a single typed field appears below the presets, prefilled with the current selection ("2h", text selected) so typing replaces it and nothing starts from zero. The field parses natural entry — <b>1h 45m</b>, <b>90m</b>, <b>1:45</b>, or a bare number of minutes — and echoes the parse in prose beside it, while the footer's consequence line updates live ("until around 4:15 PM"). Typing any digit while the presets have focus switches to Custom automatically. Over the 24-hour limit, the field ring and echo shift to ochre with the constraint stated in words and <b>Review</b> disabled — no scolding dialog, no unreachable stepper values. No steppers at all: the audit's 6-clicks-for-3:30 problem disappears with typed entry.</p>
+
+  <h3>Review &amp; begin <span class="tag">Sheet · over the main window · Light</span></h3>
+  <div class="screen">
+    <div class="ctx">
+      <div class="ctx-parent">
+        <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+        <div class="ctx-rows"></div>
+        <div class="ctx-veil"></div>
+      </div>
+      <div class="win sheetw ctx-float">
+      <div class="tbar slim"><div class="ttl">New Commitment</div></div>
+      <div class="sbody">
+        <h5 style="font-size:19px;">Block 8 websites for 2 hours.</h5>
+        <p class="lead" style="display:flex; align-items:center; gap:6px;">Until around 4:30 PM today <svg class="ic sm" style="color:var(--w-faint);"><use href="#i-info"/></svg></p>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:16px;">
+          <span class="chip">reddit.com</span><span class="chip">twitter.com</span><span class="chip">youtube.com</span><span class="chip">instagram.com</span><span class="chip">tiktok.com</span><span class="chip">twitch.tv</span><span class="chip">netflix.com</span><span class="chip">hulu.com</span>
+        </div>
+        <div class="note" style="margin:0 0 14px;"><svg class="ic sm"><use href="#i-arrow"/></svg><span>Once it begins, a Commitment can grow — more websites, more time — but it can't be stopped early, shortened, or narrowed.</span></div>
+        <div style="display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--w-active); font-weight:550;"><svg class="ic sm" style="stroke-width:1.8;"><use href="#i-check"/></svg> Blocking verified</div>
+      </div>
+      <div class="sfoot2"><span class="b link">Back</span><span class="grow"></span><span class="b">Cancel</span><span class="b primary" style="box-shadow: 0 0 0 3px color-mix(in srgb, var(--w-accent) 25%, transparent), 0 .5px 1.5px rgba(0,0,0,.18);">Begin Commitment</span></div>
+      </div>
+      <p class="ctx-cap">Sheet — the main window stays behind, dimmed</p>
+    </div>
+  </div>
+  <p class="caption">The default button carries a soft focus halo — the only emphasis the confirm needs. If verification fails, the green line becomes one plain sentence (“Retreat couldn't verify blocking on this network, so nothing started.”) and the button becomes <b>Try Again</b>.</p>
+</section>
+
+<!-- ═══════════════ ACTIVE ═══════════════ -->
+<section id="active">
+  <p class="kicker">Flow 4</p>
+  <h2>While a Commitment runs</h2>
+
+  <h3>Active <span class="tag">Main window · Light</span></h3>
+  <div class="screen">
+    <div class="win">
+      <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+      <div class="activeband">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <span class="dot act" style="width:9px; height:9px;"></span>
+          <span class="bigtime">2:14:06</span>
+          <span style="color:var(--w-mut); font-size:13px; display:flex; align-items:center; gap:5px;">remaining · ends around 4:30 PM <svg class="ic sm" style="color:var(--w-faint);"><use href="#i-info"/></svg></span>
+          <span class="grow"></span>
+          <span class="b">Add Websites…</span>
+          <span class="b">Extend…</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:12px;">
+          <span class="chip">reddit.com</span><span class="chip">twitter.com</span><span class="chip">youtube.com</span><span class="chip">instagram.com</span><span class="chip">tiktok.com</span><span class="chip">twitch.tv</span><span style="font-size:11.5px; color:var(--w-mut); align-self:center;">+2 more</span>
+        </div>
+      </div>
+      <div class="split" style="min-height:230px;">
+        <div class="side">
+          <div class="srow sel"><svg class="ic"><use href="#i-stack"/></svg> All Websites <span class="cnt">12</span></div>
+          <div class="shead">GROUPS</div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> Social <span class="cnt">5</span></div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> News <span class="cnt">4</span></div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> Video <span class="cnt">3</span></div>
+        </div>
+        <div class="main">
+          <div class="toolrow">
+            <div class="fld"><svg class="ic sm"><use href="#i-plus"/></svg> Add a website</div>
+            <div class="fld mini"><svg class="ic sm"><use href="#i-search"/></svg> Filter</div>
+          </div>
+          <div class="wrow"><span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span><span class="dom">reddit.com</span><span class="chips"><span class="chip">Social</span></span></div>
+          <div class="wrow"><span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span><span class="dom">news.ycombinator.com</span><span class="chips"><span class="chip">News</span></span></div>
+          <div class="statusbar"><span>12 websites</span><span class="grow"></span><span style="font-size:11.5px;">Edits apply to future Commitments</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>Active <span class="tag">Main window · Dark</span></h3>
+  <div class="screen dark">
+    <div class="win">
+      <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+      <div class="activeband">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <span class="dot act" style="width:9px; height:9px;"></span>
+          <span class="bigtime">2:14:06</span>
+          <span style="color:var(--w-mut); font-size:13px; display:flex; align-items:center; gap:5px;">remaining · ends around 4:30 PM <svg class="ic sm" style="color:var(--w-faint);"><use href="#i-info"/></svg></span>
+          <span class="grow"></span>
+          <span class="b">Add Websites…</span>
+          <span class="b">Extend…</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:12px;">
+          <span class="chip">reddit.com</span><span class="chip">twitter.com</span><span class="chip">youtube.com</span><span class="chip">instagram.com</span><span class="chip">tiktok.com</span><span class="chip">twitch.tv</span><span style="font-size:11.5px; color:var(--w-mut); align-self:center;">+2 more</span>
+        </div>
+      </div>
+      <div class="split" style="min-height:230px;">
+        <div class="side">
+          <div class="srow sel"><svg class="ic"><use href="#i-stack"/></svg> All Websites <span class="cnt">12</span></div>
+          <div class="shead">GROUPS</div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> Social <span class="cnt">5</span></div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> News <span class="cnt">4</span></div>
+          <div class="srow"><svg class="ic"><use href="#i-folder"/></svg> Video <span class="cnt">3</span></div>
+        </div>
+        <div class="main">
+          <div class="toolrow">
+            <div class="fld"><svg class="ic sm"><use href="#i-plus"/></svg> Add a website</div>
+            <div class="fld mini"><svg class="ic sm"><use href="#i-search"/></svg> Filter</div>
+          </div>
+          <div class="wrow"><span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span><span class="dom">reddit.com</span><span class="chips"><span class="chip">Social</span></span></div>
+          <div class="wrow"><span class="favi"><svg class="ic"><use href="#i-globe"/></svg></span><span class="dom">news.ycombinator.com</span><span class="chips"><span class="chip">News</span></span></div>
+          <div class="statusbar"><span>12 websites</span><span class="grow"></span><span style="font-size:11.5px;">Edits apply to future Commitments</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>Extend <span class="tag">Dialog · over the main window</span></h3>
+  <div class="screen">
+    <div class="ctx">
+      <div class="ctx-parent">
+        <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+        <div class="ctx-rows"></div>
+        <div class="ctx-veil"></div>
+      </div>
+      <div class="win dlgw ctx-float narrow" style="max-width:420px;">
+        <div class="sbody" style="padding:20px 24px 18px;">
+          <h5 style="font-size:15px;">Extend this Commitment</h5>
+          <p class="lead" style="margin-bottom:14px;">Started at 9:14 AM · can run until 9:14 AM tomorrow at most.</p>
+          <div style="display:flex; gap:6px; margin-bottom:14px;">
+            <span class="b">+15m</span><span class="b">+30m</span><span class="b primary">+1h</span><span class="b">+2h</span><span class="b dis">+4h</span>
+          </div>
+          <p style="margin:0; font-size:13px;">New end: <b>around 5:30 PM</b></p>
+        </div>
+        <div class="sfoot2" style="padding:12px 24px;"><span class="grow"></span><span class="b">Cancel</span><span class="b primary">Extend</span></div>
+      </div>
+      <p class="ctx-cap">Dialog — the main window stays behind, dimmed</p>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ DEGRADED ═══════════════ -->
+<section id="degraded">
+  <p class="kicker">Flow 5</p>
+  <h2>Degraded</h2>
+  <p class="sub">The hatch carries the state without color; the countdown stays calm because the Commitment is unchanged.</p>
+
+  <h3>Degraded <span class="tag">Main window · Light</span></h3>
+  <div class="screen">
+    <div class="win">
+      <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+      <div class="band deg">
+        <span class="dot deg" style="margin-top:5px;"></span>
+        <div>
+          <div style="display:flex; align-items:center; gap:9px;"><b>Can't verify blocking right now</b> <span class="degtag">Degraded</span></div>
+          <div class="bd">Your Commitment is still running. Retreat keeps checking automatically until it ends — around 4:30&nbsp;PM.</div>
+        </div>
+      </div>
+      <div class="activeband" style="display:flex; align-items:center; gap:12px;">
+        <span class="bigtime" style="font-size:22px;">2:14:06</span>
+        <span style="color:var(--w-mut); font-size:13px;">remaining</span>
+        <span class="grow"></span>
+        <span class="b">Add Websites…</span><span class="b">Extend…</span>
+      </div>
+      <div style="height:52px; background:var(--w-bg);"></div>
+    </div>
+  </div>
+
+  <h3>Degraded <span class="tag">Main window · Dark</span></h3>
+  <div class="screen dark">
+    <div class="win">
+      <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+      <div class="band deg">
+        <span class="dot deg" style="margin-top:5px;"></span>
+        <div>
+          <div style="display:flex; align-items:center; gap:9px;"><b>Can't verify blocking right now</b> <span class="degtag">Degraded</span></div>
+          <div class="bd">Your Commitment is still running. Retreat keeps checking automatically until it ends — around 4:30&nbsp;PM.</div>
+        </div>
+      </div>
+      <div class="activeband" style="display:flex; align-items:center; gap:12px;">
+        <span class="bigtime" style="font-size:22px;">2:14:06</span>
+        <span style="color:var(--w-mut); font-size:13px;">remaining</span>
+        <span class="grow"></span>
+        <span class="b">Add Websites…</span><span class="b">Extend…</span>
+      </div>
+      <div style="height:52px; background:var(--w-bg);"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ EXPIRY ═══════════════ -->
+<section id="expiry">
+  <p class="kicker">Flow 6</p>
+  <h2>The end of a Commitment <span class="tag" style="font-size:10.5px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--faint); border:1px solid var(--line); border-radius:99px; padding:2px 9px; vertical-align:4px; margin-left:9px;">Dialog · over the main window</span></h2>
+  <div class="screen">
+    <div class="ctx">
+      <div class="ctx-parent">
+        <div class="tbar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Retreat</div></div>
+        <div class="ctx-rows"></div>
+        <div class="ctx-veil"></div>
+      </div>
+      <div class="win dlgw ctx-float narrow" style="max-width:360px;">
+        <div class="sbody" style="text-align:center; padding:30px 30px 22px;">
+          <svg class="cairnbadge" width="40" height="40" viewBox="0 0 56 56" style="margin:0 auto;"><rect fill="#2E523F" width="56" height="56" rx="13"/><use href="#cairn3" fill="#F0EAD8"/></svg>
+          <h5 style="margin-top:12px;">Your Commitment ended.</h5>
+          <p class="lead" style="margin-bottom:0;">Those websites are available again.</p>
+        </div>
+        <div class="sfoot2" style="justify-content:center;"><span class="b">Done</span></div>
+      </div>
+      <p class="ctx-cap">Dialog — the main window stays behind, dimmed</p>
+    </div>
+  </div>
+  <p class="caption">Waits until dismissed; nothing interrupts it. The cairn is the whole celebration.</p>
+</section>
+
+<!-- ═══════════════ MENU BAR ═══════════════ -->
+<section id="menubar">
+  <p class="kicker">Flow 7</p>
+  <h2>Menu bar</h2>
+  <p class="sub">The menu bar stays fully native: a template cairn glyph and a standard system menu. The brand lives in the glyph; the menu is macOS's — system material, system highlight, section headers as plain header items.</p>
+
+  <h3>Glyph states <span class="tag">Light · Dark</span></h3>
+  <div class="row2">
+    <div class="screen"><div class="mstrip">
+      <span class="mitem"><svg width="16" height="16" viewBox="0 0 56 56"><use href="#cairn3" fill="none" stroke="#23291F" stroke-width="3.5"/></svg> idle</span>
+      <span class="mitem"><svg width="16" height="16" viewBox="0 0 56 56"><use href="#cairn3" fill="#23291F"/></svg> 2:14 active</span>
+      <span class="mitem"><svg width="16" height="16" viewBox="0 0 56 56"><defs><pattern id="h1" width="4" height="4" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="none"/><rect width="2" height="4" fill="#23291F"/></pattern></defs><use href="#cairn3" fill="url(#h1)" stroke="#23291F" stroke-width="2"/></svg> degraded</span>
+      <span class="mitem"><svg width="16" height="16" viewBox="0 0 60 56" style="overflow:visible;"><use href="#cairn3" fill="none" stroke="#23291F" stroke-width="3.5"/><circle cx="50" cy="12" r="7" fill="#23291F"/></svg> setup</span>
+    </div></div>
+    <div class="screen dark"><div class="mstrip">
+      <span class="mitem"><svg width="16" height="16" viewBox="0 0 56 56"><use href="#cairn3" fill="none" stroke="#EAE8DD" stroke-width="3.5"/></svg> idle</span>
+      <span class="mitem"><svg width="16" height="16" viewBox="0 0 56 56"><use href="#cairn3" fill="#EAE8DD"/></svg> 2:14 active</span>
+      <span class="mitem"><svg width="16" height="16" viewBox="0 0 56 56"><defs><pattern id="h2" width="4" height="4" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="none"/><rect width="2" height="4" fill="#EAE8DD"/></pattern></defs><use href="#cairn3" fill="url(#h2)" stroke="#EAE8DD" stroke-width="2"/></svg> degraded</span>
+      <span class="mitem"><svg width="16" height="16" viewBox="0 0 60 56" style="overflow:visible;"><use href="#cairn3" fill="none" stroke="#EAE8DD" stroke-width="3.5"/><circle cx="50" cy="12" r="7" fill="#EAE8DD"/></svg> setup</span>
+    </div></div>
+  </div>
+
+  <h3>Menus <span class="tag">Light · native</span></h3>
+  <div class="screen">
+    <div class="row2">
+      <div class="nmenu">
+        <div class="ni head"><span class="minidot" style="background:#3E7C4F;"></span> Active · 2:14 remaining</div>
+        <div class="ni sub2">8 websites blocked · ends around 4:30 PM</div>
+        <div class="nsep"></div>
+        <div class="ni">Add Websites…</div>
+        <div class="ni">Extend…</div>
+        <div class="nsep"></div>
+        <div class="ni hov">Open Retreat</div>
+        <div class="ni">Settings… <span class="kbd">⌘,</span></div>
+        <div class="nsep"></div>
+        <div class="ni">Quit Retreat <span class="kbd">⌘Q</span></div>
+      </div>
+      <div class="nmenu">
+        <div class="ni head"><span class="minidot" style="background:#3D6FA3;"></span> Ready</div>
+        <div class="ni sub2">Nothing is blocked right now.</div>
+        <div class="nsep"></div>
+        <div class="ni">Start Commitment…</div>
+        <div class="nsep"></div>
+        <div class="ni">Open Retreat</div>
+        <div class="ni">Settings… <span class="kbd">⌘,</span></div>
+        <div class="nsep"></div>
+        <div class="ni">Quit Retreat <span class="kbd">⌘Q</span></div>
+      </div>
+    </div>
+  </div>
+
+  <h3>Menus <span class="tag">Dark · Degraded · native</span></h3>
+  <div class="screen dark">
+    <div class="row2">
+      <div class="nmenu">
+        <div class="ni head"><span class="minidot" style="background:repeating-linear-gradient(45deg,#C9973F 0 2px,#4E4426 2px 4px);"></span> Can't verify blocking · Degraded</div>
+        <div class="ni sub2">Your Commitment is still running · 2:14 remaining</div>
+        <div class="nsep"></div>
+        <div class="ni">Add Websites…</div>
+        <div class="ni">Extend…</div>
+        <div class="nsep"></div>
+        <div class="ni">Open Retreat</div>
+        <div class="ni">Settings… <span class="kbd">⌘,</span></div>
+        <div class="nsep"></div>
+        <div class="ni">Quit Retreat <span class="kbd">⌘Q</span></div>
+      </div>
+      <div class="nmenu">
+        <div class="ni head"><span class="minidot" style="background:#82A9CB;"></span> Ready</div>
+        <div class="ni sub2">Nothing is blocked right now.</div>
+        <div class="nsep"></div>
+        <div class="ni">Start Commitment…</div>
+        <div class="nsep"></div>
+        <div class="ni hov">Open Retreat</div>
+        <div class="ni">Settings… <span class="kbd">⌘,</span></div>
+        <div class="nsep"></div>
+        <div class="ni">Quit Retreat <span class="kbd">⌘Q</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="caption"><b>Status rides in header items</b> — a section-header line (state + remaining) and a smaller detail line, both standard disabled/header menu items with a status-dot image (hatched for Degraded). Item highlight is the system accent, not forest — the menu belongs to macOS. Implementation: <code>MenuBarExtra</code> with <code>.menuBarExtraStyle(.menu)</code>, dropping the current custom window-style popover and its hand-rolled hover highlighting.</p>
+</section>
+
+<!-- ═══════════════ SETTINGS ═══════════════ -->
+<section id="settings">
+  <p class="kicker">Flow 8</p>
+  <h2>Settings</h2>
+  <p class="sub">A separate window (⌘,) — the only window besides the main one. Traffic lights mark it as such.</p>
+  <div class="screen">
+    <div class="row2">
+      <div class="win sheetw" style="max-width:440px;">
+        <div class="tbar slim"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Settings</div></div>
+        <div class="settabs">
+          <div class="settab on"><svg class="ic"><use href="#i-gear"/></svg>General</div>
+          <div class="settab"><svg class="ic"><use href="#i-info"/></svg>About</div>
+        </div>
+        <div class="sbody" style="padding:22px 26px;">
+          <div class="setrow"><span class="switch on"></span> Show Retreat in the menu bar</div>
+          <div class="setrow"><span class="switch"></span> Open Retreat at login</div>
+          <p class="sethint">These change what you see — never what's blocked. A Commitment runs whether Retreat is open or not.</p>
+          <div class="setrow"><span class="switch on"></span> Check for updates automatically</div>
+          <p class="sethint" style="margin-bottom:8px;">Updates found during a Commitment install after it ends.</p>
+          <p style="margin:0 0 0 46px; display:flex; align-items:center; gap:10px;"><span class="b" style="font-size:12px;">Check Now</span><span style="font-size:11.5px; color:var(--w-mut);">Last checked today, 9:02 AM</span></p>
+        </div>
+      </div>
+      <div class="win sheetw" style="max-width:440px;">
+        <div class="tbar slim"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">Settings</div></div>
+        <div class="settabs">
+          <div class="settab"><svg class="ic"><use href="#i-gear"/></svg>General</div>
+          <div class="settab on"><svg class="ic"><use href="#i-info"/></svg>About</div>
+        </div>
+        <div class="sbody" style="padding:24px 26px; text-align:center;">
+          <svg class="cairnbadge" width="44" height="44" viewBox="0 0 56 56" style="margin:0 auto;"><rect fill="#2E523F" width="56" height="56" rx="13"/><use href="#cairn3" fill="#F0EAD8"/></svg>
+          <p style="margin:10px 0 0; font-weight:700; font-size:15px;">Retreat</p>
+          <p style="margin:1px 0 14px; font-size:11.5px; color:var(--w-mut);">Version 1.0 (42) · MIT License · <span style="color:var(--w-accent);">Source code</span></p>
+          <p style="font-size:12px; color:var(--w-mut); text-align:left; margin:0 0 16px;">Retreat resists workarounds during normal use of your Mac, including from an administrator. It does not survive erasing macOS, Recovery Mode, or device management — and it says so rather than claiming more.</p>
+          <span class="b" style="font-size:12px;">Uninstall Retreat…</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="caption">The resistance-boundary statement lives here permanently — its one long-form home, letting setup stay short.</p>
+</section>
+
+<!-- ═══════════════ DIALOGS ═══════════════ -->
+<section id="dialogs">
+  <p class="kicker">Flow 9</p>
+  <h2>Dialogs</h2>
+  <p class="sub">One chrome for all of them, sized to content. No warning iconography — none of these is an error. <b>Each is window-modal, presented over the dimmed main window</b> exactly like Extend and expiry above; they're shown flat here for compactness, and none carries traffic lights.</p>
+
+  <div class="screen">
+    <div class="row2">
+      <div class="win dlgw" style="max-width:350px;">
+        <div class="sbody" style="padding:20px 22px 16px;">
+          <h5 style="font-size:14px;">Quit Retreat?</h5>
+          <p class="lead" style="margin-bottom:0;">Blocking continues until around 4:30 PM. Reopen any time to see status.</p>
+        </div>
+        <div class="sfoot2" style="padding:11px 22px;"><span class="grow"></span><span class="b">Quit</span><span class="b primary">Keep Open</span></div>
+      </div>
+      <div class="win dlgw" style="max-width:350px;">
+        <div class="sbody" style="padding:20px 22px 16px;">
+          <h5 style="font-size:14px;">Remove reddit.com?</h5>
+          <p class="lead" style="margin-bottom:0;"><b>It stays blocked until around 4:30 PM</b> — removing it changes future Commitments only.</p>
+        </div>
+        <div class="sfoot2" style="padding:11px 22px;"><span class="grow"></span><span class="b">Cancel</span><span class="b primary">Remove</span></div>
+      </div>
+    </div>
+    <div class="row2" style="margin-top:22px;">
+      <div class="win dlgw" style="max-width:350px;">
+        <div class="sbody" style="padding:20px 22px 16px;">
+          <h5 style="font-size:14px;">Delete “Social”?</h5>
+          <p class="lead">Its 5 websites stay in your collection.</p>
+          <div style="display:flex; gap:8px; align-items:flex-start; font-size:12.5px;"><span class="cb" style="margin-top:1px;"></span> Also delete the 2 websites that are only in this group</div>
+        </div>
+        <div class="sfoot2" style="padding:11px 22px;"><span class="grow"></span><span class="b">Cancel</span><span class="b primary">Delete</span></div>
+      </div>
+      <div class="win dlgw" style="max-width:350px;">
+        <div class="sbody" style="padding:20px 22px 16px;">
+          <h5 style="font-size:14px;">Update ready</h5>
+          <p class="lead" style="margin-bottom:0;">Retreat 1.2 will install after your Commitment ends. Retreat asks before restarting.</p>
+        </div>
+        <div class="sfoot2" style="padding:11px 22px;"><span class="b link" style="font-size:12px;">Release Notes</span><span class="grow"></span><span class="b primary">OK</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════ CLOSING ═══════════════ -->
+<section id="closing">
+  <h2>Implementation notes</h2>
+  <ul class="caption" style="list-style:none; padding:0; display:flex; flex-direction:column; gap:10px;">
+    <li><b>Branded native, concretely:</b> standard SwiftUI controls restyled through <code>.tint</code>, custom window/sidebar background materials for the ivory surfaces, and system text styles throughout — the palette does the branding, not custom controls.</li>
+    <li><b>The hatch is one reusable ShapeStyle</b> (45°, ~6&nbsp;pt period) used by the Degraded band, tag, dot, and menu-bar glyph, over the ochre wash.</li>
+    <li><b>The menu-bar glyph stays a template image</b> — the four treatments (outline / solid / hatch / dot-badge) are drawn states, and the system handles tinting.</li>
+    <li><b>Focus halo on “Begin Commitment”</b> is the standard accent focus ring — shown here so its weight is deliberate, not incidental.</li>
+    <li>Chips, approval marks, dots, and the segmented duration control all derive from the same forest accent; blue and green appear only as status, never decoration.</li>
+  </ul>
+</section>
+
+</div>
