@@ -144,7 +144,15 @@ struct RetreatApp: App {
             driver: NoUpdater(),
             authority: authority,
             notices: UpdateNotices(),
-            checksAutomatically: store.preferences.checksForUpdatesAutomatically
+            checksAutomatically: store.preferences.checksForUpdatesAutomatically,
+            // The end-of-Commitment dialog stays until dismissed, and the
+            // install offer waits its turn rather than firing over it
+            // (ux-overhaul wireframes, The end of a Commitment).
+            awaitQuietMoment: { [weak active] in
+                while let active, active.isShowingExpiryAcknowledgment, !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+            }
         )
         self.updates = updates
 

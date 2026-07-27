@@ -235,6 +235,12 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         if case .expired = pushed.commitment {} else {
             hasAcknowledgedExpiry = false
         }
+        // A strengthen sheet is about the running Commitment; when the push
+        // says none is running, the sheet's subject is gone and it goes with
+        // it — the expiry dialog must not stack on a sheet about nothing.
+        if case .active = pushed.commitment {} else {
+            sheet = nil
+        }
 
         // Before adopting the new status, while the previous one is still what
         // `isActive` reports: arming a Commitment is the first moment a

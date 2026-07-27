@@ -66,12 +66,20 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
     /// The offer in flight, so a burst of status pushes cannot stack prompts.
     private var offer: Task<Void, Never>?
 
+    /// Waits until there is nothing on screen the offer would interrupt — the
+    /// end-of-Commitment acknowledgment in particular, which stays until
+    /// dismissed and which nothing is allowed to fire over (ux-overhaul
+    /// wireframes, The end of a Commitment).
+    private let awaitQuietMoment: @MainActor () async -> Void
+
     init(
         driver: any UpdateDriving,
         authority: any CommitmentAuthorityClient,
         notices: any UpdateNoticePresenting,
-        checksAutomatically: Bool
+        checksAutomatically: Bool,
+        awaitQuietMoment: @escaping @MainActor () async -> Void = {}
     ) {
+        self.awaitQuietMoment = awaitQuietMoment
         self.driver = driver
         self.authority = authority
         self.notices = notices
@@ -150,6 +158,9 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
     /// no `await` between them for a new Commitment to slip through.
     private func offerInstallation() async {
         guard let update = stagedUpdate, resumeInstallation != nil else { return }
+        // The end-of-Commitment moment is the user's to close; the offer
+        // waits its turn rather than firing over it.
+        await awaitQuietMoment()
         guard await daemonPermitsInstallation() else { return }
 
         guard notices.confirmInstallation(UpdateCopy.installPrompt(for: update)) else {

@@ -91,6 +91,17 @@ struct MainWindow: View {
         .quittableSheet(item: $active.sheet) { sheet in
             StrengthenSheet(model: active, sheet: sheet)
         }
+        // The end of a Commitment is its own moment, over the window rather
+        // than a band inside it (ux-overhaul wireframes). Dismissing the
+        // sheet — Done or Esc — is the acknowledgment.
+        .quittableSheet(isPresented: Binding(
+            get: { active.isShowingExpiryAcknowledgment },
+            set: { isPresented in
+                if !isPresented { active.acknowledgeExpiry() }
+            }
+        )) {
+            ExpiredCommitmentView(model: active)
+        }
     }
 
     @ViewBuilder
@@ -115,9 +126,7 @@ struct MainWindow: View {
 
     @ViewBuilder
     private var statusHeader: some View {
-        if active.isShowingExpiryAcknowledgment {
-            ExpiredCommitmentView(model: active)
-        } else if active.isActive {
+        if active.isActive {
             ActiveCommitmentView(model: active)
         } else if let degraded = active.degradedPresentation {
             // Fail-open with nothing running: Retreat is not blocking, and that

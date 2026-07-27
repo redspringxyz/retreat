@@ -28,7 +28,8 @@ struct UpdateControllerTests {
 
     private func harness(
         status: DaemonStatus = DaemonStatus(observedAt: .now, commitment: .idle),
-        checksAutomatically: Bool = true
+        checksAutomatically: Bool = true,
+        awaitQuietMoment: @escaping @MainActor () async -> Void = {}
     ) -> Harness {
         let authority = StubCommitmentAuthorityClient(currentStatus: status)
         let driver = FakeUpdater()
@@ -37,7 +38,8 @@ struct UpdateControllerTests {
             driver: driver,
             authority: authority,
             notices: notices,
-            checksAutomatically: checksAutomatically
+            checksAutomatically: checksAutomatically,
+            awaitQuietMoment: awaitQuietMoment
         )
         return Harness(
             authority: authority, driver: driver, notices: notices, controller: controller)
@@ -250,6 +252,32 @@ struct UpdateControllerTests {
         #expect(second.body.contains("around "))
     }
 
+    /// The end-of-Commitment dialog stays until dismissed, and nothing is
+    /// allowed to interrupt the moment (ux-overhaul wireframes): the install
+    /// offer waits for the quiet moment before it asks.
+    @Test("The install offer waits for the quiet moment")
+    func theInstallOfferWaitsForTheQuietMoment() async throws {
+        let moment = QuietMoment()
+        let harness = harness(
+            status: SampleCollection.activeStatus(),
+            awaitQuietMoment: { await moment.wait() }
+        )
+        await harness.driver.stageUpdate(update)
+
+        let ended = Date.now
+        let expired = DaemonStatus(observedAt: ended, commitment: .expired(endedAt: ended))
+        harness.authority.publish(expired)
+        harness.controller.apply(expired)
+
+        // The moment is still on screen: no prompt may fire over it.
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(harness.notices.prompts.isEmpty)
+
+        moment.arrive()
+
+        try await pollUntil { harness.notices.prompts.count == 1 }
+    }
+
     /// A decline is spent on the offer it answered. When the updater raises the
     /// update again — a later check, a later launch — Retreat asks again rather
     /// than sitting on an installable update in silence.
@@ -373,6 +401,25 @@ final class FakeUpdater: UpdateDriving {
 
 /// The dialogs, recorded instead of shown — the only way to keep a modal out of
 /// a test process (the same device ``RetreatAppDelegate/confirmQuit`` uses).
+@MainActor
+final class QuietMoment {
+    private var isQuiet = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Suspends until ``arrive()`` — the acknowledgment being dismissed.
+    func wait() async {
+        guard !isQuiet else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func arrive() {
+        isQuiet = true
+        let waiting = waiters
+        waiters = []
+        waiting.forEach { $0.resume() }
+    }
+}
+
 @MainActor
 final class RecordingUpdateNotices: UpdateNoticePresenting {
     private(set) var notices: [DeferredUpdateNotice] = []
