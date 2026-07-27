@@ -26,7 +26,7 @@ struct ExpiredCommitmentView: View {
             .padding(EdgeInsets(top: 26, leading: 28, bottom: 22, trailing: 28))
             .frame(maxWidth: .infinity)
 
-            Divider()
+            Divider().paletteLine()
 
             Button(ActiveCommitmentCopy.expiredDone, action: model.acknowledgeExpiry)
                 .keyboardShortcut(.defaultAction)

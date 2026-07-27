@@ -25,7 +25,7 @@ struct ChooseCommitmentView: View {
             }
             .padding(EdgeInsets(top: 20, leading: 26, bottom: 22, trailing: 26))
 
-            Divider()
+            Divider().paletteLine()
             footer
         }
     }
@@ -94,28 +94,16 @@ struct ChooseCommitmentView: View {
                         text: $model.duration.customText,
                         prompt: Text(ActivationCopy.customDurationPrompt)
                     )
-                    .textFieldStyle(.roundedBorder)
                     .monospacedDigit()
-                    .frame(width: 110)
                     .focused($isCustomFieldFocused)
                     // Over the limit — or otherwise unusable — the field wears
                     // the ochre ring and the constraint is stated in words
                     // beside it. No scolding dialog; Review simply stays
                     // disabled until the duration fits.
-                    .overlay {
-                        if model.duration.problem != nil {
-                            RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(DegradedStyle.tint, lineWidth: 1)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .strokeBorder(
-                                            DegradedStyle.tint.opacity(0.22),
-                                            lineWidth: 3
-                                        )
-                                        .padding(-3)
-                                )
-                        }
-                    }
+                    .paletteField(
+                        ring: model.duration.problem == nil ? nil : DegradedStyle.tint
+                    )
+                    .frame(width: 110)
                     .accessibilityLabel("Custom duration, hours and minutes")
 
                     // The echo: the parse in prose, the constraint in ochre,

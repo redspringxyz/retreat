@@ -24,12 +24,14 @@ struct ActiveCommitmentView: View {
                     .padding(EdgeInsets(top: 12, leading: 18, bottom: 12, trailing: 18))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background { DegradedSurface() }
-                Divider()
+                Divider().overlay(Palette.ochreLine)
             }
 
             header
         }
-        .overlay(alignment: .bottom) { Divider() }
+        // The band's bottom rule leans toward the active green
+        // (screens.html `.activeband`).
+        .overlay(alignment: .bottom) { Divider().overlay(Palette.activeLine) }
     }
 
     private var header: some View {

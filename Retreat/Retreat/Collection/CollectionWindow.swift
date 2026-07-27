@@ -45,7 +45,7 @@ struct CollectionWindow: View {
             // Setup incomplete never reaches this view: the main window shows
             // the setup flow as its whole content in that state (ADR 0014).
             storageWarnings
-            Divider()
+            Divider().paletteLine()
 
             NavigationSplitView {
                 GroupSidebar(viewModel: viewModel)
@@ -59,9 +59,9 @@ struct CollectionWindow: View {
             } detail: {
                 VStack(spacing: 0) {
                     addWebsiteBar
-                    Divider()
+                    Divider().paletteHairline()
                     WebsiteListView(viewModel: viewModel)
-                    Divider()
+                    Divider().paletteLine()
                     footer
                 }
             }
@@ -103,7 +103,7 @@ struct CollectionWindow: View {
                     text: $viewModel.draftWebsite,
                     prompt: Text("Add a website — reddit.com, or paste a link")
                 )
-                .textFieldStyle(.roundedBorder)
+                .paletteField()
                 .onSubmit(viewModel.submitDraftWebsite)
                 // The subdomain question — the only add that asks — anchors to
                 // the field it came from. Staged for the reason given above
@@ -122,7 +122,7 @@ struct CollectionWindow: View {
                 }
 
                 TextField("Filter", text: $viewModel.filterText)
-                    .textFieldStyle(.roundedBorder)
+                    .paletteField()
                     .frame(width: 150)
                     .accessibilityLabel("Filter websites")
             }

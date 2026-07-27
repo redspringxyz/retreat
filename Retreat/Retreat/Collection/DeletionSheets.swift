@@ -85,7 +85,7 @@ private struct DialogFrame<Content: View>: View {
             .padding(EdgeInsets(top: 18, leading: 20, bottom: 16, trailing: 20))
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Divider()
+            Divider().paletteLine()
 
             HStack(spacing: 10) {
                 Spacer()

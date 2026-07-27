@@ -52,7 +52,7 @@ private struct AddWebsitesSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
                 .background(Palette.chrome)
-            Divider()
+            Divider().paletteLine()
 
             VStack(alignment: .leading, spacing: 14) {
                 typedEntry
@@ -85,7 +85,7 @@ private struct AddWebsitesSheet: View {
             .padding(EdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20))
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Divider()
+            Divider().paletteLine()
             footer
         }
         .frame(width: 460)
@@ -284,7 +284,7 @@ private struct ExtendDialog: View {
             .padding(EdgeInsets(top: 16, leading: 20, bottom: 14, trailing: 20))
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Divider()
+            Divider().paletteLine()
 
             HStack(spacing: 10) {
                 Spacer(minLength: 8)

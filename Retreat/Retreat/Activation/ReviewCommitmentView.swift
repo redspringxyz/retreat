@@ -40,7 +40,7 @@ struct ReviewCommitmentView: View {
             .padding(EdgeInsets(top: 20, leading: 26, bottom: 20, trailing: 26))
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Divider()
+            Divider().paletteLine()
             footer
         }
         .keepingEnforcementReadinessCurrent(model)

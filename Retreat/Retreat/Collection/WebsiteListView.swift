@@ -16,6 +16,9 @@ struct WebsiteListView: View {
                     WebsiteRow(viewModel: viewModel, website: website)
                         .id(website.domain)
                         .tag(website.domain)
+                        // The warm hairline between rows, never the system's
+                        // gray separator (screens.html `--w-hair`).
+                        .listRowSeparatorTint(Palette.hairline)
                         // The secondary Group-assignment path drags a row onto
                         // a sidebar Group (App Map decision #5).
                         .draggable(website.domain.name)
@@ -189,7 +192,7 @@ private struct GroupMembershipPopover: View {
 
             if isNamingNewGroup {
                 TextField("Group name", text: $newGroupName)
-                    .textFieldStyle(.roundedBorder)
+                    .paletteField()
                     .padding(.horizontal, 10)
                     .padding(.bottom, 8)
                     .onSubmit(createGroup)

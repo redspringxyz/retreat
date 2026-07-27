@@ -16,7 +16,7 @@ struct ActivationFlowView: View {
     var body: some View {
         VStack(spacing: 0) {
             titleBar
-            Divider()
+            Divider().paletteLine()
 
             switch model.step {
             case .choose:

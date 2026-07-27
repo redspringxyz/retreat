@@ -78,6 +78,10 @@ enum Palette {
     /// The quiet wash behind the active header band.
     static let activeWash = dynamic(light: 0xEFF4EC, dark: 0x242C23)
 
+    /// The active band's bottom rule — the line pulled toward the active
+    /// green (screens.html `.activeband` border).
+    static let activeLine = dynamic(light: 0xBDC8B3, dark: 0x475646)
+
     /// Degraded — enforcement unverified. Ochre, never red, always with the
     /// hatch and the word (`DegradedStyle`, `DiagonalHatch`).
     static let ochre = Color(nsColor: ochreNS)

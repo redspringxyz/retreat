@@ -68,7 +68,7 @@ struct OnboardingStepLayout<Content: View, Footer: View>: View {
                 .padding(EdgeInsets(top: 24, leading: 28, bottom: 22, trailing: 28))
 
             if let footer {
-                Divider()
+                Divider().paletteLine()
                 footer
                     .padding(EdgeInsets(top: 12, leading: 28, bottom: 14, trailing: 28))
                     .frame(maxWidth: .infinity, alignment: .leading)

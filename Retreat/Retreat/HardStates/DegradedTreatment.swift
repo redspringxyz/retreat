@@ -150,7 +150,7 @@ struct UnverifiedEnforcementView: View {
         DegradedBanner(presentation: presentation)
             .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18))
             .background { DegradedSurface() }
-            .overlay(alignment: .bottom) { Divider() }
+            .overlay(alignment: .bottom) { Divider().overlay(Palette.ochreLine) }
     }
 }
 
