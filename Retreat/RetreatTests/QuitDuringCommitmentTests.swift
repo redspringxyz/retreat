@@ -122,12 +122,20 @@ struct QuitDuringCommitmentTests {
 
     // MARK: - Copy
 
-    /// The dialog carries exactly two facts, and both are load-bearing: that
-    /// enforcement continues to the End Time, and that reopening shows status.
+    /// Two sentences, and both are load-bearing: blocking continues to the
+    /// end, and reopening shows status (ux-overhaul wireframes, Dialogs).
     @Test func theConfirmationStatesWhatSurvivesQuitting() {
-        #expect(QuitCopy.body.contains("End Time"))
-        #expect(QuitCopy.body.localizedCaseInsensitiveContains("reopen"))
-        #expect(QuitCopy.body.contains("Commitment"))
+        let body = QuitCopy.body(endTime: "around 4:30 PM")
+
+        #expect(body == "Blocking continues until around 4:30 PM. Reopen any time to see status.")
         #expect(QuitCopy.keepOpen != QuitCopy.quit)
+    }
+
+    /// When Retreat cannot name the end it says so honestly, rather than
+    /// inventing a time or dropping the sentence.
+    @Test func aBodyWithoutAnEndStillSaysBlockingContinues() {
+        let body = QuitCopy.body(endTime: nil)
+
+        #expect(body.contains("Blocking continues until your Commitment ends."))
     }
 }

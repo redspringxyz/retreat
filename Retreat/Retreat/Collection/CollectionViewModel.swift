@@ -352,19 +352,37 @@ final class CollectionViewModel {
 
     // MARK: - Deleting a Website
 
-    /// Stages a removal, choosing the copy variant from daemon status: a domain
-    /// covered by an active Scope stays blocked until the End Time (ADR 0005).
-    func requestWebsiteDeletion(_ domain: Domain, asOf now: Date = .now) {
-        var endTime: String?
+    /// Removes a website, or stages the one removal that asks.
+    ///
+    /// A domain covered by the running Commitment gets the confirmation — it
+    /// stays blocked until the end, and that has to be read first (ADR 0005).
+    /// Every other removal is reversible, so it happens directly with ⌘Z as
+    /// the safety net instead of a dialog (ux-overhaul wireframes).
+    func requestWebsiteDeletion(
+        _ domain: Domain,
+        undoManager: UndoManager? = nil,
+        asOf now: Date = .now
+    ) {
         if let commitment = status.activeCommitment, commitment.scope.covers(domain) {
-            endTime = endTimeFormatter.text(
+            let endTime = endTimeFormatter.text(
                 for: commitment.projectedEndTime(asOf: now),
                 asOf: now
             )
+            pendingWebsiteDeletion = PendingWebsiteDeletion(
+                copy: WebsiteDeletionCopy(domain: domain, activeScopeEndTime: endTime)
+            )
+            return
         }
-        pendingWebsiteDeletion = PendingWebsiteDeletion(
-            copy: WebsiteDeletionCopy(domain: domain, activeScopeEndTime: endTime)
-        )
+        removeNow(domain, undoManager: undoManager)
+    }
+
+    /// The delete key over a multi-selection: reversible rows go directly (one
+    /// ⌘Z brings them all back); a row the running Commitment covers raises
+    /// its confirmation.
+    func removeSelectedWebsites(undoManager: UndoManager? = nil, asOf now: Date = .now) {
+        for domain in selectedDomains {
+            requestWebsiteDeletion(domain, undoManager: undoManager, asOf: now)
+        }
     }
 
     func cancelWebsiteDeletion() {
@@ -375,8 +393,40 @@ final class CollectionViewModel {
         guard let pending = pendingWebsiteDeletion else { return }
         store.deleteWebsite(pending.copy.domain)
         selectedDomains.remove(pending.copy.domain)
-        if highlightedDomain == pending.copy.domain { highlightedDomain = nil }
+        if highlightedDomain == pending.copy.domain { clearHighlight() }
         pendingWebsiteDeletion = nil
+    }
+
+    private func removeNow(_ domain: Domain, undoManager: UndoManager?) {
+        guard let website = store.website(for: domain) else { return }
+        store.deleteWebsite(domain)
+        selectedDomains.remove(domain)
+        if highlightedDomain == domain { clearHighlight() }
+        registerRestore(of: website, with: undoManager)
+    }
+
+    /// ⌘Z after a direct removal puts the website back, groups and all — and
+    /// registers the redo, so the pair keeps working in both directions.
+    private func registerRestore(of website: Website, with undoManager: UndoManager?) {
+        undoManager?.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated {
+                model.restore(website, undoManager: undoManager)
+            }
+        }
+        undoManager?.setActionName("Remove Website")
+    }
+
+    private func restore(_ website: Website, undoManager: UndoManager?) {
+        store.addWebsite(domain: website.domain)
+        for group in website.groups {
+            try? store.addWebsite(website.domain, toGroup: group)
+        }
+        undoManager?.registerUndo(withTarget: self) { model in
+            MainActor.assumeIsolated {
+                model.removeNow(website.domain, undoManager: undoManager)
+            }
+        }
+        undoManager?.setActionName("Remove Website")
     }
 
     // MARK: - Deleting a Group

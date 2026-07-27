@@ -302,23 +302,35 @@ struct CollectionViewModelTests {
 
     // MARK: - Deleting a Website
 
-    @Test func removingAWebsiteInIdleUsesTheSimpleConfirmation() {
+    /// A reversible removal gets no dialog at all — it happens directly, and
+    /// ⌘Z brings it back, groups and all (ux-overhaul wireframes, Dialogs).
+    @Test func removingAWebsiteInIdleIsDirectAndUndoable() throws {
         let store = SampleCollection.populatedStore()
         let viewModel = makeViewModel(store: store)
+        let groupsBefore = try #require(store.website(for: domain("reddit.com"))).groups
+        let undo = UndoManager()
+        undo.groupsByEvent = false
 
-        viewModel.requestWebsiteDeletion(domain("reddit.com"))
+        undo.beginUndoGrouping()
+        viewModel.requestWebsiteDeletion(domain("reddit.com"), undoManager: undo)
+        undo.endUndoGrouping()
 
-        #expect(viewModel.pendingWebsiteDeletion?.copy.isInActiveScope == false)
-
-        viewModel.confirmWebsiteDeletion()
-
+        #expect(viewModel.pendingWebsiteDeletion == nil, "no dialog for a reversible removal")
         #expect(store.website(for: domain("reddit.com")) == nil)
-        #expect(viewModel.pendingWebsiteDeletion == nil)
+        #expect(undo.canUndo)
+
+        undo.undo()
+
+        let restored = try #require(store.website(for: domain("reddit.com")))
+        #expect(restored.groups == groupsBefore)
+
+        undo.redo()
+        #expect(store.website(for: domain("reddit.com")) == nil)
     }
 
-    /// ADR 0005: the domain stays blocked until the End Time, and the dialog
-    /// says so.
-    @Test func removingAWebsiteInAnActiveScopeWarnsItStaysBlocked() {
+    /// ADR 0005: the domain stays blocked until the end, and the one removal
+    /// that asks is this one.
+    @Test func removingAWebsiteInAnActiveScopeAsksAndSaysItStaysBlocked() {
         let store = SampleCollection.populatedStore()
         let commitment = SampleCollection.commitment()
         let viewModel = makeViewModel(status: .active(commitment), store: store)
@@ -326,13 +338,18 @@ struct CollectionViewModelTests {
         viewModel.requestWebsiteDeletion(domain("reddit.com"))
 
         let copy = viewModel.pendingWebsiteDeletion?.copy
-        #expect(copy?.isInActiveScope == true)
-        #expect(copy?.warning?.contains("stays blocked until the End Time") == true)
+        #expect(copy?.body.contains("stays blocked until around ") == true)
+        #expect(store.website(for: domain("reddit.com")) != nil, "nothing removed before confirm")
+
+        viewModel.confirmWebsiteDeletion()
+
+        #expect(store.website(for: domain("reddit.com")) == nil)
+        #expect(viewModel.pendingWebsiteDeletion == nil)
     }
 
-    /// Coverage, not membership: a Scope holding `reddit.com` keeps
-    /// `old.reddit.com` blocked too.
-    @Test func aSubdomainCoveredByTheActiveScopeGetsTheSameWarning() {
+    /// Coverage, not membership: a running Commitment holding `reddit.com`
+    /// keeps `old.reddit.com` blocked too.
+    @Test func aSubdomainCoveredByTheActiveScopeGetsTheSameDialog() {
         let viewModel = makeViewModel(
             status: .active(SampleCollection.commitment()),
             store: SampleCollection.populatedStore()
@@ -340,18 +357,22 @@ struct CollectionViewModelTests {
 
         viewModel.requestWebsiteDeletion(domain("old.reddit.com"))
 
-        #expect(viewModel.pendingWebsiteDeletion?.copy.isInActiveScope == true)
+        #expect(viewModel.pendingWebsiteDeletion != nil)
     }
 
-    @Test func aWebsiteOutsideTheActiveScopeGetsTheSimpleConfirmation() {
+    /// A website the running Commitment does not cover is a reversible removal
+    /// even while one runs.
+    @Test func aWebsiteOutsideTheActiveScopeRemovesDirectly() {
+        let store = SampleCollection.populatedStore()
         let viewModel = makeViewModel(
             status: .active(SampleCollection.commitment()),
-            store: SampleCollection.populatedStore()
+            store: store
         )
 
         viewModel.requestWebsiteDeletion(domain("twitch.tv"))
 
-        #expect(viewModel.pendingWebsiteDeletion?.copy.isInActiveScope == false)
+        #expect(viewModel.pendingWebsiteDeletion == nil)
+        #expect(store.website(for: domain("twitch.tv")) == nil)
     }
 
     // MARK: - Deleting a Group

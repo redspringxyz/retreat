@@ -4,9 +4,10 @@ import Testing
 
 @testable import Retreat
 
-/// ADR 0003 and stories 14–16: deleting a Group removes a classification. The
-/// opt-in that also deletes Websites is unchecked, and Websites shared with
-/// another Group always survive — the dialog has to make that legible.
+/// ADR 0003 and stories 14–16: deleting a group removes a label. The opt-in
+/// that also deletes websites is unchecked, and websites shared with another
+/// group always survive — shown by the count in the checkbox label, not
+/// narrated (ux-overhaul wireframes, Dialogs).
 @MainActor
 struct GroupDeletionCopyTests {
     private let social = Group(name: "Social")
@@ -29,62 +30,46 @@ struct GroupDeletionCopyTests {
             website("bbc.com", [social, news]),
         ]
         return GroupDeletionCopy(
-            impact: GroupDeletionImpact(group: social, members: members),
-            allGroups: [social, news, video]
+            impact: GroupDeletionImpact(group: social, members: members)
         )
     }
 
     @Test func titleNamesTheGroup() {
-        #expect(wireframeCopy().title == "Delete the “Social” Group?")
+        #expect(wireframeCopy().title == "Delete “Social”?")
     }
 
     @Test func defaultBodySaysEveryWebsiteStays() {
         #expect(
             wireframeCopy().body(alsoDeletingExclusiveWebsites: false)
-                == "This removes the Group label. The 6 Websites in it stay in your collection "
-                + "and in All Websites."
+                == "Its 6 websites stay in your collection."
         )
     }
 
-    @Test func optInNamesTheExclusiveCountAndTheSharedSurvivors() {
+    /// The opt-in's count is what shows that shared websites survive — the
+    /// meta-commentary ("Unchecked by default…") is gone.
+    @Test func theOptInNamesTheExclusiveCount() {
         let copy = wireframeCopy()
 
-        #expect(
-            copy.optInLabel
-                == "Also delete the **2 Websites** that belong only to this Group."
-        )
-        #expect(
-            copy.optInDetail
-                == "The other 4 are shared with News/Video and will always survive."
-        )
-        #expect(copy.optInFootnote == "Unchecked by default — you opt in to deletion.")
-        #expect(copy.confirmButtonTitle == "Delete Group")
+        #expect(copy.optInLabel == "Also delete the 2 websites that are only in this group")
+        #expect(copy.confirmButtonTitle == "Delete")
     }
 
-    /// With the opt-in checked the body must name both halves of the split:
-    /// what is destroyed and what survives.
-    @Test func checkedBodyNamesWhatIsDeletedAndWhatSurvives() {
+    /// With the opt-in checked the body stays true: it describes the
+    /// survivors, and the checkbox already names what goes.
+    @Test func checkedBodyDescribesTheSurvivors() {
         #expect(
             wireframeCopy().body(alsoDeletingExclusiveWebsites: true)
-                == "This removes the Group label. It also deletes 2 Websites that belong only "
-                + "to it. The 4 Websites shared with other Groups stay in your collection and "
-                + "in All Websites."
+                == "The 4 websites shared with other groups stay in your collection."
         )
     }
 
     @Test func aGroupWithNoWebsitesOffersNoOptIn() {
         let copy = GroupDeletionCopy(
-            impact: GroupDeletionImpact(group: social, members: []),
-            allGroups: [social]
+            impact: GroupDeletionImpact(group: social, members: [])
         )
 
-        #expect(
-            copy.body(alsoDeletingExclusiveWebsites: false)
-                == "This removes the Group label. No Websites belong to it."
-        )
+        #expect(copy.body(alsoDeletingExclusiveWebsites: false) == "No websites belong to it.")
         #expect(copy.optInLabel == nil)
-        #expect(copy.optInDetail == nil)
-        #expect(copy.optInFootnote == nil)
     }
 
     @Test func aGroupWhoseWebsitesAreAllSharedOffersNoOptIn() {
@@ -92,15 +77,13 @@ struct GroupDeletionCopyTests {
             impact: GroupDeletionImpact(
                 group: social,
                 members: [website("youtube.com", [social, video])]
-            ),
-            allGroups: [social, news, video]
+            )
         )
 
         #expect(copy.optInLabel == nil)
         #expect(
             copy.body(alsoDeletingExclusiveWebsites: false)
-                == "This removes the Group label. The Website in it stays in your collection and "
-                + "in All Websites."
+                == "Its 1 website stays in your collection."
         )
     }
 
@@ -109,15 +92,12 @@ struct GroupDeletionCopyTests {
             impact: GroupDeletionImpact(
                 group: social,
                 members: [website("reddit.com", [social]), website("instagram.com", [social])]
-            ),
-            allGroups: [social]
+            )
         )
 
-        #expect(copy.optInDetail == nil)
         #expect(
             copy.body(alsoDeletingExclusiveWebsites: true)
-                == "This removes the Group label. It also deletes 2 Websites that belong only "
-                + "to it."
+                == "Its 2 websites will be deleted with it."
         )
     }
 
@@ -129,23 +109,13 @@ struct GroupDeletionCopyTests {
                     website("reddit.com", [social]),
                     website("youtube.com", [social, video]),
                 ]
-            ),
-            allGroups: [social, video]
+            )
         )
 
-        #expect(
-            copy.optInLabel
-                == "Also delete the **1 Website** that belongs only to this Group."
-        )
-        #expect(
-            copy.optInDetail
-                == "The other Website is shared with Video and will always survive."
-        )
+        #expect(copy.optInLabel == "Also delete the 1 website that is only in this group")
         #expect(
             copy.body(alsoDeletingExclusiveWebsites: true)
-                == "This removes the Group label. It also deletes 1 Website that belongs only "
-                + "to it. The Website shared with another Group stays in your collection and in "
-                + "All Websites."
+                == "The 1 website shared with other groups stays in your collection."
         )
     }
 }

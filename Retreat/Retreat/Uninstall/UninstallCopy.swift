@@ -48,7 +48,7 @@ enum UninstallCopy {
 
     static let settingsNote =
         "Uninstalling removes all of what Retreat installed on this Mac. While a Commitment is "
-        + "active, Retreat refuses to uninstall until the End Time."
+        + "active, Retreat refuses to uninstall until it ends."
 
     // MARK: - The refusal
 
@@ -65,7 +65,7 @@ enum UninstallCopy {
                 title: "Retreat can’t be uninstalled during a Commitment",
                 body: """
                     A Commitment is running, so Retreat keeps it going and won’t remove itself. \
-                    You can uninstall Retreat once the Commitment ends \
+                    You can uninstall once it ends \
                     (\(formatter.text(for: endsAt, asOf: now))). \
                     \(ProjectedEndTimeFormatter.poweredOffCaveat)
                     """,
@@ -91,8 +91,8 @@ enum UninstallCopy {
     static let prompt = UninstallPrompt(
         title: "Uninstall Retreat?",
         body: """
-            This removes what Retreat installed on this Mac and deletes your Websites and \
-            Groups. No Commitment is running, so nothing is cut short. You’ll move Retreat to \
+            This removes what Retreat installed on this Mac and deletes your websites and \
+            groups. No Commitment is running, so nothing is cut short. You’ll move Retreat to \
             the Trash at the end.
             """,
         confirmTitle: "Uninstall",
@@ -116,21 +116,21 @@ enum UninstallCopy {
 
         lines.append(
             outcome.systemExtensionProblem.map {
-                "Retreat’s system extension is still installed — \($0). "
+                "Website blocking is still installed — \($0). "
                     + "You can turn it off under Login Items & Extensions in System Settings."
-            } ?? "Retreat’s system extension has been turned off."
+            } ?? "Website blocking has been turned off."
         )
 
         lines.append(
             outcome.daemonProblem.map {
-                "Retreat’s background item is still registered — \($0)."
-            } ?? "Retreat’s background item has been removed."
+                "Background protection is still registered — \($0)."
+            } ?? "Background protection has been removed."
         )
 
         lines.append(
             outcome.collectionProblem.map {
-                "Your Websites and Groups are still on this Mac — \($0)."
-            } ?? "Your Websites and Groups have been deleted."
+                "Your websites and groups are still on this Mac — \($0)."
+            } ?? "Your websites and groups have been deleted."
         )
 
         lines.append(

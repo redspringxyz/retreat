@@ -173,11 +173,24 @@ struct UninstallDialogs: UninstallPresenting {
     func report(_ completion: UninstallCompletion) {
         let alert = NSAlert()
         alert.messageText = completion.title
-        alert.informativeText = "\(completion.body)\n\n\(completion.command)"
+        alert.informativeText = completion.body
         alert.addButton(withTitle: completion.copyCommandTitle)
         alert.addButton(withTitle: completion.doneTitle)
 
-        if alert.runModal() == .alertFirstButtonReturn {
+        // The Terminal step as a copyable field, not a line of prose
+        // (ux-overhaul wireframes, Dialogs).
+        let field = NSTextField(string: completion.command)
+        field.isEditable = false
+        field.isSelectable = true
+        field.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        field.lineBreakMode = .byTruncatingMiddle
+        field.frame = NSRect(x: 0, y: 0, width: 340, height: 22)
+        alert.accessoryView = field
+
+        // The dialog stays open after Copy: copying the command is not
+        // finishing the uninstall, and closing on it would lose the checklist
+        // the person is still following.
+        while alert.runModal() == .alertFirstButtonReturn {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(completion.command, forType: .string)
         }

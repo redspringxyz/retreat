@@ -50,21 +50,24 @@ enum QuitRetreat {
     }
 }
 
-/// The Dialogs wireframe's first dialog, word for word (ADR 0013, story 57;
-/// `Wireframes - Dialogs.dc.html` §1).
+/// The quit dialog's words (ADR 0013, story 57; ux-overhaul wireframes,
+/// Dialogs): two sentences, not a paragraph explaining logout, restart, and
+/// reopening.
 enum QuitCopy {
     static let title = "Quit Retreat?"
 
-    /// Says the two things ADR 0013 requires: enforcement runs to the End Time
+    /// Says the two things ADR 0013 requires: blocking runs to the end
     /// whatever happens to the app, and reopening brings the status back.
-    static let body = """
-        Your Commitment keeps running. Blocking continues until the End Time \
-        even with Retreat closed, logged out, or after a restart. Reopen any \
-        time to see status.
-        """
+    ///
+    /// - Parameter endTime: the projected end, already formatted (`"around
+    ///   4:30 PM"`), or `nil` when Retreat cannot name one.
+    static func body(endTime: String?) -> String {
+        let until = endTime ?? "your Commitment ends"
+        return "Blocking continues until \(until). Reopen any time to see status."
+    }
 
     static let keepOpen = "Keep Open"
-    static let quit = "Quit Retreat"
+    static let quit = "Quit"
 }
 
 /// The app's termination policy.
@@ -104,7 +107,9 @@ final class RetreatAppDelegate: NSObject, NSApplicationDelegate {
 
     /// Puts the confirmation on screen and answers whether to quit. Substituted
     /// in tests; there is no other way to keep a modal out of a test process.
-    var confirmQuit: @MainActor () -> Bool = QuitRetreat.runConfirmationAlert
+    var confirmQuit: @MainActor () -> Bool = {
+        QuitRetreat.runConfirmationAlert(status: RetreatAppDelegate.statusSource())
+    }
 
     func applicationShouldTerminate(
         _ application: NSApplication
@@ -172,14 +177,32 @@ extension QuitCause {
 }
 
 extension QuitRetreat {
+    /// The projected end for the quit dialog's sentence, or `nil` when the
+    /// status names none.
+    @MainActor
+    static func endTimeText(
+        for status: DaemonStatus?,
+        asOf now: Date = .now,
+        formatter: ProjectedEndTimeFormatter = ProjectedEndTimeFormatter()
+    ) -> String? {
+        guard let status,
+            let commitment = EnforcementStatus.describing(status, asOf: now).activeCommitment
+        else { return nil }
+        return formatter.text(for: commitment.projectedEndTime(asOf: now), asOf: now)
+    }
+
     /// The real confirmation. Modal and synchronous, because
     /// `applicationShouldTerminate(_:)` has to answer in place, and an
     /// asynchronous quit dialog is a quit that can be raced.
+    ///
+    /// Both buttons are reachable by keyboard (ux-overhaul wireframes):
+    /// Return keeps Retreat open, and Escape quits — the dialog informs, it
+    /// does not trap.
     @MainActor
-    static func runConfirmationAlert() -> Bool {
+    static func runConfirmationAlert(status: DaemonStatus? = nil) -> Bool {
         let alert = NSAlert()
         alert.messageText = QuitCopy.title
-        alert.informativeText = QuitCopy.body
+        alert.informativeText = QuitCopy.body(endTime: endTimeText(for: status))
         // "Keep Open" first, so it is the default button and Return keeps
         // Retreat where it is. Quitting during a Commitment is the deliberate
         // choice, not the reflex one.
@@ -188,10 +211,8 @@ extension QuitRetreat {
 
         // Said explicitly rather than left to AppKit's title-based defaults,
         // which look for a button called "Cancel" and find neither of these.
-        // Return keeps Retreat open; *no* keystroke quits, so neither a held
-        // Return nor a reflexive Escape can dismiss the sentence unread.
         alert.buttons[0].keyEquivalent = "\r"
-        alert.buttons[1].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\u{1b}"
 
         return alert.runModal() == .alertSecondButtonReturn
     }

@@ -108,7 +108,10 @@ struct CanonicalLanguageTests {
 
     /// The quit-during-a-Commitment confirmation (ticket 0014, ADR 0013).
     private func quitCopy() -> [String] {
-        [QuitCopy.title, QuitCopy.body, QuitCopy.keepOpen, QuitCopy.quit]
+        [
+            QuitCopy.title, QuitCopy.body(endTime: "around 4:30 PM"),
+            QuitCopy.body(endTime: nil), QuitCopy.keepOpen, QuitCopy.quit,
+        ]
     }
 
     /// The Degraded treatment, the setup gate and both notifications
@@ -234,25 +237,22 @@ struct CanonicalLanguageTests {
         let store = SampleCollection.populatedStore()
         return store.groups.flatMap { group -> [String] in
             guard let impact = try? store.deletionImpact(ofGroup: group.id) else { return [] }
-            let copy = GroupDeletionCopy(impact: impact, allGroups: store.groups)
+            let copy = GroupDeletionCopy(impact: impact)
             return [
                 copy.title,
                 copy.body(alsoDeletingExclusiveWebsites: false),
                 copy.body(alsoDeletingExclusiveWebsites: true),
                 copy.confirmButtonTitle,
-            ] + [copy.optInLabel, copy.optInDetail, copy.optInFootnote].compactMap { $0 }
+            ] + [copy.optInLabel].compactMap { $0 }
         }
     }
 
     private func websiteDeletionCopy() -> [String] {
-        [nil, "~4:30 PM"].flatMap { endTime -> [String] in
-            let copy = WebsiteDeletionCopy(
-                domain: Domain("reddit.com")!,
-                activeScopeEndTime: endTime
-            )
-            return [copy.title, copy.body, copy.confirmButtonTitle]
-                + [copy.warning].compactMap { $0 }
-        }
+        let copy = WebsiteDeletionCopy(
+            domain: Domain("reddit.com")!,
+            activeScopeEndTime: "around 4:30 PM"
+        )
+        return [copy.title, copy.body, copy.confirmButtonTitle]
     }
 
     private func additionCopy() -> [String] {

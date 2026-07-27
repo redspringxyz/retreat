@@ -1,43 +1,27 @@
 import Foundation
 import RetreatCore
 
-/// The words of the Remove Website confirmation, in its two variants
-/// (ADR 0005, story 17).
+/// The words of the remove-while-blocked confirmation (ADR 0005, story 17;
+/// ux-overhaul wireframes, Dialogs).
 ///
-/// The load-bearing variant is the second one: while a Commitment is running,
-/// removing a Website edits the collection for *future* Commitments and leaves
-/// the domain blocked until the End Time. Saying otherwise would create a false
-/// expectation, which is the one thing this dialog exists to prevent.
+/// This dialog exists for exactly one case: the domain is covered by the
+/// running Commitment, so removing it edits the collection for *future*
+/// Commitments and the domain stays blocked until the end. Saying otherwise
+/// would create a false expectation. Removals outside a running Commitment
+/// get no dialog at all — they are reversible, and ⌘Z is the safety net.
 struct WebsiteDeletionCopy: Hashable, Sendable {
     let domain: Domain
 
-    /// The projected End Time, already formatted (e.g. `"~4:30 PM"`), when the
-    /// domain is covered by an active Scope. `nil` in Idle.
-    let activeScopeEndTime: String?
+    /// The projected end, already formatted (e.g. `"around 4:30 PM"`).
+    let activeScopeEndTime: String
 
-    var isInActiveScope: Bool { activeScopeEndTime != nil }
+    var title: String { "Remove \(domain.name)?" }
 
-    var title: String {
-        isInActiveScope
-            ? "Remove \(domain.name) from your collection?"
-            : "Remove \(domain.name)?"
-    }
-
+    /// The load-bearing clause, bolded, in one sentence. Markdown.
     var body: String {
-        isInActiveScope
-            ? "It’s part of your current Commitment’s Scope."
-            : "It’ll be taken out of your collection and any Groups it belongs to. "
-                + "You can add it back any time."
+        "**It stays blocked until \(activeScopeEndTime)** — removing it changes future "
+            + "Commitments only."
     }
 
-    /// The amber caveat, present only in the active-Scope variant. Markdown.
-    var warning: String? {
-        guard let endTime = activeScopeEndTime else { return nil }
-        return "**It stays blocked until the End Time (\(endTime)).** Removing it edits your "
-            + "collection for future Commitments — it does not change the one running now."
-    }
-
-    var confirmButtonTitle: String {
-        isInActiveScope ? "Remove from collection" : "Remove Website"
-    }
+    var confirmButtonTitle: String { "Remove" }
 }

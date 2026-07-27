@@ -5,15 +5,9 @@ import Testing
 
 @testable import Retreat
 
-/// `Wireframes - Dialogs.dc.html` §5, and the one sentence this ticket had to
-/// change in it.
-///
-/// The wireframe says the update "will install automatically once the current
-/// one ends". The ticket's scope says the opposite in the same breath — "no
-/// auto-install mid-session surprise — user confirms" — and the two cannot both
-/// be printed. Retreat asks, so the copy says Retreat asks. Everything else in
-/// the dialog is the wireframe's: the title, the version, the reason, the End
-/// Time, the release-notes affordance and the single dismissal.
+/// The update-deferral dialog (ux-overhaul wireframes, Dialogs): "Update
+/// ready", two sentences, and a title that no longer promises an automatic
+/// install the body walks back.
 @MainActor
 struct UpdateCopyTests {
     private let update = StagedUpdate(version: "1.2")
@@ -30,22 +24,22 @@ struct UpdateCopyTests {
 
     @Test("The title is the wireframe's")
     func theTitleIsTheWireframes() {
-        #expect(UpdateCopy.deferredTitle == "Update ready — installs after your Commitment")
+        #expect(UpdateCopy.deferredTitle == "Update ready")
         #expect(deferredNotice().title == UpdateCopy.deferredTitle)
     }
 
-    /// The three things §5's body says: which version is on disk, that it is
-    /// staged rather than installed, and when it stops waiting.
-    @Test("The body names the version, the staging and the End Time")
+    /// The three things the body says: which version, when it installs, and
+    /// that Retreat asks first.
+    @Test("The body names the version, the end, and the ask")
     func theBodyNamesTheVersionTheStagingAndTheEndTime() {
         let body = deferredNotice().body
         let endTimeText = ProjectedEndTimeFormatter()
             .text(for: endTime, asOf: endTime.date.addingTimeInterval(-3600))
 
         #expect(body.contains("Retreat 1.2"))
-        #expect(body.contains("downloaded and ready"))
-        #expect(body.contains("Commitment"))
+        #expect(body.contains("after your Commitment ends"))
         #expect(body.contains(endTimeText))
+        #expect(body.contains("asks before restarting"))
     }
 
     /// The deviation, stated as a test so it cannot be quietly reverted to a
@@ -62,8 +56,8 @@ struct UpdateCopyTests {
     /// "install now" here, because the whole point is that there cannot be.
     @Test("The dialog offers acknowledgement and release notes, and nothing else")
     func theDialogOffersOnlyAcknowledgementAndReleaseNotes() {
-        #expect(UpdateCopy.acknowledge == "Got it")
-        #expect(UpdateCopy.releaseNotes == "Release notes")
+        #expect(UpdateCopy.acknowledge == "OK")
+        #expect(UpdateCopy.releaseNotes == "Release Notes")
 
         for line in UpdateCopy.everyLine {
             for verb in ["install now", "install anyway", "restart now", "skip", "end early"] {
@@ -95,7 +89,7 @@ struct UpdateCopyTests {
         let prompt = UpdateCopy.installPrompt(for: update)
 
         #expect(prompt.title.contains("1.2"))
-        #expect(prompt.body.contains("Commitment has ended"))
+        #expect(prompt.body.contains("Commitment ended"))
         #expect(prompt.confirmTitle == "Install and Restart")
         #expect(prompt.deferTitle == "Later")
     }

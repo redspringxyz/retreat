@@ -29,13 +29,9 @@ struct UpdateInstallPrompt: Hashable, Sendable {
 /// sweep and the "nothing here is a way out" sweeps can read all of it — the
 /// same arrangement ``SettingsCopy`` uses.
 ///
-/// **Sourced from `Wireframes - Dialogs.dc.html` §5, with one clause changed.**
-/// The wireframe says the update "will install automatically once the current
-/// one ends"; this ticket's scope says the opposite in the same breath — "no
-/// auto-install mid-session surprise — user confirms". Retreat asks, so the
-/// copy says Retreat asks. Everything else is the wireframe's: the title, the
-/// version, the reason, the End Time, the release-notes affordance and the
-/// single dismissal.
+/// The register is the redesign's (ux-overhaul wireframes, Dialogs): the title
+/// no longer promises an automatic install the body walks back, and the
+/// deferral is two sentences, not a paragraph.
 ///
 /// `@MainActor` is stated rather than inherited from the target's default
 /// isolation, because the toolchain that honours that setting is newer than the
@@ -44,16 +40,16 @@ struct UpdateInstallPrompt: Hashable, Sendable {
 enum UpdateCopy {
     // MARK: - Deferred during a Commitment
 
-    static let deferredTitle = "Update ready — installs after your Commitment"
+    static let deferredTitle = "Update ready"
 
-    static let acknowledge = "Got it"
+    static let acknowledge = "OK"
 
-    static let releaseNotes = "Release notes"
+    static let releaseNotes = "Release Notes"
 
     /// The dialog for an update that is on disk and waiting.
     ///
-    /// - Parameter asOf: the instant the End Time is projected from, so the
-    ///   dialog can say "~4:30 PM" today and "~Fri 3:00 PM" when the wait
+    /// - Parameter asOf: the instant the end is projected from, so the dialog
+    ///   can say "around 4:30 PM" today and "around Fri 3:00 PM" when the wait
     ///   crosses a day.
     static func deferralNotice(
         for update: StagedUpdate,
@@ -80,19 +76,18 @@ enum UpdateCopy {
         case .commitmentActive(let endsAt):
             let endTime = formatter.text(for: endsAt, asOf: now)
             return """
-                Retreat \(update.version) is downloaded and ready. To keep your Commitment \
-                intact, it installs once the current one ends (\(endTime)) — Retreat asks \
-                before it restarts.
+                Retreat \(update.version) will install after your Commitment ends \
+                (\(endTime)). Retreat asks before restarting.
                 """
 
         case .enforcementStateUnknown:
-            // No End Time is named, because Retreat does not have one. Saying
-            // "it installs after your Commitment" here would be a promise about
-            // a Commitment nobody has confirmed exists (ui-spec §2 principle 2).
+            // No end is named, because Retreat does not have one. Saying "it
+            // installs after your Commitment" here would be a promise about a
+            // Commitment nobody has confirmed exists.
             return """
-                Retreat \(update.version) is downloaded and ready. Retreat can’t confirm \
-                whether a Commitment is running right now, so it replaces nothing yet. It \
-                installs once Retreat can see that none is — and it asks before it restarts.
+                Retreat \(update.version) is downloaded and set aside. Retreat can’t confirm \
+                whether a Commitment is running right now, so it installs once it can see \
+                that none is — and it asks before restarting.
                 """
         }
     }
@@ -102,10 +97,8 @@ enum UpdateCopy {
     static func installPrompt(for update: StagedUpdate) -> UpdateInstallPrompt {
         UpdateInstallPrompt(
             title: "Install Retreat \(update.version)?",
-            body: """
-                Your Commitment has ended, so the update can be installed now. Retreat will \
-                restart to finish.
-                """,
+            body: "Your Commitment ended, so the update can go ahead. Retreat will "
+                + "restart to finish.",
             confirmTitle: "Install and Restart",
             deferTitle: "Later"
         )

@@ -6,6 +6,9 @@ import SwiftUI
 struct WebsiteListView: View {
     @Bindable var viewModel: CollectionViewModel
 
+    /// The window's undo stack: reversible removals get ⌘Z, not a dialog.
+    @Environment(\.undoManager) private var undoManager
+
     var body: some View {
         ScrollViewReader { proxy in
             List(selection: $viewModel.selectedDomains) {
@@ -17,8 +20,11 @@ struct WebsiteListView: View {
                         // a sidebar Group (App Map decision #5).
                         .draggable(website.domain.name)
                         .contextMenu {
-                            Button("Remove Website…") {
-                                viewModel.requestWebsiteDeletion(website.domain)
+                            Button("Remove") {
+                                viewModel.requestWebsiteDeletion(
+                                    website.domain,
+                                    undoManager: undoManager
+                                )
                             }
                         }
                 }
@@ -37,13 +43,10 @@ struct WebsiteListView: View {
                 withAnimation { viewModel.clearHighlight() }
             }
             .onDeleteCommand {
-                // One Website at a time: the confirmation names the domain and
-                // says whether it is in an active Scope.
-                if viewModel.selectedDomains.count == 1,
-                    let domain = viewModel.selectedDomains.first
-                {
-                    viewModel.requestWebsiteDeletion(domain)
-                }
+                // Multi-select works: reversible removals go together, one ⌘Z
+                // brings them all back; a row the running Commitment covers
+                // still gets its confirmation.
+                viewModel.removeSelectedWebsites(undoManager: undoManager)
             }
             .overlay {
                 if viewModel.visibleWebsites.isEmpty {
