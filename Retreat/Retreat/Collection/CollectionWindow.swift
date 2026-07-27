@@ -50,6 +50,12 @@ struct CollectionWindow: View {
             NavigationSplitView {
                 GroupSidebar(viewModel: viewModel)
                     .navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 300)
+                    // No show/hide-sidebar control: the sidebar is the window's
+                    // one navigation and it is always there, so the toggle would
+                    // only offer a way to lose it. Its absence is also what lets
+                    // the titlebar collapse to the narrow bar (the scene's
+                    // `.windowToolbarStyle(.unifiedCompact)`).
+                    .toolbar(removing: .sidebarToggle)
             } detail: {
                 VStack(spacing: 0) {
                     addWebsiteBar
