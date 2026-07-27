@@ -5,11 +5,12 @@ import Testing
 
 @testable import Retreat
 
-/// The four-beat flow as a state machine (ui-spec §8, ADR 0004/0005/0014).
+/// The two-screen flow as a state machine (ux-overhaul wireframes,
+/// ADR 0004/0005/0014).
 ///
 /// The acceptance criterion these tests exist for: it must be impossible to
-/// reach Confirm with an empty selection, a duration past 24 hours, or a
-/// readiness result that did not pass or is no longer current.
+/// begin with an empty selection, a duration past 24 hours, or a readiness
+/// result that did not pass or is no longer current.
 @MainActor
 struct ActivationFlowModelTests {
     // MARK: - Fixtures
@@ -55,110 +56,114 @@ struct ActivationFlowModelTests {
         )
     }
 
-    /// Walks the flow to the preview beat with a valid choice.
-    private func advancedToPreview(_ model: ActivationFlowModel) async {
+    /// Walks the flow to the review screen with a valid choice.
+    private func advancedToReview(_ model: ActivationFlowModel) async {
         model.selectionDraft.chooseAllWebsites()
-        model.continueFromWhat()
-        await model.continueFromDuration()
+        await model.continueToReview()
     }
 
-    // MARK: - Beat 1
+    // MARK: - Screen 1 · Choose
 
-    @Test func theFlowOpensOnBeatOneWithNothingChosen() {
+    @Test func theFlowOpensOnChooseWithNothingChosen() {
         let model = makeModel()
 
-        #expect(model.step == .chooseWhat)
-        #expect(model.canContinueFromWhat == false)
+        #expect(model.step == .choose)
+        #expect(model.canReview == false)
     }
 
-    @Test func beatOneWillNotAdvanceWithoutAChoice() {
+    @Test func chooseWillNotAdvanceWithoutAChoice() async {
         let model = makeModel()
 
-        model.continueFromWhat()
+        await model.continueToReview()
 
-        #expect(model.step == .chooseWhat)
+        #expect(model.step == .choose)
     }
 
-    @Test func choosingAllWebsitesUnblocksBeatOne() {
+    @Test func choosingAllWebsitesWithTheDefaultDurationUnblocksReview() async {
         let model = makeModel()
 
         model.selectionDraft.chooseAllWebsites()
 
-        #expect(model.canContinueFromWhat)
+        #expect(model.canReview)
         #expect(model.resolvedWebsiteCount == 3)
 
-        model.continueFromWhat()
-        #expect(model.step == .chooseDuration)
+        await model.continueToReview()
+        #expect(model.step == .review)
     }
 
     /// A Group with no Websites is a real choice that resolves to nothing.
-    /// Beat 1 says so rather than letting the flow walk into an empty Scope.
-    @Test func aChoiceThatResolvesToNoWebsitesCannotAdvanceAndSaysWhy() {
+    /// It cannot advance — the wireframes dim empty groups rather than
+    /// letting the flow walk into an empty Scope.
+    @Test func aChoiceThatResolvesToNoWebsitesCannotAdvance() async {
         let model = makeModel()
 
         model.selectionDraft.toggleGroup(hollow)
 
-        #expect(model.canContinueFromWhat == false)
-        #expect(model.whatBeatProblem == "The Groups you chose don’t contain any Websites yet.")
-
-        model.continueFromWhat()
-        #expect(model.step == .chooseWhat)
+        #expect(model.canReview == false)
+        await model.continueToReview()
+        #expect(model.step == .choose)
     }
 
-    // MARK: - Beat 2
-
-    @Test func beatTwoWillNotAdvanceOnADurationPastTwentyFourHours() async {
+    @Test func aDurationPastTwentyFourHoursCannotAdvance() async {
         let model = makeModel()
         model.selectionDraft.chooseAllWebsites()
-        model.continueFromWhat()
 
-        model.duration = DurationChoice(mode: .custom, customHours: 24, customMinutes: 1)
+        model.duration = DurationChoice(mode: .custom, customText: "24:01")
 
-        #expect(model.canContinueFromDuration == false)
-        await model.continueFromDuration()
-        #expect(model.step == .chooseDuration)
+        #expect(model.canReview == false)
+        await model.continueToReview()
+        #expect(model.step == .choose)
         #expect(model.proposal == nil)
     }
 
-    @Test func beatTwoWillNotAdvanceOnAZeroDuration() async {
+    @Test func aZeroDurationCannotAdvance() async {
         let model = makeModel()
         model.selectionDraft.chooseAllWebsites()
-        model.continueFromWhat()
 
-        model.duration = DurationChoice(mode: .custom, customHours: 0, customMinutes: 0)
+        model.duration = DurationChoice(mode: .custom, customText: "0:00")
 
-        #expect(model.canContinueFromDuration == false)
-        await model.continueFromDuration()
-        #expect(model.step == .chooseDuration)
+        #expect(model.canReview == false)
+        await model.continueToReview()
+        #expect(model.step == .choose)
     }
 
     @Test func goingBackKeepsWhatTheUserAlreadyChose() async {
         let model = makeModel()
         model.selectionDraft.chooseAllWebsites()
-        model.continueFromWhat()
         model.duration = DurationChoice(mode: .preset(.fourHours))
-        await model.continueFromDuration()
+        await model.continueToReview()
 
         model.goBack()
-        #expect(model.step == .chooseDuration)
+        #expect(model.step == .choose)
         #expect(model.duration.isChosen(.fourHours))
-
-        model.goBack()
-        #expect(model.step == .chooseWhat)
         #expect(model.selectionDraft.selection == .allWebsites)
     }
 
-    // MARK: - Beat 3
+    /// The footer's live consequence tracks the choice.
+    @Test func theChooseFooterStatesTheConsequenceLive() {
+        let model = makeModel()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        let formatter = ProjectedEndTimeFormatter(calendar: calendar)
 
-    @Test func thePreviewCarriesTheResolvedScopeAndTheProjectedEndTime() async throws {
+        #expect(model.chooseSummary(formatter: formatter) == nil)
+
+        model.selectionDraft.toggleGroup(social)
+        let summary = model.chooseSummary(formatter: formatter)
+        #expect(summary?.hasPrefix("2 websites · until around ") == true)
+    }
+
+    // MARK: - Screen 2 · Review
+
+    @Test func theReviewCarriesTheResolvedScopeAndTheProjectedEndTime() async throws {
         let clock = Clock()
         let model = makeModel(clock: clock)
         model.selectionDraft.toggleGroup(social)
-        model.continueFromWhat()
         model.duration = DurationChoice(mode: .preset(.twoHours))
-        await model.continueFromDuration()
+        await model.continueToReview()
 
-        #expect(model.step == .preview)
+        #expect(model.step == .review)
         let proposal = try #require(model.proposal)
         #expect(proposal.orderedDomains.map(\.name) == ["instagram.com", "reddit.com"])
         #expect(
@@ -167,9 +172,9 @@ struct ActivationFlowModelTests {
         )
     }
 
-    @Test func aReadyCheckLetsThePreviewOfferConfirmation() async {
+    @Test func aReadyCheckLetsTheReviewOfferBeginning() async {
         let model = makeModel(readiness: .ready)
-        await advancedToPreview(model)
+        await advancedToReview(model)
 
         #expect(model.isCheckingReadiness == false)
         #expect(model.canConfirm)
@@ -178,25 +183,16 @@ struct ActivationFlowModelTests {
     // MARK: - Refusal
 
     /// ADR 0014: a check that does not pass refuses activation. The flow lands
-    /// in its terminal refusal state instead of a warned-but-proceedable one.
+    /// in its refused state instead of a warned-but-proceedable one.
     @Test func aCheckThatDoesNotPassRefusesInsteadOfWarning() async {
         let model = makeModel(readiness: .notReady(.filterNotResponding))
-        await advancedToPreview(model)
+        await advancedToReview(model)
 
         #expect(model.step == .refused(ActivationRefusal(cause: .filterNotResponding)))
         #expect(model.canConfirm == false)
     }
 
-    @Test func confirmIsUnreachableFromARefusal() async {
-        let model = makeModel(readiness: .notReady(.enforcementUnproven))
-        await advancedToPreview(model)
-
-        model.continueToConfirm()
-
-        #expect(model.step == .refused(ActivationRefusal(cause: .enforcementUnproven)))
-    }
-
-    @Test func retryRechecksAndReturnsToThePreviewWhenItPasses() async {
+    @Test func retryRechecksAndReturnsToTheReviewWhenItPasses() async {
         let checker = SwitchableReadinessChecker(readiness: .notReady(.filterNotResponding))
         let model = ActivationFlowModel(
             websites: websites,
@@ -206,45 +202,47 @@ struct ActivationFlowModelTests {
             now: { Date(timeIntervalSinceReferenceDate: 800_000_000) }
         )
         model.selectionDraft.chooseAllWebsites()
-        model.continueFromWhat()
-        await model.continueFromDuration()
+        await model.continueToReview()
         #expect(model.step == .refused(ActivationRefusal(cause: .filterNotResponding)))
 
         checker.readiness = .ready
         await model.retry()
 
-        #expect(model.step == .preview)
+        #expect(model.step == .review)
         #expect(model.canConfirm)
     }
 
     @Test func aRefusalStartsNothing() async {
         let authority = StubCommitmentAuthorityClient()
         let model = makeModel(readiness: .notReady(.filterNotResponding), authority: authority)
-        await advancedToPreview(model)
+        await advancedToReview(model)
 
         await model.beginCommitment()
 
         #expect(authority.activationRequests.isEmpty)
     }
 
-    // MARK: - Beat 4
+    /// The refusal keeps the review's facts and offers the way back to the
+    /// choice — it is the review screen wearing its refused state, not a
+    /// dead end.
+    @Test func aRefusalKeepsTheProposalAndTheWayBack() async {
+        let model = makeModel(readiness: .notReady(.enforcementUnproven))
+        await advancedToReview(model)
 
-    @Test func confirmIsReachableOnlyWithAFreshPassingCheck() async {
-        let model = makeModel(readiness: .ready)
-        await advancedToPreview(model)
+        #expect(model.proposal != nil)
 
-        model.continueToConfirm()
-
-        #expect(model.step == .confirm)
+        model.goBack()
+        #expect(model.step == .choose)
     }
 
+    // MARK: - Begin
+
     /// A check Retreat established a while ago is a memory, not evidence.
-    /// The confirm beat stops permitting activation until it is re-established.
+    /// The review stops permitting activation until it is re-established.
     @Test func aStaleCheckWithdrawsConfirmation() async {
         let clock = Clock()
         let model = makeModel(readiness: .ready, clock: clock)
-        await advancedToPreview(model)
-        model.continueToConfirm()
+        await advancedToReview(model)
         #expect(model.canConfirm)
 
         clock.now = clock.now.addingTimeInterval(ReadinessResult.maximumAge + 1)
@@ -256,8 +254,7 @@ struct ActivationFlowModelTests {
         let clock = Clock()
         let authority = StubCommitmentAuthorityClient()
         let model = makeModel(readiness: .ready, authority: authority, clock: clock)
-        await advancedToPreview(model)
-        model.continueToConfirm()
+        await advancedToReview(model)
         clock.now = clock.now.addingTimeInterval(ReadinessResult.maximumAge + 1)
 
         await model.beginCommitment()
@@ -265,10 +262,10 @@ struct ActivationFlowModelTests {
         #expect(authority.activationRequests.isEmpty)
     }
 
-    /// A hold that lands on a gate that has closed must not look like nothing
+    /// A press that lands on a gate that has closed must not look like nothing
     /// happened: it re-establishes readiness, which either re-arms the control
     /// or refuses honestly.
-    @Test func aHoldOnAStaleCheckReEstablishesItRatherThanDoingNothing() async {
+    @Test func aPressOnAStaleCheckReEstablishesItRatherThanDoingNothing() async {
         let checker = SwitchableReadinessChecker(readiness: .ready)
         let clock = Clock()
         let authority = StubCommitmentAuthorityClient()
@@ -280,9 +277,7 @@ struct ActivationFlowModelTests {
             now: { clock.now }
         )
         model.selectionDraft.chooseAllWebsites()
-        model.continueFromWhat()
-        await model.continueFromDuration()
-        model.continueToConfirm()
+        await model.continueToReview()
 
         clock.now = clock.now.addingTimeInterval(ReadinessResult.maximumAge + 1)
         checker.readiness = .notReady(.filterNotResponding)
@@ -292,17 +287,17 @@ struct ActivationFlowModelTests {
         #expect(model.step == .refused(ActivationRefusal(cause: .filterNotResponding)))
     }
 
-    // MARK: - What the beats say about readiness
+    // MARK: - What the review says about readiness
 
     /// The readiness line is never blank. A result that aged out says so
-    /// rather than leaving a dead forward action unexplained (ui-spec §2).
+    /// rather than leaving a dead forward action unexplained.
     @Test func readinessIsAlwaysDescribedAsCheckingReadyOrExpired() async {
         let clock = Clock()
         let model = makeModel(readiness: .ready, clock: clock)
 
         #expect(model.readinessSummary == .expired)
 
-        await advancedToPreview(model)
+        await advancedToReview(model)
         #expect(model.readinessSummary == .ready)
 
         clock.now = clock.now.addingTimeInterval(ReadinessResult.maximumAge + 1)
@@ -310,21 +305,21 @@ struct ActivationFlowModelTests {
     }
 
     /// Every projection in the flow is taken from the flow's own clock, so the
-    /// preview, the confirm beat and the request all describe one instant.
-    @Test func theConfirmSummaryIsProjectedFromTheFlowsClock() async throws {
+    /// review and the request describe one instant.
+    @Test func theReviewSummaryIsProjectedFromTheFlowsClock() async throws {
         let clock = Clock()
         let model = makeModel(clock: clock)
         model.selectionDraft.chooseAllWebsites()
-        model.continueFromWhat()
         model.duration = DurationChoice(mode: .preset(.twoHours))
-        await model.continueFromDuration()
+        await model.continueToReview()
 
         #expect(model.projectedFrom == clock.now)
         let endTime = try #require(model.projectedEndTime())
         #expect(endTime == ProjectedEndTime(date: clock.now.addingTimeInterval(2 * 3600)))
 
         let summary = try #require(model.summary(formatter: ProjectedEndTimeFormatter()))
-        #expect(summary.headline == "Block 3 Websites for 2 hours.")
+        #expect(summary.headline == "Block 3 websites for 2 hours.")
+        #expect(summary.consequence.hasPrefix("Until around "))
     }
 
     @Test func beginningTheCommitmentSendsTheChoiceAndSnapshotToTheAuthority() async throws {
@@ -332,10 +327,8 @@ struct ActivationFlowModelTests {
         var outcome: ActivationFlowModel.Outcome?
         let model = makeModel(authority: authority) { outcome = $0 }
         model.selectionDraft.toggleGroup(social)
-        model.continueFromWhat()
         model.duration = DurationChoice(mode: .preset(.oneHour))
-        await model.continueFromDuration()
-        model.continueToConfirm()
+        await model.continueToReview()
 
         await model.beginCommitment()
 
@@ -352,7 +345,7 @@ struct ActivationFlowModelTests {
     }
 
     /// Story 30: a second Commitment is never created — the flow hands the
-    /// caller straight into strengthening the running one (ticket 0010).
+    /// caller straight into strengthening the running one.
     @Test func anAlreadyActiveCommitmentRoutesToStrengthening() async throws {
         let active = ActiveCommitmentStatus(
             activatedAt: .now,
@@ -368,8 +361,7 @@ struct ActivationFlowModelTests {
         )
         var outcome: ActivationFlowModel.Outcome?
         let model = makeModel(authority: authority) { outcome = $0 }
-        await advancedToPreview(model)
-        model.continueToConfirm()
+        await advancedToReview(model)
 
         await model.beginCommitment()
 
@@ -386,8 +378,7 @@ struct ActivationFlowModelTests {
         )
         var outcome: ActivationFlowModel.Outcome?
         let model = makeModel(authority: authority) { outcome = $0 }
-        await advancedToPreview(model)
-        model.continueToConfirm()
+        await advancedToReview(model)
 
         await model.beginCommitment()
 
@@ -395,24 +386,11 @@ struct ActivationFlowModelTests {
         #expect(outcome == nil)
     }
 
-    // MARK: - The rail
-
-    @Test func everyBeatKnowsItsNumberAndTheRefusalIsNotABeat() {
-        #expect(ActivationFlowModel.Step.chooseWhat.beatNumber == 1)
-        #expect(ActivationFlowModel.Step.chooseDuration.beatNumber == 2)
-        #expect(ActivationFlowModel.Step.preview.beatNumber == 3)
-        #expect(ActivationFlowModel.Step.confirm.beatNumber == 4)
-        #expect(
-            ActivationFlowModel.Step.refused(ActivationRefusal(cause: .unspecified)).beatNumber
-                == nil
-        )
-    }
-
     @Test func cancellingFinishesWithoutStartingAnything() async {
         let authority = StubCommitmentAuthorityClient()
         var outcome: ActivationFlowModel.Outcome?
         let model = makeModel(authority: authority) { outcome = $0 }
-        await advancedToPreview(model)
+        await advancedToReview(model)
 
         model.cancel()
 

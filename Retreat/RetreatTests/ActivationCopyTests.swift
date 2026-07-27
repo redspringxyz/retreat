@@ -4,9 +4,8 @@ import Testing
 
 @testable import Retreat
 
-/// The activation flow's copy: canonical terms, the one-way rules stated in
-/// full, and an End Time that is always presented as a projection
-/// (ui-spec §3, §8, App Map decision #3).
+/// The activation flow's copy (ux-overhaul wireframes): a plain headline, the
+/// one-way rule said once, and an end that is always presented as "around".
 @MainActor
 struct ActivationCopyTests {
     private let calendar: Calendar = {
@@ -38,14 +37,14 @@ struct ActivationCopyTests {
         )!
     }
 
-    @Test func theConfirmHeadlineNamesTheCountAndTheDuration() {
+    @Test func theReviewHeadlineNamesTheCountAndTheDuration() {
         let summary = ActivationSummary.describing(
             proposal(websiteCount: 14, hours: 2),
             asOf: date("2026-07-25T14:00:00Z"),
             formatter: ProjectedEndTimeFormatter(calendar: calendar)
         )
 
-        #expect(summary.headline == "Block 14 Websites for 2 hours.")
+        #expect(summary.headline == "Block 14 websites for 2 hours.")
     }
 
     @Test func aSingleWebsiteIsNotPluralized() {
@@ -55,44 +54,42 @@ struct ActivationCopyTests {
             formatter: ProjectedEndTimeFormatter(calendar: calendar)
         )
 
-        #expect(summary.headline == "Block 1 Website for 1 hour.")
+        #expect(summary.headline == "Block 1 website for 1 hour.")
     }
 
-    /// The End Time is never printed as a plain instant: tilde, and the quiet
-    /// "projected" qualifier, everywhere it appears.
-    @Test func theConfirmBeatPresentsTheEndTimeAsAProjection() {
+    /// The end is never printed as a plain instant: "around", everywhere it
+    /// appears — the why lives behind the one ⓘ.
+    @Test func theReviewPresentsTheEndAsAProjection() {
         let summary = ActivationSummary.describing(
             proposal(websiteCount: 3, hours: 2),
             asOf: date("2026-07-25T14:00:00Z"),
             formatter: ProjectedEndTimeFormatter(calendar: calendar)
         )
 
-        #expect(
-            normalizingSpaces(summary.consequence)
-                == "Ends ~4:00 PM (projected). You won’t be able to stop or shorten this."
-        )
+        #expect(normalizingSpaces(summary.consequence) == "Until around 4:00 PM.")
     }
 
-    /// ui-spec §8: the preview states the one-way rules in both directions —
-    /// what the user can still do, and what they can never do.
-    @Test func theOneWayRulesAreStatedInBothDirections() {
-        #expect(ActivationCopy.oneWayPermitted.contains("add Websites and Groups"))
-        #expect(ActivationCopy.oneWayPermitted.contains("extend up to 24 hours"))
-        #expect(ActivationCopy.oneWayForbidden.contains("cannot stop early"))
-        #expect(ActivationCopy.oneWayForbidden.contains("shorten"))
-        #expect(ActivationCopy.oneWayForbidden.contains("remove"))
+    /// The one-way rule is said once, on the review screen, and says both what
+    /// can grow and what can never happen.
+    @Test func theOneWayRuleSaysBothDirectionsInOneSentence() {
+        #expect(ActivationCopy.oneWayNote.contains("can grow"))
+        #expect(ActivationCopy.oneWayNote.contains("more websites, more time"))
+        #expect(ActivationCopy.oneWayNote.contains("stopped early"))
+        #expect(ActivationCopy.oneWayNote.contains("shortened"))
+        #expect(ActivationCopy.oneWayNote.contains("narrowed"))
     }
 
     /// ADR 0004: no pause, cancel, exception or emergency release exists —
     /// not even as a phrase suggesting one might.
-    @Test func noBeatOffersAWayOutOfARunningCommitment() {
+    @Test func noScreenOffersAWayOutOfARunningCommitment() {
         let corpus = [
-            ActivationCopy.whatTitle, ActivationCopy.whatSubtitle,
-            ActivationCopy.durationTitle, ActivationCopy.durationSubtitle,
-            ActivationCopy.previewTitle, ActivationCopy.oneWayHeading,
-            ActivationCopy.oneWayPermitted, ActivationCopy.oneWayForbidden,
-            ActivationCopy.holdTitle, ActivationCopy.holdInstruction,
-            ActivationCopy.lastStep,
+            ActivationCopy.windowTitle, ActivationCopy.blockHeading,
+            ActivationCopy.allWebsites, ActivationCopy.forHeading,
+            ActivationCopy.customDuration, ActivationCopy.reviewTitle,
+            ActivationCopy.oneWayNote, ActivationCopy.readinessChecking,
+            ActivationCopy.readinessReady, ActivationCopy.readinessExpired,
+            ActivationCopy.beginTitle, ActivationCopy.startingCommitment,
+            ActivationCopy.refusalDetailsHandle, ActivationCopy.tryAgainTitle,
         ].joined(separator: " ")
 
         for phrase in ["pause", "emergency", "unblock", "exception", "release early"] {
@@ -101,9 +98,9 @@ struct ActivationCopyTests {
         }
     }
 
-    /// The confirm beat's sentence is assembled from the shared copy, not
-    /// written out a second time.
-    @Test func theConfirmSentencesComeFromTheSharedCopy() {
+    /// The review's sentences are assembled from the shared copy, not written
+    /// out a second time.
+    @Test func theReviewSentencesComeFromTheSharedCopy() {
         let summary = ActivationSummary.describing(
             proposal(websiteCount: 5, hours: 3),
             asOf: date("2026-07-25T14:00:00Z"),
@@ -112,9 +109,8 @@ struct ActivationCopyTests {
 
         #expect(
             summary.headline
-                == ActivationCopy.confirmHeadline(websites: "5 Websites", duration: "3 hours")
+                == ActivationCopy.reviewHeadline(websites: "5 websites", duration: "3 hours")
         )
-        #expect(summary.consequence.hasSuffix(ActivationCopy.confirmConsequence))
     }
 
     /// Readiness has three things to say, and none of them is silence.
@@ -125,11 +121,9 @@ struct ActivationCopyTests {
         #expect(ActivationCopy.readinessExpired != ActivationCopy.readinessReady)
     }
 
-    /// The hold instruction has to say what the gesture is, or the control is
-    /// just an unresponsive button.
-    @Test func theHoldIsExplainedWhereItIsPerformed() {
-        #expect(ActivationCopy.holdInstruction.contains("1.5 seconds"))
-        #expect(ActivationCopy.holdInstruction.contains("releasing cancels"))
-        #expect(ActivationCopy.holdAccessibilityHint.contains("hold"))
+    /// The confirm is a plain default button — no hold control, no ceremony
+    /// device in the words either.
+    @Test func theConfirmIsAPlainButton() {
+        #expect(ActivationCopy.beginTitle == "Begin Commitment")
     }
 }

@@ -4,8 +4,8 @@ import Testing
 
 @testable import Retreat
 
-/// Design decision #3 / ADR 0015: an End Time is a projection, so it is printed
-/// with a leading tilde and gains a weekday once it is not today.
+/// ADR 0015: a projected end is a projection, so it is printed as "around" and
+/// gains a weekday once it is not today.
 @MainActor
 struct ProjectedEndTimeFormatterTests {
     private let calendar: Calendar = {
@@ -28,13 +28,13 @@ struct ProjectedEndTimeFormatterTests {
             .replacingOccurrences(of: "\u{00A0}", with: " ")
     }
 
-    @Test func todayShowsTheTimeAloneWithATilde() {
+    @Test func todayShowsTheTimeAloneAsAround() {
         let formatter = ProjectedEndTimeFormatter(calendar: calendar)
         let end = ProjectedEndTime(date: date("2026-07-25T16:30:00Z"))
 
         let text = formatter.text(for: end, asOf: date("2026-07-25T09:00:00Z"))
 
-        #expect(normalizingSpaces(text) == "~4:30 PM")
+        #expect(normalizingSpaces(text) == "around 4:30 PM")
     }
 
     @Test func anotherDayGainsItsWeekday() {
@@ -43,11 +43,10 @@ struct ProjectedEndTimeFormatterTests {
 
         let text = formatter.text(for: end, asOf: date("2026-07-25T09:00:00Z"))
 
-        #expect(normalizingSpaces(text) == "~Fri 3:00 PM")
+        #expect(normalizingSpaces(text) == "around Fri 3:00 PM")
     }
 
-    @Test func theQualifierAndCaveatAreTheCommittedCopy() {
-        #expect(ProjectedEndTimeFormatter.projectedQualifier == "projected")
+    @Test func theCaveatIsTheCommittedCopy() {
         #expect(ProjectedEndTimeFormatter.poweredOffCaveat.contains("shut down"))
         #expect(ProjectedEndTimeFormatter.poweredOffCaveat.contains("can move later"))
     }

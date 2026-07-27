@@ -182,21 +182,14 @@ struct CanonicalLanguageTests {
 
     private func activationCopy() -> [String] {
         var lines = [
-            ActivationCopy.whatTitle, ActivationCopy.whatSubtitle, ActivationCopy.allWebsites,
-            ActivationCopy.orSelectGroups, ActivationCopy.durationTitle,
-            ActivationCopy.durationSubtitle, ActivationCopy.customDuration,
-            ActivationCopy.previewTitle, ActivationCopy.durationHeading,
-            ActivationCopy.endTimeHeading, ActivationCopy.scopeHeading,
-            ActivationCopy.oneWayHeading, ActivationCopy.oneWayPermitted,
-            ActivationCopy.oneWayForbidden, ActivationCopy.readinessChecking,
+            ActivationCopy.windowTitle, ActivationCopy.blockHeading,
+            ActivationCopy.allWebsites, ActivationCopy.forHeading,
+            ActivationCopy.customDuration, ActivationCopy.reviewTitle,
+            ActivationCopy.oneWayNote, ActivationCopy.readinessChecking,
             ActivationCopy.readinessReady, ActivationCopy.readinessExpired,
-            ActivationCopy.confirmConsequence, ActivationCopy.reviewAndConfirm,
-            ActivationCopy.confirmWindowTitle, ActivationCopy.lastStep,
-            ActivationCopy.holdTitle, ActivationCopy.holdInstruction,
-            ActivationCopy.holdAccessibilityHint, ActivationCopy.backToPreview,
-            ActivationCopy.startingCommitment, ActivationCopy.windowTitle,
+            ActivationCopy.beginTitle, ActivationCopy.startingCommitment,
+            ActivationCopy.refusalDetailsHandle, ActivationCopy.tryAgainTitle,
             ActivationCopy.continueTitle, ActivationCopy.backTitle, ActivationCopy.cancelTitle,
-            ActivationCopy.stepIndicator(3),
         ]
 
         let proposal = ActivationProposal(
@@ -210,28 +203,11 @@ struct CanonicalLanguageTests {
         lines.append(contentsOf: DurationPreset.allCases.map(\.title))
         lines.append(
             contentsOf: [
-                DurationChoice(mode: .custom, customHours: 0, customMinutes: 0).problem,
-                DurationChoice(mode: .custom, customHours: 24, customMinutes: 59).problem,
+                DurationChoice(mode: .custom, customText: "0:00").problem,
+                DurationChoice(mode: .custom, customText: "25:00").problem,
+                DurationChoice(mode: .custom, customText: "soon").problem,
             ].compactMap { $0 }
         )
-
-        let model = ActivationFlowModel(
-            websites: [],
-            groups: [],
-            authority: StubCommitmentAuthorityClient(),
-            readinessChecker: StubEnforcementReadinessChecker()
-        )
-        model.selectionDraft.chooseAllWebsites()
-        lines.append(contentsOf: [model.whatBeatProblem].compactMap { $0 })
-
-        let grouped = ActivationFlowModel(
-            websites: [],
-            groups: [Group(name: "Social")],
-            authority: StubCommitmentAuthorityClient(),
-            readinessChecker: StubEnforcementReadinessChecker()
-        )
-        grouped.selectionDraft.toggleGroup(grouped.groups[0].id)
-        lines.append(contentsOf: [grouped.whatBeatProblem].compactMap { $0 })
 
         return lines
     }
@@ -239,8 +215,7 @@ struct CanonicalLanguageTests {
     private func refusalCopy() -> [String] {
         ActivationRefusalCause.allSampleCauses.flatMap { cause -> [String] in
             let refusal = ActivationRefusal(cause: cause)
-            return [refusal.title, refusal.body, refusal.causeHeading, refusal.causeDetail,
-                refusal.retryTitle]
+            return [refusal.headline, refusal.causeDetail, refusal.retryTitle]
         }
     }
 

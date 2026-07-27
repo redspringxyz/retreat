@@ -169,23 +169,23 @@ struct ActiveCommitmentModelTests {
         #expect(model.endTimeText == atPush)
     }
 
-    /// The tilde and the qualifier belong to the projection. The remaining
-    /// duration is the firm number, and the two facts beside it — when the
-    /// Commitment started, and where the 24-hour boundary sits — cannot move
-    /// either, so none of the three hedges (App Map decision #3, ADR 0004).
+    /// "Around" belongs to the projection. The remaining duration is the firm
+    /// number, and the two facts beside it — when the Commitment started, and
+    /// where the 24-hour boundary sits — cannot move either, so none of the
+    /// three hedges (ADR 0004).
     @Test func onlyTheEndTimeIsHedged() throws {
         let (model, _, _) = makeModel()
         model.apply(activeStatus(remaining: 90 * 60))
 
         let endTime = try #require(model.endTimeText)
-        #expect(endTime.hasPrefix("~"))
-        #expect(model.remainingText.contains("~") == false)
+        #expect(endTime.hasPrefix("around "))
+        #expect(model.remainingText.contains("around") == false)
 
         let started = try #require(model.startedText)
-        #expect(started.contains("~") == false)
+        #expect(started.contains("around") == false)
 
         let boundary = try #require(model.boundaryText)
-        #expect(boundary.contains("~") == false)
+        #expect(boundary.contains("around") == false)
     }
 
     // MARK: - A projection that moved later (ADR 0015, story 46)

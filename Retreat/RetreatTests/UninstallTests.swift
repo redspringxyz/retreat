@@ -137,7 +137,7 @@ struct UninstallTests {
         #expect(refusal.body.contains("Commitment"))
         // The honest half: it says when removal becomes available, and the
         // End Time is shown as the projection it is (ADR 0015).
-        #expect(refusal.body.contains("~"))
+        #expect(refusal.body.contains("around "))
     }
 
     /// A Degraded Commitment is still a Commitment being retried until its End
@@ -162,7 +162,7 @@ struct UninstallTests {
 
         #expect(!harness.touchedAnything)
         let refusal = try #require(harness.dialogs.refusals.first)
-        #expect(!refusal.body.contains("~"), "no End Time may be named for a Commitment unseen")
+        #expect(!refusal.body.contains("around "), "no end may be named for a Commitment unseen")
     }
 
     /// Issue #76's shape, in the app: the daemon took the question and answered
@@ -177,7 +177,7 @@ struct UninstallTests {
 
         #expect(!harness.touchedAnything)
         let refusal = try #require(harness.dialogs.refusals.first)
-        #expect(!refusal.body.contains("~"), "no End Time may be named for a Commitment unseen")
+        #expect(!refusal.body.contains("around "), "no end may be named for a Commitment unseen")
     }
 
     /// The gap a single check would leave: a dialog stays open for as long as a

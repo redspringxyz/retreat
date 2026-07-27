@@ -305,7 +305,7 @@ struct AddGroupsToScopeView: View {
             }
             .toggleStyle(.checkbox)
 
-            Text(ActivationCopy.orSelectGroups)
+            Text("or select groups")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.tertiary)
 
@@ -450,9 +450,6 @@ struct ExtendEndTimeView: View {
                 HStack(spacing: 5) {
                     Text(text)
                         .font(.system(size: 18, weight: .bold))
-                    Text("(\(ProjectedEndTimeFormatter.projectedQualifier))")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
                     Image(systemName: "info.circle")
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)

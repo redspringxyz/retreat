@@ -247,7 +247,7 @@ struct UpdateControllerTests {
 
         #expect(harness.notices.notices.count == 2)
         let second = try #require(harness.notices.notices.last)
-        #expect(second.body.contains("~"))
+        #expect(second.body.contains("around "))
     }
 
     /// A decline is spent on the offer it answered. When the updater raises the
@@ -294,7 +294,7 @@ struct UpdateControllerTests {
 
         let notice = try #require(harness.notices.notices.first)
         #expect(notice.body.contains("1.2"))
-        #expect(notice.body.contains("~") == false)
+        #expect(notice.body.contains("around ") == false)
         #expect(notice.body.contains("Commitment"))
     }
 

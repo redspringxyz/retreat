@@ -67,12 +67,13 @@ nonisolated extension ActivationRefusalCause {
     }
 }
 
-/// The terminal state of a refused activation (Hard States wireframe C1,
-/// ADR 0014, story 26).
+/// A refused activation, shown inline on the review screen (ux-overhaul
+/// wireframes; ADR 0014, story 26).
 ///
-/// Refused, not "offered with a warning": this value carries a title, a body
-/// that says nothing started, the named cause, and a Retry. It has no field
-/// that could render a proceed-anyway control, because no such control exists.
+/// Refused, not "offered with a warning": this value carries one plain
+/// sentence saying nothing started, the named cause behind a disclosure, and
+/// a Try Again. It has no field that could render a proceed-anyway control,
+/// because no such control exists.
 ///
 /// `nonisolated` so the nonisolated ``DaemonEnforcementReadinessChecker`` can
 /// build one; nothing here needs an actor.
@@ -106,55 +107,58 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
         }
     }
 
-    var title: String { "Can’t start right now." }
-
-    var body: String {
-        "Retreat checks that blocking works before every Commitment. This check didn’t pass, "
-            + "so nothing has started — your Websites are still available."
+    /// The one plain sentence the review screen shows in place of its
+    /// readiness line. Nothing started, and it says so.
+    var headline: String {
+        switch cause {
+        case .scopeResolvedEmpty:
+            "What you chose doesn’t contain any websites right now, so nothing started."
+        default:
+            "Retreat couldn’t verify blocking, so nothing started."
+        }
     }
 
-    var causeHeading: String { "What didn’t pass" }
-
-    /// Always says something. When Retreat cannot attribute the cause it
-    /// admits that rather than inventing one (ui-spec §2).
+    /// The named cause, behind the details disclosure. Always says something —
+    /// when Retreat cannot attribute the cause it admits that rather than
+    /// inventing one.
     var causeDetail: String {
         switch cause {
         case .privilegedComponentsNotApproved:
             "Retreat isn’t approved in System Settings yet."
         case .filterNotResponding:
-            "The part of Retreat that blocks Websites didn’t respond. It may be restarting "
+            "The part of Retreat that blocks websites didn’t respond. It may be restarting "
                 + "after a macOS update."
         case .enforcementUnproven:
             "Retreat couldn’t confirm that blocking works on this network right now."
         case .daemonUnavailable:
-            "Retreat couldn’t reach the part of it that holds Commitments."
+            "Retreat couldn’t reach its background protection — the part that keeps a "
+                + "Commitment running."
         case .daemonApprovedButNotRunning:
             // Says the two things it has established, what Retreat already
             // tried on its own (issue #93's automatic re-bootstrap), and then
             // hedges the one thing it has not: the app cannot read macOS's
-            // record of the background item, so "needs a fresh start" is
-            // offered as the usual reason, never as a finding (ui-spec §2).
-            "macOS reports Retreat’s background item as approved, and Retreat’s own copy of it is "
-                + "in place — and nothing answered, even after Retreat tried re-registering it. "
-                + "Usually that means macOS’s record of it needs a fresh start: switching Retreat "
-                + "off and on under Login Items & Extensions is the lightest way to give it one, "
-                + "and installing Retreat again is the surest."
+            // record of the registration, so "needs a fresh start" is offered
+            // as the usual reason, never as a finding.
+            "macOS reports Retreat’s background protection as approved, and Retreat’s own copy "
+                + "of it is in place — and nothing answered, even after Retreat tried "
+                + "re-registering it. Usually that means macOS’s record of it needs a fresh "
+                + "start: switching Retreat off and on under Login Items & Extensions is the "
+                + "lightest way to give it one, and installing Retreat again is the surest."
         case .daemonDidNotAnswer:
-            "The part of Retreat that holds Commitments took the request and didn’t answer, so "
-                + "nothing has started."
+            "Background protection took the request and didn’t answer, so nothing has started."
         case .connectionNotAuthorized:
             "Retreat couldn’t confirm it was talking to its own genuine components, so it "
                 + "didn’t hand over the Commitment."
         case .scopeResolvedEmpty:
-            "What you chose doesn’t contain any Websites right now."
+            "Remove and re-make the choice, or add websites to the groups you chose."
         case .unspecified:
-            "Retreat can’t name the cause this time. Retry, and if it keeps happening, check "
-                + "that Retreat is still approved in System Settings."
+            "Retreat can’t name the cause this time. Try again, and if it keeps happening, "
+                + "check that Retreat is still allowed in System Settings."
         }
     }
 
     /// The only action offered. There is no second, weaker one.
-    var retryTitle: String { "Retry" }
+    var retryTitle: String { ActivationCopy.tryAgainTitle }
 }
 
 #if DEBUG

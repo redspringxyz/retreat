@@ -65,7 +65,7 @@ struct EnforcementRibbonTests {
         #expect(ribbon.tone == .active)
         #expect(ribbon.label == "Commitment active")
         #expect(
-            normalizingSpaces(ribbon.detail) == "Blocking verified. Ends ~3:30 PM (projected)."
+            normalizingSpaces(ribbon.detail) == "Blocking verified. Ends around 3:30 PM."
         )
     }
 

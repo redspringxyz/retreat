@@ -1,13 +1,15 @@
 import Foundation
 import RetreatCore
 
-/// Renders an End Time as the projection it is: a leading tilde, and the
-/// weekday whenever the projection is not today (App Map decision #3, ADR 0015).
+/// Renders a projected end as the projection it is: "around 4:30 PM", with the
+/// weekday whenever the projection is not today (ADR 0015).
 ///
-/// The tilde is not decoration. Powered-off time does not consume a
+/// The "around" is not decoration. Powered-off time does not consume a
 /// Commitment's remaining duration, so the clock time can move later; the
-/// remaining *duration* is the firm number. Every surface that prints an End
-/// Time goes through here so none of them can accidentally promise an instant.
+/// remaining *duration* is the firm number. Every surface that prints an end
+/// time goes through here so none of them can accidentally promise an instant,
+/// and the why lives behind one ⓘ (``poweredOffCaveat``) rather than as a
+/// "(projected)" qualifier repeated beside every mention.
 struct ProjectedEndTimeFormatter: Sendable {
     private let calendar: Calendar
 
@@ -18,9 +20,9 @@ struct ProjectedEndTimeFormatter: Sendable {
         self.calendar = calendar
     }
 
-    /// `"~4:30 PM"` today, `"~Fri 3:00 PM"` on another day.
+    /// `"around 4:30 PM"` today, `"around Fri 3:00 PM"` on another day.
     func text(for endTime: ProjectedEndTime, asOf now: Date = .now) -> String {
-        "~" + text(forInstant: endTime.date, asOf: now)
+        "around " + text(forInstant: endTime.date, asOf: now)
     }
 
     /// The same clock time **without** the tilde, for instants that are facts
@@ -41,12 +43,9 @@ struct ProjectedEndTimeFormatter: Sendable {
         return time
     }
 
-    /// The quiet qualifier that accompanies an End Time.
-    static let projectedQualifier = "projected"
-
-    /// Why an End Time can move later, for the info affordance beside it.
+    /// Why the end can move later, for the one ⓘ beside it.
     static let poweredOffCaveat =
-        "Time while your Mac is shut down doesn’t count, so the End Time can move later."
+        "Time while your Mac is shut down doesn’t count, so the end can move later."
 
     private func formatter(template: String) -> DateFormatter {
         let formatter = DateFormatter()

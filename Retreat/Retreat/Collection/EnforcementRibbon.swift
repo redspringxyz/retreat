@@ -72,7 +72,7 @@ struct EnforcementRibbon: Hashable, Sendable {
                     label: "Commitment active",
                     detail: "Blocking verified. Ends "
                         + formatter.text(for: commitment.projectedEndTime(asOf: now), asOf: now)
-                        + " (\(ProjectedEndTimeFormatter.projectedQualifier)).",
+                        + ".",
                     namesAnEndTime: true
                 )
             case .degraded:

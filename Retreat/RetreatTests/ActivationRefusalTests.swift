@@ -6,19 +6,18 @@ import Testing
 @testable import Retreat
 
 /// ADR 0014 and story 26: when the pre-activation check does not pass,
-/// activation is **refused** — not offered with a warning. The refusal names
-/// the cause when Retreat knows it, reassures that nothing started, and offers
-/// Retry and nothing else.
+/// activation is **refused** — not offered with a warning. The refusal is one
+/// plain sentence saying nothing started, with the named cause behind a
+/// disclosure and Try Again as the only forward action.
 @MainActor
 struct ActivationRefusalTests {
-    @Test func everyRefusalSaysNothingStartedAndOffersOnlyRetry() {
+    @Test func everyRefusalSaysNothingStartedAndOffersOnlyTryAgain() {
         for cause in ActivationRefusalCause.allSampleCauses {
             let refusal = ActivationRefusal(cause: cause)
 
-            #expect(refusal.title == "Can’t start right now.")
-            #expect(refusal.body.contains("nothing has started"))
-            #expect(refusal.body.contains("your Websites are still available"))
-            #expect(refusal.retryTitle == "Retry")
+            #expect(refusal.headline.contains("nothing started"))
+            #expect(!refusal.causeDetail.isEmpty)
+            #expect(refusal.retryTitle == "Try Again")
         }
     }
 
@@ -27,7 +26,7 @@ struct ActivationRefusalTests {
     @Test func noRefusalHintsAtProceedingAnyway() {
         for cause in ActivationRefusalCause.allSampleCauses {
             let refusal = ActivationRefusal(cause: cause)
-            let copy = [refusal.title, refusal.body, refusal.causeHeading, refusal.causeDetail]
+            let copy = [refusal.headline, refusal.causeDetail]
                 .joined(separator: " ")
 
             // Whole words: "enforcement" is not a hint at "force".
@@ -48,7 +47,7 @@ struct ActivationRefusalTests {
     @Test func aKnownCauseIsNamed() {
         #expect(
             ActivationRefusal(cause: .filterNotResponding).causeDetail
-                == "The part of Retreat that blocks Websites didn’t respond. It may be "
+                == "The part of Retreat that blocks websites didn’t respond. It may be "
                 + "restarting after a macOS update."
         )
         #expect(
@@ -56,8 +55,8 @@ struct ActivationRefusalTests {
                 == "Retreat isn’t approved in System Settings yet."
         )
         #expect(
-            ActivationRefusal(cause: .scopeResolvedEmpty).causeDetail
-                == "What you chose doesn’t contain any Websites right now."
+            ActivationRefusal(cause: .scopeResolvedEmpty).headline
+                == "What you chose doesn’t contain any websites right now, so nothing started."
         )
     }
 
@@ -97,6 +96,15 @@ struct ActivationRefusalTests {
         #expect(refusal.causeDetail.contains("didn’t answer"))
         #expect(!refusal.causeDetail.contains("couldn’t reach"))
         #expect(refusal.causeDetail.contains("nothing has started"))
+    }
+
+    /// The refusal's headline is one plain sentence, never a paragraph.
+    @Test func theHeadlineIsOneSentence() {
+        for cause in ActivationRefusalCause.allSampleCauses {
+            let headline = ActivationRefusal(cause: cause).headline
+            let sentences = headline.split(separator: ". ").count
+            #expect(sentences == 1, "“\(headline)” is more than one sentence")
+        }
     }
 
     /// Reached-and-refused is not the same as unreachable, and the copy must

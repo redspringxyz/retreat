@@ -3,13 +3,13 @@ import Observation
 import RetreatCore
 import RetreatIPC
 
-/// The four-beat flow for starting a Commitment: What → How long → Preview →
-/// Confirm, plus the refusal it terminates in when enforcement readiness does
-/// not pass (ui-spec §8, ADR 0004/0005/0014, App Map decision #1).
+/// The two-screen flow for starting a Commitment: Choose → Review and begin,
+/// with refusal shown inline on the review screen (ux-overhaul wireframes,
+/// ADR 0004/0005/0014).
 ///
 /// Everything the acceptance criteria call "impossible" lives here rather than
 /// in the views, so it is impossible whichever surface drives the flow — the
-/// window today, the menu bar (ticket 0013) tomorrow:
+/// window today, the menu bar tomorrow:
 ///
 /// * an empty choice has no ``CommitmentSelection`` and so no proposal;
 /// * a duration of zero or past 24 hours has no ``CommitmentDuration``;
@@ -23,26 +23,13 @@ import RetreatIPC
 @MainActor
 @Observable
 final class ActivationFlowModel {
-    /// Where the flow is. The refusal is a step, not a modal over one: there is
-    /// no beat behind it still holding a live Confirm.
+    /// Where the flow is. The refusal is the review screen wearing its
+    /// refused state — same facts, same chrome, Try Again in place of Begin —
+    /// never a separate screen (ux-overhaul wireframes).
     enum Step: Hashable, Sendable {
-        case chooseWhat
-        case chooseDuration
-        case preview
-        case confirm
+        case choose
+        case review
         case refused(ActivationRefusal)
-
-        /// 1…4 for the progress rail; `nil` for the refusal, which is not a
-        /// beat on the way to anything.
-        var beatNumber: Int? {
-            switch self {
-            case .chooseWhat: 1
-            case .chooseDuration: 2
-            case .preview: 3
-            case .confirm: 4
-            case .refused: nil
-            }
-        }
     }
 
     /// How the flow ended, for whoever presented it.
@@ -62,7 +49,7 @@ final class ActivationFlowModel {
     let websites: [Website]
     let groups: [Group]
 
-    private(set) var step: Step = .chooseWhat
+    private(set) var step: Step = .choose
     var selectionDraft = ActivationSelectionDraft()
     var duration = DurationChoice()
 
@@ -91,9 +78,9 @@ final class ActivationFlowModel {
         self.onFinish = onFinish
     }
 
-    // MARK: - Beat 1 · What
+    // MARK: - Screen 1 · Choose
 
-    /// The live count beat 1 shows beside the choice.
+    /// The live count the footer summary quotes.
     var resolvedWebsiteCount: Int {
         selectionDraft.resolvedWebsiteCount(in: websites)
     }
@@ -102,41 +89,31 @@ final class ActivationFlowModel {
         websites.count { $0.groups.contains(id) }
     }
 
-    var canContinueFromWhat: Bool {
+    /// Both decisions made and resolving to something blockable.
+    var canReview: Bool {
         selectionDraft.selection != nil && resolvedWebsiteCount > 0
+            && duration.duration != nil
     }
 
-    /// Why beat 1 cannot continue, when the reason is worth saying. Choosing
-    /// nothing needs no sentence — the button is simply not live yet — but a
-    /// choice that resolves to no Websites would otherwise look like a bug.
-    var whatBeatProblem: String? {
-        guard selectionDraft.selection != nil, resolvedWebsiteCount == 0 else { return nil }
-        return selectionDraft.choosesAllWebsites
-            ? "Your collection has no Websites yet."
-            : "The Groups you chose don’t contain any Websites yet."
+    /// The live footer consequence: `"8 websites · until around 4:30 PM"`, or
+    /// `nil` while the choice is incomplete.
+    func chooseSummary(formatter: ProjectedEndTimeFormatter) -> String? {
+        guard resolvedWebsiteCount > 0, let chosen = duration.duration else { return nil }
+        let endTime = ProjectedEndTime(date: now().addingTimeInterval(chosen.seconds))
+        return counted(resolvedWebsiteCount, "website", "websites")
+            + " · until " + formatter.text(for: endTime, asOf: now())
     }
 
-    func continueFromWhat() {
-        guard step == .chooseWhat, canContinueFromWhat else { return }
-        step = .chooseDuration
-    }
-
-    // MARK: - Beat 2 · How long
-
-    var canContinueFromDuration: Bool {
-        duration.duration != nil
-    }
-
-    /// Moves to the preview and immediately asks whether enforcement is ready.
-    /// The two are one action because a preview that could not be acted on
+    /// Moves to the review and immediately asks whether enforcement is ready.
+    /// The two are one action because a review that could not be acted on
     /// would be a promise Retreat has not checked.
-    func continueFromDuration() async {
-        guard step == .chooseDuration, canContinueFromDuration else { return }
-        step = .preview
+    func continueToReview() async {
+        guard step == .choose, canReview else { return }
+        step = .review
         await refreshReadiness()
     }
 
-    // MARK: - Beat 3 · Preview
+    // MARK: - Screen 2 · Review and begin
 
     /// The concrete Scope and duration under review — resolved now, and the
     /// very snapshot the daemon will enforce (ADR 0005). `nil` whenever the
@@ -170,12 +147,12 @@ final class ActivationFlowModel {
         proposal.map { ActivationSummary.describing($0, asOf: now(), formatter: formatter) }
     }
 
-    /// What the preview and confirm beats say about enforcement readiness.
+    /// What the review screen says about enforcement readiness.
     ///
     /// Three states, not two: an answer that has aged out is neither "verified"
     /// nor "being checked right now", and leaving the line blank while the
-    /// forward action sits dead would be the one thing ui-spec §2 forbids —
-    /// a surface that stops explaining itself.
+    /// forward action sits dead would be a surface that stops explaining
+    /// itself.
     enum ReadinessSummary: Hashable, Sendable {
         case checking
         case ready
@@ -203,14 +180,9 @@ final class ActivationFlowModel {
         return !readiness.isFresh(asOf: now())
     }
 
-    func continueToConfirm() {
-        guard step == .preview, canConfirm else { return }
-        step = .confirm
-    }
-
-    /// Re-establishes readiness when the last answer has aged out. The preview
-    /// and confirm beats call this rather than letting a stale result sit
-    /// there looking current.
+    /// Re-establishes readiness when the last answer has aged out. The review
+    /// screen calls this rather than letting a stale result sit there looking
+    /// current.
     func refreshReadinessIfStale() async {
         guard isReadinessStale, !isCheckingReadiness, !isActivating else { return }
         await refreshReadiness()
@@ -228,17 +200,17 @@ final class ActivationFlowModel {
         }
     }
 
-    // MARK: - Beat 4 · Confirm
+    // MARK: - Begin
 
     /// Starts the Commitment. Re-checks the gate rather than trusting that the
-    /// view only offered the control when it was open — the hold could have
-    /// begun before the readiness result aged out.
+    /// view only offered the control when it was open — the press could have
+    /// landed just as the readiness result aged out.
     ///
-    /// When the gate has closed, the hold does not silently do nothing: the
+    /// When the gate has closed, the press does not silently do nothing: the
     /// flow re-establishes readiness, which either re-arms the control or
     /// refuses honestly.
     func beginCommitment() async {
-        guard step == .confirm, let proposal else { return }
+        guard step == .review, let proposal else { return }
         guard canConfirm else {
             await refreshReadinessIfStale()
             return
@@ -262,10 +234,10 @@ final class ActivationFlowModel {
 
     // MARK: - Refusal
 
-    /// Re-runs the check. The only action a refusal offers.
+    /// Re-runs the check. The only forward action a refusal offers.
     func retry() async {
         guard case .refused = step else { return }
-        step = .preview
+        step = .review
         await refreshReadiness()
     }
 
@@ -273,14 +245,10 @@ final class ActivationFlowModel {
 
     func goBack() {
         switch step {
-        case .chooseWhat, .refused:
+        case .choose:
             break
-        case .chooseDuration:
-            step = .chooseWhat
-        case .preview:
-            step = .chooseDuration
-        case .confirm:
-            step = .preview
+        case .review, .refused:
+            step = .choose
         }
     }
 

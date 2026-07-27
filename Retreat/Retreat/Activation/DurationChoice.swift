@@ -36,11 +36,12 @@ enum DurationPreset: Hashable, Sendable, CaseIterable, Identifiable {
     }
 }
 
-/// Beat 2's whole model: a duration, and nothing else (ui-spec §8).
+/// The duration choice: presets in a segmented row, plus a typed custom field
+/// (ux-overhaul wireframes — "a typed field (e.g. 3:30), not stepper-clicking").
 ///
 /// There is no calendar End Time, no start date, and no recurrence here —
-/// v1 has one timing model, a duration, and the End Time is only ever a
-/// projection derived from it (ADR 0004, 0015).
+/// v1 has one timing model, a duration, and the end is only ever a projection
+/// derived from it (ADR 0004, 0015).
 struct DurationChoice: Hashable, Sendable {
     enum Mode: Hashable, Sendable {
         case preset(DurationPreset)
@@ -49,31 +50,25 @@ struct DurationChoice: Hashable, Sendable {
 
     var mode: Mode = .preset(.twoHours)
 
-    /// Clamped on assignment so the stepper cannot express a duration the
-    /// domain model would reject for shape rather than for length.
-    var customHours: Int = 2 {
-        didSet { customHours = min(max(customHours, 0), 24) }
-    }
+    /// The custom field's raw text, parsed on read. `"3:30"` is hours and
+    /// minutes; `"90m"` and `"2h"` also work; a bare number is hours.
+    var customText: String = ""
 
-    var customMinutes: Int = 0 {
-        didSet { customMinutes = min(max(customMinutes, 0), 59) }
-    }
-
-    init(mode: Mode = .preset(.twoHours), customHours: Int = 2, customMinutes: Int = 0) {
+    init(mode: Mode = .preset(.twoHours), customText: String = "") {
         self.mode = mode
-        self.customHours = min(max(customHours, 0), 24)
-        self.customMinutes = min(max(customMinutes, 0), 59)
+        self.customText = customText
     }
 
     /// The chosen duration, or `nil` when the custom entry is not a duration a
-    /// Commitment can have. `nil` is the flow's gate on beat 2 — there is no
-    /// separate "is it valid" flag that could drift from it.
+    /// Commitment can have. `nil` is the flow's gate — there is no separate
+    /// "is it valid" flag that could drift from it.
     var duration: CommitmentDuration? {
         switch mode {
         case .preset(let preset):
             return preset.duration
         case .custom:
-            return CommitmentDuration(seconds: TimeInterval(customHours * 3600 + customMinutes * 60))
+            guard let minutes = Self.minutes(fromCustomText: customText) else { return nil }
+            return CommitmentDuration(seconds: TimeInterval(minutes * 60))
         }
     }
 
@@ -87,13 +82,61 @@ struct DurationChoice: Hashable, Sendable {
     }
 
     /// Why the current entry is not a usable duration, in the user's words.
-    /// `nil` whenever ``duration`` is non-nil.
+    /// `nil` whenever ``duration`` is non-nil — and `nil` for an empty field,
+    /// which is simply not filled in yet rather than wrong.
     var problem: String? {
-        guard duration == nil else { return nil }
-        let seconds = TimeInterval(customHours * 3600 + customMinutes * 60)
-        return seconds > CommitmentDuration.maximumSeconds
-            ? "A Commitment can run for at most 24 hours."
-            : "Choose at least one minute."
+        guard duration == nil, isCustom else { return nil }
+        let trimmed = customText.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        guard let minutes = Self.minutes(fromCustomText: customText) else {
+            return "Enter a duration like 3:30."
+        }
+        return minutes == 0
+            ? "Choose at least one minute."
+            : "A Commitment can run for at most 24 hours."
+    }
+
+    /// Parses the custom field. Accepted shapes: `"3:30"` (hours:minutes),
+    /// `"2h"`, `"90m"`, `"2h 30m"`, and a bare number as hours. Returns the
+    /// minutes as typed — bounds are the domain model's to judge.
+    static func minutes(fromCustomText text: String) -> Int? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !trimmed.isEmpty else { return nil }
+
+        if let colon = trimmed.firstIndex(of: ":") {
+            let hoursPart = trimmed[..<colon]
+            let minutesPart = trimmed[trimmed.index(after: colon)...]
+            guard let hours = Int(hoursPart), let minutes = Int(minutesPart),
+                hours >= 0, (0...59).contains(minutes)
+            else { return nil }
+            return hours * 60 + minutes
+        }
+
+        if trimmed.contains("h") || trimmed.contains("m") {
+            var hours = 0
+            var minutes = 0
+            var digits = ""
+            for character in trimmed {
+                if character.isNumber {
+                    digits.append(character)
+                } else if character == "h", let value = Int(digits) {
+                    hours = value
+                    digits = ""
+                } else if character == "m", let value = Int(digits) {
+                    minutes = value
+                    digits = ""
+                } else if character == " ", digits.isEmpty {
+                    continue
+                } else {
+                    return nil
+                }
+            }
+            guard digits.isEmpty else { return nil }
+            return hours * 60 + minutes
+        }
+
+        guard let hours = Int(trimmed) else { return nil }
+        return hours * 60
     }
 
     /// `"2 hours"`, `"1 hour 30 minutes"` — through ``durationProse(minutes:)``,

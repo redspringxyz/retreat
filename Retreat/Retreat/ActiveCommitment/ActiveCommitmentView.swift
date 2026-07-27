@@ -75,13 +75,8 @@ struct ActiveCommitmentView: View {
             }
 
             fact(ActiveCommitmentCopy.endTimeHeading, showsPoweredOffCaveat: true) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.endTimeText ?? "")
-                        .font(.system(size: 16, weight: .semibold))
-                    Text(ProjectedEndTimeFormatter.projectedQualifier)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                }
+                Text(model.endTimeText ?? "")
+                    .font(.system(size: 16, weight: .semibold))
             }
 
             fact(ActiveCommitmentCopy.startedHeading) {
