@@ -66,6 +66,9 @@ struct GroupSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        // Breathing room between the toolbar and the first row — the list
+        // otherwise draws "All Websites" flush against the top bar.
+        .contentMargins(.top, 10, for: .scrollContent)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button {
                 newGroupName = ""
