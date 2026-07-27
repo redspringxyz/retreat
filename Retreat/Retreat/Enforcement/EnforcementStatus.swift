@@ -83,8 +83,8 @@ enum EnforcementStatus: Hashable, Sendable {
     /// The idle case is the one that needs care. An idle Commitment paired with
     /// Degraded enforcement is the fail-open case, and reporting it as "Ready"
     /// would be Retreat claiming protection it has verified is absent — so
-    /// enforcement health is read *before* readiness, and only a healthy,
-    /// validated daemon reaches ``idle``.
+    /// enforcement health is read *before* readiness, and only a healthy daemon
+    /// whose last end-to-end check passed reaches ``idle``.
     static func describing(_ daemon: DaemonStatus, asOf now: Date) -> EnforcementStatus {
         switch daemon.commitment {
         case .active(let active):
@@ -107,13 +107,60 @@ enum EnforcementStatus: Hashable, Sendable {
     /// acknowledged.
     ///
     /// Enforcement health is read before readiness so the fail-open case cannot
-    /// be reported as "Ready", and only a healthy, recently validated daemon
-    /// reaches ``idle``.
+    /// be reported as "Ready". Readiness is then read by *why* activation would
+    /// be refused, not by whether it would be — because two of the refusals are
+    /// not setup problems (issue #95):
+    ///
+    /// - **Never validated** is the setup gate's one true condition: this Mac
+    ///   has never proven it can block anything (ADR 0014).
+    /// - **Stale but passed** is a set-up Mac whose evidence is merely old.
+    ///   Mapping it to `setupIncomplete` put every set-up Mac back behind the
+    ///   full "Finish setting up Retreat" gate two minutes after each passing
+    ///   test, forever (issue #95). Idle is safe here because freshness is
+    ///   enforced where irreversibility lives: every activation attempt runs
+    ///   ``DaemonEnforcementReadinessChecker/checkReadiness()``, which has the
+    ///   daemon *re-run* the end-to-end check, and beat 4 refuses to confirm on
+    ///   anything older than `ReadinessResult.maximumAge`. The idle window must
+    ///   not impersonate the setup gate to re-enforce a rule activation already
+    ///   enforces.
+    /// - **Failed** is neither. The person finished setup, so the gate would
+    ///   lie; and Ready would claim protection the last check disproved. It is
+    ///   the honesty state, ``enforcementUnverified``.
     static func withoutCommitment(_ daemon: DaemonStatus, asOf now: Date) -> EnforcementStatus {
         if let reason = daemon.enforcement.degradedReason {
             return .enforcementUnverified(reason)
         }
-        return daemon.readiness.permitsActivation(asOf: now) ? .idle : .setupIncomplete
+        switch daemon.readiness.activationRefusal(asOf: now) {
+        case .none:
+            return .idle
+        case .neverValidated:
+            return .setupIncomplete
+        case .validationStale:
+            return .idle
+        case .validationFailed(let failure):
+            // Reachable with healthy enforcement: the XPC `validateEnforcement`
+            // call files its verdict in the readiness report but reports no
+            // fault to the health coordinator, and the coordinator only runs
+            // the check itself during a Commitment (path changes) or once
+            // already Degraded (recovery). So an idle-time check that failed —
+            // the onboarding test run with the network down, say — leaves
+            // `enforcement` healthy and lands here.
+            return .enforcementUnverified(unverifiedReason(for: failure))
+        }
+    }
+
+    /// ADR 0018's reason for a failed idle-time validation.
+    ///
+    /// Mirrors `EnforcementValidator.degradedReason(for:)`, which lives in
+    /// RetreatAuthority — the daemon's module, which the app deliberately does
+    /// not link (ADR 0013). The split is the same one: the first two failures
+    /// mean nothing is on the path at all, which is fail-open; the rest mean
+    /// the check could not establish enforcement through the current path.
+    static func unverifiedReason(for failure: EnforcementValidationFailure) -> DegradedReason {
+        switch failure {
+        case .extensionNotApproved, .filterNotArmed: .failedOpen
+        case .connectionNotDropped, .networkUnavailable, .inconclusive: .pathUnverified
+        }
     }
 }
 
