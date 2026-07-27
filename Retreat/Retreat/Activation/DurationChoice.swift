@@ -89,7 +89,9 @@ struct DurationChoice: Hashable, Sendable {
         let trimmed = customText.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
         guard let minutes = Self.minutes(fromCustomText: customText) else {
-            return "Enter a duration like 3:30."
+            // The same examples the empty field's hint gives, so the field
+            // never scolds in one vocabulary and helps in another.
+            return "Enter a duration like 1h 45m, 90m, or 1:45."
         }
         return minutes == 0
             ? "Choose at least one minute."
@@ -115,7 +117,7 @@ struct DurationChoice: Hashable, Sendable {
 
         if trimmed.contains("h") || trimmed.contains("m") {
             var hours = 0
-            var minutes = 0
+            var minutes: Int?
             var digits = ""
             for character in trimmed {
                 if character.isNumber {
@@ -123,7 +125,7 @@ struct DurationChoice: Hashable, Sendable {
                 } else if character == "h", let value = Int(digits) {
                     hours = value
                     digits = ""
-                } else if character == "m", let value = Int(digits) {
+                } else if character == "m", minutes == nil, let value = Int(digits) {
                     minutes = value
                     digits = ""
                 } else if character == " ", digits.isEmpty {
@@ -132,8 +134,13 @@ struct DurationChoice: Hashable, Sendable {
                     return nil
                 }
             }
-            guard digits.isEmpty else { return nil }
-            return hours * 60 + minutes
+            // Digits left after the hours unit are minutes — "1h 45" and
+            // "1h45" mean the same thing as "1h 45m".
+            if !digits.isEmpty {
+                guard minutes == nil, let value = Int(digits) else { return nil }
+                minutes = value
+            }
+            return hours * 60 + (minutes ?? 0)
         }
 
         guard let minutes = Int(trimmed) else { return nil }

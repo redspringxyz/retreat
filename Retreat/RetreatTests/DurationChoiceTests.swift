@@ -43,6 +43,16 @@ struct DurationChoiceTests {
         #expect(DurationChoice.minutes(fromCustomText: " 1:05 ") == 65)
     }
 
+    /// Trailing bare digits after the hours unit are minutes: "1h 45" and
+    /// "1h45" mean "1h 45m" — the field never scolds over an omitted suffix.
+    @Test func minutesAfterTheHoursUnitNeedNoSuffix() {
+        #expect(DurationChoice.minutes(fromCustomText: "1h 45") == 105)
+        #expect(DurationChoice.minutes(fromCustomText: "1h45") == 105)
+        #expect(DurationChoice.minutes(fromCustomText: "2h 5") == 125)
+        // But digits after the minutes unit mean nothing.
+        #expect(DurationChoice.minutes(fromCustomText: "45m 30") == nil)
+    }
+
     /// Choosing Custom carries the preset in as prefilled text, so the field
     /// never starts from zero; typed text is never overwritten.
     @Test func switchingToCustomPrefillsFromThePreset() {
@@ -61,7 +71,10 @@ struct DurationChoiceTests {
             let choice = DurationChoice(mode: .custom, customText: text)
 
             #expect(choice.duration == nil, "“\(text)” parsed")
-            #expect(choice.problem == "Enter a duration like 3:30.", "for “\(text)”")
+            #expect(
+                choice.problem == "Enter a duration like 1h 45m, 90m, or 1:45.",
+                "for “\(text)”"
+            )
         }
     }
 
