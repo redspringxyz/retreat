@@ -70,20 +70,28 @@ enum Palette {
     // MARK: - Status
 
     /// Ready — armed, nothing running. Blue, always beside the word.
-    static let ready = dynamic(light: 0x3D6FA3, dark: 0x82A9CB)
+    static let ready = Color(nsColor: readyNS)
 
     /// Active — a Commitment running and verified. Green, always beside the word.
-    static let active = dynamic(light: 0x3E7C4F, dark: 0x85B492)
+    static let active = Color(nsColor: activeNS)
 
     /// The quiet wash behind the active header band.
     static let activeWash = dynamic(light: 0xEFF4EC, dark: 0x242C23)
 
     /// Degraded — enforcement unverified. Ochre, never red, always with the
     /// hatch and the word (`DegradedStyle`, `DiagonalHatch`).
-    static let ochre = dynamic(light: 0xA87B22, dark: 0xC9973F)
+    static let ochre = Color(nsColor: ochreNS)
 
     /// The wash under Degraded surfaces, beneath the hatch.
-    static let ochreWash = dynamic(light: 0xF8F2E2, dark: 0x2E2A1D)
+    static let ochreWash = Color(nsColor: ochreWashNS)
+
+    // The status tints' AppKit faces, for the surfaces that draw with
+    // NSImage — the menu's status-dot images. Same appearance-resolved
+    // values; the SwiftUI tokens above wrap these.
+    static let readyNS = dynamicNS(light: 0x3D6FA3, dark: 0x82A9CB)
+    static let activeNS = dynamicNS(light: 0x3E7C4F, dark: 0x85B492)
+    static let ochreNS = dynamicNS(light: 0xA87B22, dark: 0xC9973F)
+    static let ochreWashNS = dynamicNS(light: 0xF8F2E2, dark: 0x2E2A1D)
 
     /// Borders on Degraded surfaces and the Degraded tag.
     static let ochreLine = dynamic(light: 0xE4D3A8, dark: 0x4E4426)
@@ -108,15 +116,24 @@ enum Palette {
         dark: UInt32, darkAlpha: CGFloat = 1
     ) -> Color {
         Color(
-            nsColor: NSColor(
-                name: nil,
-                dynamicProvider: { appearance in
-                    let isDark =
-                        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                    return isDark
-                        ? NSColor(hex: dark, alpha: darkAlpha)
-                        : NSColor(hex: light, alpha: lightAlpha)
-                }))
+            nsColor: dynamicNS(
+                light: light, lightAlpha: lightAlpha,
+                dark: dark, darkAlpha: darkAlpha))
+    }
+
+    private static func dynamicNS(
+        light: UInt32, lightAlpha: CGFloat = 1,
+        dark: UInt32, darkAlpha: CGFloat = 1
+    ) -> NSColor {
+        NSColor(
+            name: nil,
+            dynamicProvider: { appearance in
+                let isDark =
+                    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                return isDark
+                    ? NSColor(hex: dark, alpha: darkAlpha)
+                    : NSColor(hex: light, alpha: lightAlpha)
+            })
     }
 }
 

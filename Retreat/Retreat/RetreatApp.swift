@@ -255,7 +255,9 @@ struct RetreatApp: App {
         } label: {
             MenuBarStatusLabel(active: active)
         }
-        .menuBarExtraStyle(.window)
+        // A plain system menu (screens.html, Menu bar): the brand lives in the
+        // template glyph, the status in header items — the menu is macOS's.
+        .menuBarExtraStyle(.menu)
 
         Settings {
             SettingsView(model: settings)

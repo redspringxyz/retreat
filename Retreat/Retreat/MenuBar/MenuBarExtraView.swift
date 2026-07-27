@@ -54,12 +54,14 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The menu itself (ui-spec §12, Hard States D2).
+/// The menu itself (ui-spec §12, Hard States D2, screens.html Menu bar).
 ///
-/// A window-style extra rather than a plain menu, because ui-spec §11 asks for
-/// Degraded to be prominent *in the menu bar too* — "a clearly distinct visual
-/// state, not a subtle badge" — and a list of menu items has nowhere to put the
-/// amber hatch the window carries.
+/// **Fully native**: a standard system menu — system material, system
+/// highlight — with the status riding in header items: a section-header line
+/// (state + remaining) and a smaller detail line, both standard disabled menu
+/// items led by a status-dot image, hatched for Degraded so the state stays
+/// "a clearly distinct visual state, not a subtle badge" (ui-spec §11)
+/// without the menu stopping being macOS's.
 ///
 /// Everything on it is either a status line or one of ``MenuBarPresentation``'s
 /// entries. There is no control here that is not in that list, and nothing in
@@ -81,59 +83,41 @@ struct MenuBarContentView: View {
     private var presentation: MenuBarPresentation { active.menuBar }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if presentation.headline != nil {
-                header
-                Divider()
+        if let headline = presentation.headline {
+            // Status rides in header items: disabled rows the system draws in
+            // its header style, with the dot carrying the state's color and —
+            // for Degraded — the hatch.
+            Label {
+                Text(headline)
+            } icon: {
+                Image(nsImage: MenuBarStatusDot.image(for: headerTone))
             }
-
-            VStack(alignment: .leading, spacing: 1) {
-                let items = presentation.items
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    if index > 0, item.intent.section != items[index - 1].intent.section {
-                        Divider()
-                            .padding(.vertical, 3)
-                    }
-                    entry(item)
-                }
-            }
-            .padding(6)
-        }
-        .frame(width: 260)
-    }
-
-    // MARK: - Header
-
-    @ViewBuilder
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 7) {
-                if presentation.degraded != nil {
-                    DegradedMark(diameter: 9)
-                }
-                Text(presentation.headline ?? "")
-                    .font(.callout.weight(.semibold))
-                if let degraded = presentation.degraded {
-                    DegradedTag(label: degraded.label)
-                }
-                Spacer(minLength: 0)
-            }
-
             if let detail = presentation.detail {
                 Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            Divider()
         }
-        .padding(EdgeInsets(top: 11, leading: 14, bottom: 10, trailing: 14))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            // The same hatch the window's Degraded surfaces carry, so the state
-            // reads identically in both places (App Map decisions #2 and #6).
-            if presentation.degraded != nil { DegradedSurface() }
+
+        let items = presentation.items
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            if index > 0, item.intent.section != items[index - 1].intent.section {
+                Divider()
+            }
+            entry(item)
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    /// Which status tint leads the header. Degraded wins wherever the shared
+    /// presentation says so; otherwise the glyph's product state maps straight
+    /// onto the palette's tones.
+    private var headerTone: EnforcementRibbon.Tone {
+        if presentation.degraded != nil { return .degraded }
+        switch presentation.glyph {
+        case .setup: return .setup
+        case .idle: return .ready
+        case .active: return .active
+        case .degraded: return .degraded
+        }
     }
 
     // MARK: - Entries
@@ -145,27 +129,22 @@ struct MenuBarContentView: View {
             // Settings is opened by SwiftUI itself; there is no other supported
             // way to reach the Settings scene from a menu bar extra.
             SettingsLink {
-                MenuBarEntryLabel(item: item)
+                Text(item.title)
             }
-            .buttonStyle(MenuBarEntryStyle())
+            .keyboardShortcut(",")
         case .quit:
             // Quit exists (wireframes). It ends the app through the ordinary
             // quit policy — during a Commitment that shows the single,
             // escapable quit dialog — and never touches enforcement
             // (ADR 0013).
-            Button {
+            Button(item.title) {
                 NSApp.terminate(nil)
-            } label: {
-                MenuBarEntryLabel(item: item)
             }
-            .buttonStyle(MenuBarEntryStyle())
+            .keyboardShortcut("q")
         default:
-            Button {
+            Button(item.title) {
                 follow(item.intent)
-            } label: {
-                MenuBarEntryLabel(item: item)
             }
-            .buttonStyle(MenuBarEntryStyle())
         }
     }
 
@@ -183,42 +162,6 @@ struct MenuBarContentView: View {
         // looking at.
         NSApp.activate(ignoringOtherApps: true)
         openWindow(id: mainWindowID)
-    }
-}
-
-/// One row: a title, and the shortcut it answers to, laid out like a menu item.
-private struct MenuBarEntryLabel: View {
-    let item: MenuBarItem
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(item.title)
-                .font(.callout)
-            Spacer(minLength: 0)
-            if let key = item.keyEquivalent {
-                Text(key)
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .contentShape(.rect)
-    }
-}
-
-/// Menu-like highlighting, which a window-style extra does not get for free.
-private struct MenuBarEntryStyle: ButtonStyle {
-    @State private var isHovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                isHovering || configuration.isPressed
-                    ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear),
-                in: RoundedRectangle(cornerRadius: 5)
-            )
-            .onHover { isHovering = $0 }
     }
 }
 
