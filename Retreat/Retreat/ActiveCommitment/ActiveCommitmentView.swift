@@ -36,25 +36,29 @@ struct ActiveCommitmentView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if model.projectionMovedLater { projectionExplanation }
 
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                if !model.isDegraded {
-                    Circle()
-                        .fill(Self.healthyTint)
-                        .frame(width: 9, height: 9)
-                        .accessibilityHidden(true)
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                HStack(spacing: 10) {
+                    if !model.isDegraded {
+                        Circle()
+                            .fill(Self.healthyTint)
+                            .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
+                    }
 
-                // Time is the headline (wireframes). The remaining duration is
-                // the firm number; the end beside it is the projection.
-                Text(model.remainingText)
-                    .font(.title.bold())
-                    .monospacedDigit()
+                    // Time is the headline (wireframes). The remaining
+                    // duration is the firm number; the end beside it is the
+                    // projection.
+                    Text(model.remainingText)
+                        .font(.title.bold())
+                        .monospacedDigit()
+                }
 
                 HStack(spacing: 5) {
                     Text(model.remainingDetail ?? "")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                     poweredOffInfo
                 }
@@ -74,9 +78,17 @@ struct ActiveCommitmentView: View {
 
             chips
         }
-        .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18))
+        .padding(EdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.healthyTint.opacity(0.07))
+        // The wireframe's band: the brand forest as a quiet wash over the
+        // window's own background — never a colour block, and the same
+        // surface in light and dark.
+        .background {
+            ZStack {
+                Color(nsColor: .windowBackgroundColor)
+                RetreatBrand.forest.opacity(0.07)
+            }
+        }
     }
 
     /// The powered-off caveat, behind the one ⓘ (ADR 0015).
@@ -88,25 +100,35 @@ struct ActiveCommitmentView: View {
             .accessibilityLabel(ProjectedEndTimeFormatter.poweredOffCaveat)
     }
 
-    /// The blocked list as chips, with "+2 more" until asked (wireframes).
-    /// This is the only place the user can see exactly what is unavailable —
-    /// there are no block pages.
+    /// The blocked list as chips, with "+2 more" riding inline at the end of
+    /// the run (wireframes). This is the only place the user can see exactly
+    /// what is unavailable — there are no block pages.
     private var chips: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            FlowingDomains(domains: model.visibleScopeDomains)
+        FlowLayout(spacing: 5) {
+            ForEach(model.visibleScopeDomains, id: \.name) { domain in
+                Text(domain.name)
+                    .font(.callout)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 2.5)
+                    .background(RetreatBrand.forest.opacity(0.09), in: Capsule())
+            }
 
             if model.hiddenScopeCount > 0 {
                 Button(ActiveCommitmentCopy.moreDomains(model.hiddenScopeCount)) {
                     model.isShowingWholeScope = true
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.plain)
                 .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 2.5)
             } else if model.isShowingWholeScope {
                 Button(ActiveCommitmentCopy.showLess) {
                     model.isShowingWholeScope = false
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.plain)
                 .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 2.5)
             }
         }
     }

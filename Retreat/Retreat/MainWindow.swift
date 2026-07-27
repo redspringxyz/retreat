@@ -46,15 +46,7 @@ struct MainWindow: View {
     @State private var onboarding: OnboardingModel?
 
     var body: some View {
-        VStack(spacing: 0) {
-            statusHeader
-
-            CollectionWindow(
-                viewModel: viewModel,
-                onStartCommitment: startOrStrengthen,
-                onFinishSetup: finishSetup
-            )
-        }
+        content
         // The window's width floor, stated where the *whole* window is composed
         // rather than only around the collection — the fix for issue #81.
         //
@@ -75,11 +67,17 @@ struct MainWindow: View {
         // status state is measured at a width the window can actually have.
         // Measured after: Idle 520, expiry 568, Degraded 625, Active 767.
         .frame(minWidth: CollectionWindow.minimumWidth)
+        // The window says what it is: the setup flow is the window's content
+        // on a Mac that isn't set up (ux-overhaul wireframes), and the title
+        // follows.
+        .navigationTitle(onboarding == nil ? "Retreat" : OnboardingCopy.windowTitle)
         // Neither the ticker nor the subscription belongs to this window. Both
         // are started once by the app scene: the subscription carries this
         // process's presence (ticket 0014), and the countdown feeds a menu bar
         // that keeps running when the last window closes (ticket 0013).
         .task { await active.refresh() }
+        .task { syncSetup() }
+        .onChange(of: active.status) { syncSetup() }
         // A request made before this window existed is followed as it appears.
         .task { follow() }
         .onChange(of: router.pending) { follow() }
@@ -90,11 +88,28 @@ struct MainWindow: View {
         .quittableSheet(item: $activation) { model in
             ActivationFlowView(model: model)
         }
-        .quittableSheet(item: $onboarding) { model in
-            OnboardingView(model: model)
-        }
         .quittableSheet(item: $active.sheet) { sheet in
             StrengthenSheet(model: active, sheet: sheet)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let onboarding {
+            // Setup is the main screen on a Mac that isn't set up — not a
+            // sheet over a window with nothing usable behind it (ux-overhaul
+            // wireframes, Setup). It stays until the flow's Done, so the
+            // ready moment isn't yanked away the instant the daemon reports.
+            OnboardingView(model: onboarding)
+        } else {
+            VStack(spacing: 0) {
+                statusHeader
+
+                CollectionWindow(
+                    viewModel: viewModel,
+                    onStartCommitment: startOrStrengthen
+                )
+            }
         }
     }
 
@@ -111,14 +126,17 @@ struct MainWindow: View {
         }
     }
 
-    /// The setup gate's one action: ticket 0012's onboarding flow (ui-spec §6).
+    /// Puts the setup flow up whenever the daemon reports setup incomplete —
+    /// first run, and any later loss of a privileged component.
     ///
     /// Opening it decides nothing. The flow runs ADR 0014's end-to-end test,
     /// the pass lands in the *daemon's* readiness report, and the next status
     /// push is what clears the gate — this window has no way to lift it by
-    /// itself, and neither has the flow.
-    private func finishSetup() {
-        guard onboarding == nil else { return }
+    /// itself, and neither has the flow. The flow leaves when the user presses
+    /// Done (its `onClose`), not when the status flips, so the completion
+    /// moment is theirs to end.
+    private func syncSetup() {
+        guard active.status == .setupIncomplete, onboarding == nil else { return }
         onboarding = makeOnboarding(OnboardingDismissal { onboarding = nil })
     }
 
@@ -135,7 +153,9 @@ struct MainWindow: View {
         case .mainWindow, .settings, .quit:
             break
         case .onboarding:
-            finishSetup()
+            // The window in the setup-incomplete state *is* the setup flow;
+            // opening it is all there is to do.
+            syncSetup()
         case .activationFlow:
             startOrStrengthen()
         case .strengthen(let verb):

@@ -1,36 +1,31 @@
 import SwiftUI
 
-/// Setup, presented as a sheet off the main window.
+/// Setup, as the main screen of the application on a Mac that isn't set up
+/// (ux-overhaul wireframes: the welcome is the window, not a sheet over one).
 ///
-/// A sheet for the same reason the activation flow is one: it is a place to be
-/// on purpose, with one path forward. What it does *not* have is a way past the
-/// end-to-end test — there is no "skip" control here, in any state, and the
-/// model it drives has no method that would serve one (ADR 0014, story 28).
-///
-/// Closing is not skipping. Someone must be able to put this down (Esc does
-/// it); the setup gate is still there afterwards, and reopening resumes from
-/// what is true then.
+/// The window is a place to be on purpose, with one path forward. What it does
+/// *not* have is a way past the end-to-end test — there is no "skip" control
+/// here, in any state, and the model it drives has no method that would serve
+/// one (ADR 0014, story 28). Someone can still put it down the ordinary ways:
+/// close the window, or quit.
 struct OnboardingView: View {
     @Bindable var model: OnboardingModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            titleBar
-            Divider()
-            content
-        }
-        // Content-sized: the width is fixed so the steps don't reflow as they
-        // come and go, and the height is whatever the step needs.
-        .frame(width: OnboardingSheet.width)
-        .background(closeShortcut)
-        .task { model.begin() }
-        // Live detection, for as long as setup is on screen: the rows flip
-        // because macOS granted an approval, never because someone said so.
-        .task { await model.watchApprovals() }
-        // Runs on arriving at the test step, and again if the flow is sent back
-        // to step 2 and returns — the identity is the step, so a re-entry is a
-        // fresh run rather than a remembered verdict.
-        .task(id: model.step) { await model.runEnforcementTestIfNeeded() }
+        content
+            // A fixed column so the steps don't reflow as they come and go,
+            // centered in whatever the window is.
+            .frame(width: OnboardingSheet.width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .task { model.begin() }
+            // Live detection, for as long as setup is on screen: the rows flip
+            // because macOS granted an approval, never because someone said so.
+            .task { await model.watchApprovals() }
+            // Runs on arriving at the test step, and again if the flow is sent
+            // back to step 2 and returns — the identity is the step, so a
+            // re-entry is a fresh run rather than a remembered verdict.
+            .task(id: model.step) { await model.runEnforcementTestIfNeeded() }
     }
 
     @ViewBuilder
@@ -44,29 +39,12 @@ struct OnboardingView: View {
             OnboardingTestView(model: model)
         }
     }
-
-    private var titleBar: some View {
-        Text(OnboardingCopy.windowTitle)
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
-    }
-
-    /// Esc puts the flow down. Visually absent — the wireframe's chrome carries
-    /// no Close control — but still a real button, so the shortcut and the
-    /// accessibility escape both work.
-    private var closeShortcut: some View {
-        Button(OnboardingCopy.close, action: model.close)
-            .keyboardShortcut(.cancelAction)
-            .opacity(0)
-            .frame(width: 0, height: 0)
-    }
 }
 
-/// The sheet's one fixed dimension.
+/// The setup column's one fixed dimension.
 ///
 /// The width is stated so every step lays out against the same measure; the
-/// height is the content's — a dialog holds what it holds, and a fixed frame
+/// height is the content's — a screen holds what it holds, and a fixed frame
 /// tall enough for the tallest state would leave every other state rattling
 /// around in it.
 enum OnboardingSheet {

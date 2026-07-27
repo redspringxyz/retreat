@@ -96,20 +96,17 @@ final class CollectionViewModel {
 
     /// Whether the window renders a start entry point **at all**.
     ///
-    /// Not the same question as whether it is enabled, and only the setup gate
-    /// answers it "no". Before the end-to-end enforcement test has passed there
-    /// is no Commitment path to press — ADR 0014 puts a proof in front of the
-    /// first one — and a disabled button still claims the path exists and is
-    /// merely shut for now.
+    /// Not the same question as whether it is enabled, and only setup
+    /// incomplete answers it "no". Before the end-to-end enforcement test has
+    /// passed there is no Commitment path to press — ADR 0014 puts a proof in
+    /// front of the first one — and a disabled button still claims the path
+    /// exists and is merely shut for now. (In that state the setup flow is
+    /// the window's whole content, so nothing here renders anyway.)
     ///
     /// Every other unavailable state keeps the control and says for itself why
     /// it cannot be pressed, which is a different and honest thing: a fail-open
-    /// Mac is temporarily refusing a Commitment it could otherwise take, and the
-    /// expiry beat lasts seconds and resolves into Idle on its own.
+    /// Mac is temporarily refusing a Commitment it could otherwise take.
     var offersStartEntryPoint: Bool { setupGate == nil }
-
-    /// What stands where the start entry point would be, when there isn't one.
-    var startEntryPointAbsentNote: String { SetupGateCopy.collectionStillEditable }
 
     var groups: [Group] { store.groups }
 

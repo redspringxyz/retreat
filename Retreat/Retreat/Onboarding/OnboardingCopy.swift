@@ -14,14 +14,9 @@ import Foundation
 enum OnboardingCopy {
     // MARK: - Chrome
 
-    /// One title for the whole flow. Progress needs no counter: three short
-    /// steps advance on their own.
+    /// The window's title while setup is its content. Progress needs no
+    /// counter: three short steps advance on their own.
     static let windowTitle = "Set Up Retreat"
-
-    /// Leaving without finishing. Not a skip: the setup gate is still there
-    /// afterwards, no Commitment can be started, and the flow resumes where the
-    /// components actually are. Someone must be able to put this down.
-    static let close = "Close"
 
     static let continueTitle = "Continue"
 
@@ -187,7 +182,7 @@ enum OnboardingCopy {
     /// previewed — the same discipline ``SettingsCopy/everyLine`` keeps.
     static var everyLine: [String] {
         var lines = [
-            windowTitle, close, continueTitle, welcomeTitle, chooseFact, oneWayFact,
+            windowTitle, continueTitle, welcomeTitle, chooseFact, oneWayFact,
             boundaryFact, welcomeFooter, approvalsTitle, approvalsSubtitle, openSystemSettings,
             filterAlertNote, approvalHelp, approvalHelpWaiting, bothApproved, testTitle,
             testBody, readyTitle, readyBody, readyDone, openAtLogin, openAtLoginNote,

@@ -53,9 +53,4 @@ enum SetupGateCopy {
     static let body = "Blocking has to pass a quick test first."
 
     static let action = "Finish Setup…"
-
-    /// Shown where the start entry point would be. The collection is still the
-    /// user's to build in the meantime.
-    static let collectionStillEditable =
-        "You can add websites and groups now — they’ll be ready when setup is done."
 }

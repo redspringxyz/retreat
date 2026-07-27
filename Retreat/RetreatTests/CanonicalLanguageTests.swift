@@ -171,7 +171,6 @@ struct CanonicalLanguageTests {
 
         lines.append(contentsOf: [
             SetupGateCopy.title, SetupGateCopy.body, SetupGateCopy.action,
-            SetupGateCopy.collectionStillEditable,
         ])
 
         lines.append(contentsOf: SampleCollection.everyNotification.map(\.title))

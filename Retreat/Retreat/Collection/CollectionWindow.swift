@@ -31,9 +31,6 @@ struct CollectionWindow: View {
     /// anything itself: there is no inline or quick activation (ADR 0004).
     var onStartCommitment: () -> Void = {}
 
-    /// Opens ticket 0012's onboarding flow from the setup gate.
-    var onFinishSetup: () -> Void = {}
-
     /// What the two editable sheets read while the view model is clearing the
     /// state behind them. Both sheets write back into their staged value, so
     /// neither can be reduced to the value snapshot `quittableSheet(item:)`
@@ -45,12 +42,8 @@ struct CollectionWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let gate = viewModel.setupGate {
-                // The gate is the window's one banner in this state: before
-                // the end-to-end test passes there is one thing to say and one
-                // thing to do (ADR 0014).
-                SetupGateView(gate: gate, onFinishSetup: onFinishSetup)
-            }
+            // Setup incomplete never reaches this view: the main window shows
+            // the setup flow as its whole content in that state (ADR 0014).
             storageWarnings
             Divider()
 
@@ -166,13 +159,10 @@ struct CollectionWindow: View {
                 Button(viewModel.startCommitmentTitle, action: onStartCommitment)
                     .buttonStyle(.borderedProminent)
                     .disabled(viewModel.startCommitmentUnavailableReason != nil)
-            } else {
-                // No start entry point at all — not a disabled one. The
-                // end-to-end enforcement test has not passed, so the path does
-                // not exist to be pressed (ADR 0014, ticket 0011).
-                Text(viewModel.startEntryPointAbsentNote)
-                    .foregroundStyle(.secondary)
             }
+            // No start entry point at all before setup passes — not a disabled
+            // one (ADR 0014) — though in that state the setup flow is the
+            // window and this footer never renders.
         }
         .font(.callout)
         .padding(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
