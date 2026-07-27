@@ -1,14 +1,18 @@
 import Foundation
 import RetreatCore
 
-/// The menu bar's cairn mark, drawn with three treatments across four product
-/// states: outline (Idle), solid (Active), and hatched (Setup and Degraded).
+/// The menu bar's cairn mark, drawn with four treatments across four product
+/// states: outline (Idle), solid (Active), hatched (Degraded), and outline
+/// with a small dot badge (Setup).
 ///
 /// One shape rather than four, because a person reads a *change* in the menu bar
 /// far faster than they read a new icon. The three-stone Retreat silhouette is
-/// the same in every state; only what fills it changes.
+/// the same in every state; only what fills it changes. Setup and Degraded get
+/// distinct treatments (ux-overhaul wireframes): one asks for action and the
+/// other explicitly doesn't, so they must not share a mark.
 enum MenuBarGlyph: String, CaseIterable, Hashable, Sendable {
-    /// Onboarding has not passed. It uses the same hatch as Degraded.
+    /// Onboarding has not passed. Outline with a small dot badge — the one
+    /// state that asks for something.
     case setup
 
     /// Armed and verified, nothing running. A plain outline.

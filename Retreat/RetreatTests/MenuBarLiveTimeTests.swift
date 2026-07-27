@@ -147,10 +147,9 @@ struct MenuBarLiveTimeTests {
             )
         )
 
-        let ribbon = EnforcementRibbon.describing(active.status, asOf: active.now)
-
-        #expect(active.menuBar.headline == ribbon.label)
-        #expect(active.menuBar.detail == ribbon.detail)
+        // The menu bar's Degraded header is the very presentation the window
+        // renders — one value, two surfaces.
         #expect(active.menuBar.degraded == active.degradedPresentation)
+        #expect(active.menuBar.headline == active.degradedPresentation?.headline)
     }
 }

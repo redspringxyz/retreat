@@ -33,8 +33,8 @@ struct MenuBarGlyphTests {
         }
     }
 
-    /// One cairn, three treatments across four states.
-    @Test func theThreeTreatmentsAreOrderedByHowMuchOfTheCairnIsFilled() {
+    /// One cairn, four treatments across four states.
+    @Test func theTreatmentsAreOrderedByHowMuchOfTheCairnIsFilled() {
         for size in sizes {
             let coverage = Dictionary(
                 uniqueKeysWithValues: MenuBarGlyph.allCases.map {
@@ -44,7 +44,9 @@ struct MenuBarGlyphTests {
 
             #expect(coverage[.active]! > coverage[.degraded]!, "at \(size) pt")
             #expect(coverage[.degraded]! > coverage[.idle]!, "at \(size) pt")
-            #expect(coverage[.degraded]! == coverage[.setup]!, "at \(size) pt")
+            // Setup is the outline plus its badge: more ink than bare Idle,
+            // less than the hatch.
+            #expect(coverage[.setup]! > coverage[.idle]!, "at \(size) pt")
         }
     }
 
@@ -73,26 +75,27 @@ struct MenuBarGlyphTests {
             #expect(centre[.active]! > 0.95, "Active is not solid at \(size) pt")
             #expect(centre[.idle]! < 0.02, "Idle is not hollow at \(size) pt")
 
-            // The shared hatch: neither empty nor solid, which is what makes
-            // Setup and Degraded legible with the colour taken away.
+            // The hatch: neither empty nor solid, which is what makes
+            // Degraded legible with the colour taken away.
             #expect(centre[.degraded]! > 0.15, "the Degraded hatch is too sparse at \(size) pt")
             #expect(centre[.degraded]! < 0.85, "the Degraded hatch reads as solid at \(size) pt")
-            #expect(centre[.setup]! == centre[.degraded]!, "Setup does not use the Degraded hatch")
+            // Setup keeps the hollow centre — its mark is the badge, not the
+            // hatch: one state asks for action, the other explicitly doesn't
+            // (ux-overhaul wireframes).
+            #expect(centre[.setup]! < 0.02, "Setup borrows the Degraded hatch at \(size) pt")
         }
     }
 
-    /// Setup and Degraded intentionally share the hatch; the other two
-    /// treatments remain visually distinct.
-    @Test func setupAndDegradedUseTheSameGlyph() {
-        let setup = MenuBarGlyph.setup.raster(pointSize: 18).alpha
-        let idle = MenuBarGlyph.idle.raster(pointSize: 18).alpha
-        let active = MenuBarGlyph.active.raster(pointSize: 18).alpha
-        let degraded = MenuBarGlyph.degraded.raster(pointSize: 18).alpha
+    /// Every state is visually distinct — setup no longer borrows the
+    /// Degraded hatch (ux-overhaul wireframes).
+    @Test func allFourStatesAreVisuallyDistinct() {
+        let rasters = MenuBarGlyph.allCases.map { $0.raster(pointSize: 18).alpha }
 
-        #expect(setup == degraded)
-        #expect(active != idle)
-        #expect(degraded != idle)
-        #expect(active != degraded)
+        for (index, raster) in rasters.enumerated() {
+            for other in rasters[(index + 1)...] {
+                #expect(raster != other)
+            }
+        }
     }
 
     /// A missing stone turns the mark into an unrelated pebble or lozenge.

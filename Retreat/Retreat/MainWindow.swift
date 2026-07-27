@@ -132,12 +132,14 @@ struct MainWindow: View {
     private func follow() {
         guard let intent = router.consume() else { return }
         switch MenuBarRouting.destination(of: intent, in: active.status) {
-        case .mainWindow, .settings:
+        case .mainWindow, .settings, .quit:
             break
         case .onboarding:
             finishSetup()
-        case .activationFlow, .strengthen:
+        case .activationFlow:
             startOrStrengthen()
+        case .strengthen(let verb):
+            active.present(verb)
         }
     }
 

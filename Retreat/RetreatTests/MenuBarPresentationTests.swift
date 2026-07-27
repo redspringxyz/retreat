@@ -18,28 +18,39 @@ struct MenuBarPresentationTests {
 
     // MARK: - The matrix row
 
+    /// The setup state says "finish setting up" once — as the entry, not as
+    /// headline, detail, and menu item simultaneously (ux-overhaul wireframes).
     @Test func beforeSetupPassesTheOnlyWayForwardIsFinishingSetup() {
         let menu = presentation(for: .setupIncomplete)
 
         #expect(menu.glyph == .setup)
-        #expect(menu.items.map(\.intent) == [.finishSetup, .openSettings])
-        #expect(menu.headline == SetupGateCopy.title)
+        #expect(menu.items.map(\.intent) == [.finishSetup, .openRetreat, .openSettings, .quit])
+        #expect(menu.headline == nil)
     }
 
-    @Test func idleOffersTheWindowAndTheFullActivationFlow() {
+    @Test func idleOffersTheStartAndTheWindow() {
         let menu = presentation(for: .idle)
 
         #expect(menu.glyph == .idle)
-        #expect(menu.items.map(\.intent) == [.openRetreat, .startCommitment, .openSettings])
+        #expect(menu.items.map(\.intent) == [.startCommitment, .openRetreat, .openSettings, .quit])
+        #expect(menu.headline == MenuBarCopy.ready)
+        #expect(menu.detail == MenuBarCopy.readyDetail)
     }
 
-    @Test func anActiveCommitmentOffersStatusAndStrengtheningInsteadOfAStart() {
-        let menu = presentation(for: .active(SampleCollection.commitment(observedAt: now)))
+    /// While a Commitment runs the strengthen verbs are one click away —
+    /// never a start (ADR 0006, ux-overhaul wireframes).
+    @Test func anActiveCommitmentOffersTheTwoStrengthenVerbsInsteadOfAStart() {
+        let menu = presentation(
+            for: .active(SampleCollection.commitment(remaining: 134 * 60, observedAt: now))
+        )
 
         #expect(menu.glyph == .active)
         #expect(
-            menu.items.map(\.intent) == [.openRetreat, .viewStatusAndStrengthen, .openSettings]
+            menu.items.map(\.intent)
+                == [.addWebsites, .extend, .openRetreat, .openSettings, .quit]
         )
+        #expect(menu.headline == "Active · 2:14 remaining")
+        #expect(menu.detail?.contains("blocked · ends around ") == true)
     }
 
     /// Degraded changes the treatment, never the verbs (App Map matrix,
@@ -55,6 +66,9 @@ struct MenuBarPresentationTests {
 
         let degraded = try #require(menu.degraded)
         #expect(degraded.label == DegradedCopy.label)
+        // Led by plain language, with the remaining time riding along.
+        #expect(menu.headline == degraded.headline)
+        #expect(menu.detail?.contains("Your Commitment is still running") == true)
     }
 
     /// The fail-open case: nothing is running and Retreat cannot verify that it
@@ -64,18 +78,31 @@ struct MenuBarPresentationTests {
         let menu = presentation(for: .enforcementUnverified(.failedOpen))
 
         #expect(menu.glyph == .degraded)
-        #expect(menu.items.map(\.intent) == [.openRetreat, .openSettings])
+        #expect(menu.items.map(\.intent) == [.openRetreat, .openSettings, .quit])
         #expect(try #require(menu.degraded).claimsEnforcementIsInEffect == false)
     }
 
-    /// The quiet beat, then Idle (App Map decision #7). The glyph is already
-    /// back to Idle — nothing is running — and the menu carries the reflection.
+    /// The quiet beat: the glyph is already back to Idle — nothing is running
+    /// — and the menu carries the reflection until it is acknowledged.
     @Test func expiryIsAQuietLineAndTheIdleGlyph() {
         let menu = presentation(for: .expired(endedAt: now))
 
         #expect(menu.glyph == .idle)
         #expect(menu.detail == ActiveCommitmentCopy.expiredBody)
-        #expect(menu.items.map(\.intent) == [.openRetreat, .openSettings])
+        #expect(menu.items.map(\.intent) == [.openRetreat, .openSettings, .quit])
+    }
+
+    /// Quit exists, in every state (ux-overhaul wireframes — today the menu
+    /// bar extra has no Quit, no way out).
+    @Test func everyStateOffersQuitLast() {
+        let states: [EnforcementStatus] = [
+            .setupIncomplete, .idle, .enforcementUnverified(.failedOpen),
+            .expired(endedAt: now), .active(SampleCollection.commitment(observedAt: now)),
+        ]
+
+        for status in states {
+            #expect(presentation(for: status).items.last?.intent == .quit)
+        }
     }
 
     // MARK: - The one rule
@@ -91,7 +118,8 @@ struct MenuBarPresentationTests {
         for status in running {
             let menu = presentation(for: status)
             #expect(!menu.items.contains { $0.intent == .startCommitment })
-            #expect(menu.items.contains { $0.intent == .viewStatusAndStrengthen })
+            #expect(menu.items.contains { $0.intent == .addWebsites })
+            #expect(menu.items.contains { $0.intent == .extend })
         }
     }
 
@@ -155,14 +183,13 @@ struct MenuBarPresentationTests {
         #expect(presentation(for: .expired(endedAt: now)).statusBarText == nil)
     }
 
-    /// Inside the menu the same duration is spoken, because a colon-separated
-    /// clock reads badly in prose (ticket 0010's note on
-    /// ``RemainingDurationText/spoken(for:)``).
-    @Test func theMenuSaysTheRemainingDurationInWords() throws {
+    /// VoiceOver hears the state and the remaining duration in words, because
+    /// a colon-separated clock reads badly in prose.
+    @Test func theAccessibilityLabelSpeaksTheRemainingDuration() {
         let menu = presentation(
             for: .active(SampleCollection.commitment(remaining: 72 * 60, observedAt: now))
         )
 
-        #expect(try #require(menu.remainingSpoken) == "1 hour 12 minutes remaining")
+        #expect(menu.accessibilityLabel.contains("1 hour 12 minutes remaining"))
     }
 }

@@ -82,46 +82,51 @@ struct MenuBarContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-
-            Divider()
+            if presentation.headline != nil {
+                header
+                Divider()
+            }
 
             VStack(alignment: .leading, spacing: 1) {
-                ForEach(presentation.items) { item in
+                let items = presentation.items
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0, item.intent.section != items[index - 1].intent.section {
+                        Divider()
+                            .padding(.vertical, 3)
+                    }
                     entry(item)
                 }
             }
             .padding(6)
         }
-        .frame(width: 300)
+        .frame(width: 260)
     }
 
     // MARK: - Header
 
     @ViewBuilder
     private var header: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
                 if presentation.degraded != nil {
                     DegradedMark(diameter: 9)
                 }
-                Text(presentation.headline)
+                Text(presentation.headline ?? "")
                     .font(.system(size: 13, weight: .semibold))
+                if let degraded = presentation.degraded {
+                    DegradedTag(label: degraded.label)
+                }
                 Spacer(minLength: 0)
             }
 
-            Text(presentation.detail)
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if let spoken = presentation.remainingSpoken {
-                Text(spoken)
+            if let detail = presentation.detail {
+                Text(detail)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+        .padding(EdgeInsets(top: 11, leading: 14, bottom: 10, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             // The same hatch the window's Degraded surfaces carry, so the state
@@ -135,14 +140,26 @@ struct MenuBarContentView: View {
 
     @ViewBuilder
     private func entry(_ item: MenuBarItem) -> some View {
-        // Settings is opened by SwiftUI itself; there is no other supported way
-        // to reach the Settings scene from a menu bar extra.
-        if item.intent == .openSettings {
+        switch item.intent {
+        case .openSettings:
+            // Settings is opened by SwiftUI itself; there is no other supported
+            // way to reach the Settings scene from a menu bar extra.
             SettingsLink {
                 MenuBarEntryLabel(item: item)
             }
             .buttonStyle(MenuBarEntryStyle())
-        } else {
+        case .quit:
+            // Quit exists (wireframes). It ends the app through the ordinary
+            // quit policy — during a Commitment that shows the single,
+            // escapable quit dialog — and never touches enforcement
+            // (ADR 0013).
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                MenuBarEntryLabel(item: item)
+            }
+            .buttonStyle(MenuBarEntryStyle())
+        default:
             Button {
                 follow(item.intent)
             } label: {
@@ -169,18 +186,20 @@ struct MenuBarContentView: View {
     }
 }
 
-/// One row: an icon and a title, laid out like a menu item.
+/// One row: a title, and the shortcut it answers to, laid out like a menu item.
 private struct MenuBarEntryLabel: View {
     let item: MenuBarItem
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: item.systemImage)
-                .frame(width: 15)
-                .foregroundStyle(.secondary)
             Text(item.title)
                 .font(.system(size: 13))
             Spacer(minLength: 0)
+            if let key = item.keyEquivalent {
+                Text(key)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+            }
         }
         .contentShape(.rect)
     }

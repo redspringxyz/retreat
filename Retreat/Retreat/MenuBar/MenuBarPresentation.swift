@@ -3,18 +3,16 @@ import RetreatCore
 import RetreatIPC
 
 /// Everything the menu bar shows, derived from the one product state the main
-/// window renders (ui-spec §12, App Map menu-bar matrix row).
+/// window renders (ux-overhaul wireframes, Menu bar).
 ///
-/// **It is a projection, not a second opinion.** The headline and detail come
-/// from ``EnforcementRibbon`` and the Degraded treatment from
-/// ``DegradedPresentation`` — the very values the window uses — so the two
-/// surfaces cannot word the same state differently (ui-spec §2 principle 6,
-/// ADR 0006/0013). The only things this type adds are which entries to offer and
-/// which glyph to draw.
+/// **It is a projection, not a second opinion.** The Degraded treatment comes
+/// from ``DegradedPresentation`` — the very value the window uses — so the two
+/// surfaces cannot word the same state differently (ADR 0006/0013). The only
+/// things this type adds are which entries to offer and which glyph to draw.
 ///
 /// **What it cannot do is the point.** ``items`` is built from
-/// ``MenuBarIntent``, a closed list with no case that stops, pauses, shortens or
-/// shrinks anything, and the start entry is gated on
+/// ``MenuBarIntent``, a closed list with no case that stops, pauses, shortens
+/// or shrinks anything, and the start entry is gated on
 /// ``EnforcementStatus/canStartCommitment`` — which is false while a Commitment
 /// runs. There is no branch here that could produce a second Commitment
 /// (ADR 0004, 0006).
@@ -23,22 +21,21 @@ struct MenuBarPresentation: Hashable, Sendable {
     let glyph: MenuBarGlyph
 
     /// The compact clock printed beside the glyph in the menu bar itself, or
-    /// `nil` when the glyph stands alone (Hard States D2: "solid + time").
+    /// `nil` when the glyph stands alone.
     let statusBarText: String?
 
     /// What VoiceOver reads for the menu bar item.
     let accessibilityLabel: String
 
-    let headline: String
-    let detail: String
-
-    /// The remaining duration in words, for inside the menu. `nil` when no
-    /// Commitment is running.
-    let remainingSpoken: String?
+    /// The menu's header, or `nil` when the state says its one thing as an
+    /// entry instead — setup says "finish setting up" once, not as headline,
+    /// detail, and menu item simultaneously (ux-overhaul wireframes).
+    let headline: String?
+    let detail: String?
 
     /// The shared Degraded treatment when enforcement is unverified, so the
-    /// menu's header carries the same hatch and the same sentences the window
-    /// does (ticket 0011). `nil` when Retreat can verify what it is doing.
+    /// menu's header carries the same hatch and tag the window does.
+    /// `nil` when Retreat can verify what it is doing.
     let degraded: DegradedPresentation?
 
     let items: [MenuBarItem]
@@ -48,37 +45,74 @@ struct MenuBarPresentation: Hashable, Sendable {
         asOf now: Date = .now,
         formatter: ProjectedEndTimeFormatter = ProjectedEndTimeFormatter()
     ) -> MenuBarPresentation {
-        let ribbon = EnforcementRibbon.describing(status, asOf: now, formatter: formatter)
         let commitment = status.activeCommitment
         let remaining = commitment?.remainingDuration(asOf: now)
+        let header = header(for: status, asOf: now, formatter: formatter)
 
         return MenuBarPresentation(
             glyph: MenuBarGlyph.describing(status),
             statusBarText: remaining.map(RemainingDurationText.compact),
-            accessibilityLabel: accessibilityLabel(ribbon.label, remaining),
-            headline: headline(for: status, ribbon: ribbon),
-            detail: ribbon.detail,
-            remainingSpoken: remaining.map(RemainingDurationText.spoken),
+            accessibilityLabel: accessibilityLabel(for: status, remaining: remaining),
+            headline: header?.headline,
+            detail: header?.detail,
             degraded: status.degradedPresentation,
             items: items(for: status)
         )
     }
 
-    /// The setup state says the one thing there is to do, in the words the
-    /// window's gate uses (App Map matrix: "Menu routes to 'Finish setting up
-    /// Retreat'"). Every other state takes the ribbon's label, so the menu bar
-    /// and the window name the state identically.
-    private static func headline(
+    /// One header per state (wireframes): a word and a fact, not a paragraph.
+    private static func header(
         for status: EnforcementStatus,
-        ribbon: EnforcementRibbon
-    ) -> String {
-        if case .setupIncomplete = status { return SetupGateCopy.title }
-        return ribbon.label
+        asOf now: Date,
+        formatter: ProjectedEndTimeFormatter
+    ) -> (headline: String, detail: String)? {
+        switch status {
+        case .setupIncomplete:
+            // Said once, as the entry.
+            return nil
+        case .idle:
+            return (MenuBarCopy.ready, MenuBarCopy.readyDetail)
+        case .expired:
+            return (ActiveCommitmentCopy.expiredTitle, ActiveCommitmentCopy.expiredBody)
+        case .enforcementUnverified(let reason):
+            let degraded = DegradedPresentation.describing(reason, subject: .noCommitment)
+            return (degraded.headline, degraded.detail)
+        case .active(let commitment):
+            let remaining = RemainingDurationText.compact(
+                for: commitment.remainingDuration(asOf: now)
+            )
+            if commitment.health == .degraded {
+                let degraded = DegradedPresentation.describing(
+                    commitment.degradedReason,
+                    subject: .commitment
+                )
+                return (degraded.headline, MenuBarCopy.degradedActiveDetail(remaining: remaining))
+            }
+            return (
+                MenuBarCopy.activeHeadline(remaining: remaining),
+                MenuBarCopy.activeDetail(
+                    websites: commitment.scope.domains.count,
+                    ends: formatter.text(for: commitment.projectedEndTime(asOf: now), asOf: now)
+                )
+            )
+        }
     }
 
-    private static func accessibilityLabel(_ label: String, _ remaining: TimeInterval?) -> String {
-        guard let remaining else { return "Retreat — \(label)" }
-        return "Retreat — \(label), \(RemainingDurationText.spoken(for: remaining))"
+    private static func accessibilityLabel(
+        for status: EnforcementStatus,
+        remaining: TimeInterval?
+    ) -> String {
+        let state: String =
+            switch status {
+            case .setupIncomplete: SetupGateCopy.title
+            case .idle: MenuBarCopy.ready
+            case .expired: ActiveCommitmentCopy.expiredTitle
+            case .enforcementUnverified: DegradedCopy.label
+            case .active(let commitment):
+                commitment.health == .degraded ? DegradedCopy.label : "Active"
+            }
+        guard let remaining else { return "Retreat — \(state)" }
+        return "Retreat — \(state), \(RemainingDurationText.spoken(for: remaining))"
     }
 
     /// The menu's entries, in order.
@@ -86,26 +120,26 @@ struct MenuBarPresentation: Hashable, Sendable {
     /// Three rules, and each one is a test:
     ///
     /// - **Start appears only where a Commitment can be started**, which is Idle
-    ///   and nowhere else (ADR 0006). It routes into the full four-beat flow;
-    ///   there is no quick-activate that skips preview and confirmation
-    ///   (ui-spec §12).
-    /// - **While one is running, the entry is View status & strengthen**
-    ///   instead — the same substitution the main window makes (story 30).
+    ///   and nowhere else (ADR 0006). It routes into the full deliberate flow;
+    ///   there is no quick-activate that skips the review.
+    /// - **While one is running, the strengthen verbs are one click away** —
+    ///   Add Websites… and Extend…, the same two the window offers (story 30).
     /// - **Before setup passes there is one way forward**, and it is not a
-    ///   disabled start (ADR 0014, ``SetupGate``).
+    ///   disabled start (ADR 0014).
+    ///
+    /// And every state has a way out: Quit is always last (wireframes — today
+    /// the menu bar extra has no Quit, no way out).
     private static func items(for status: EnforcementStatus) -> [MenuBarItem] {
         var intents: [MenuBarIntent] = []
         if case .setupIncomplete = status {
             intents.append(.finishSetup)
-        } else {
-            intents.append(.openRetreat)
-            if status.activeCommitment != nil {
-                intents.append(.viewStatusAndStrengthen)
-            } else if status.canStartCommitment {
-                intents.append(.startCommitment)
-            }
+        } else if status.activeCommitment != nil {
+            intents.append(.addWebsites)
+            intents.append(.extend)
+        } else if status.canStartCommitment {
+            intents.append(.startCommitment)
         }
-        intents.append(.openSettings)
+        intents.append(contentsOf: [.openRetreat, .openSettings, .quit])
         return intents.map(MenuBarItem.init)
     }
 }
@@ -118,22 +152,43 @@ struct MenuBarPresentation: Hashable, Sendable {
 /// after stopping or shortening a Commitment fails
 /// ``MenuBarPresentationTests/noMenuEntryNamesAWeakeningAction()`` and would
 /// have nothing to call: no such request exists on the daemon's wire surface
-/// either (``DaemonOperation``).
+/// either (``DaemonOperation``). Quit ends the app, never the Commitment
+/// (ADR 0013).
 enum MenuBarIntent: String, CaseIterable, Hashable, Sendable {
     /// Opens the window at ticket 0012's setup gate.
     case finishSetup
 
-    case openRetreat
-
-    /// Opens the window and enters the four-beat activation flow. Never a
-    /// shortcut past it (ui-spec §12).
+    /// Opens the window and enters the deliberate activation flow. Never a
+    /// shortcut past it.
     case startCommitment
 
-    /// Where a start entry point lands while a Commitment is running
-    /// (ADR 0006, story 30).
-    case viewStatusAndStrengthen
+    /// The two strengthen verbs, one click away while a Commitment runs.
+    case addWebsites
+    case extend
 
+    case openRetreat
     case openSettings
+
+    /// Quits the app through the ordinary quit policy — during a Commitment
+    /// that shows the (single, escapable) quit dialog. Enforcement never
+    /// depended on the app being open (ADR 0013).
+    case quit
+
+    /// Where the entry sits, so the menu can group with separators.
+    var section: MenuBarSection {
+        switch self {
+        case .finishSetup, .startCommitment, .addWebsites, .extend: .actions
+        case .openRetreat, .openSettings: .app
+        case .quit: .quit
+        }
+    }
+}
+
+/// The menu's three groups, top to bottom.
+enum MenuBarSection: Int, Hashable, Sendable, CaseIterable {
+    case actions
+    case app
+    case quit
 }
 
 /// One row of the menu.
@@ -142,24 +197,24 @@ struct MenuBarItem: Hashable, Sendable, Identifiable {
 
     var id: MenuBarIntent { intent }
 
-    /// The Hard States D2 wording, and the App Map's exact setup string.
     var title: String {
         switch intent {
-        case .finishSetup: SetupGateCopy.title
-        case .openRetreat: MenuBarCopy.openRetreat
+        case .finishSetup: MenuBarCopy.finishSetup
         case .startCommitment: MenuBarCopy.startCommitment
-        case .viewStatusAndStrengthen: MenuBarCopy.viewStatusAndStrengthen
+        case .addWebsites: ActiveCommitmentCopy.addWebsitesButton
+        case .extend: ActiveCommitmentCopy.extendButton
+        case .openRetreat: MenuBarCopy.openRetreat
         case .openSettings: MenuBarCopy.settings
+        case .quit: MenuBarCopy.quit
         }
     }
 
-    var systemImage: String {
+    /// The keyboard shortcut shown beside the row, or `nil`.
+    var keyEquivalent: String? {
         switch intent {
-        case .finishSetup: "checklist"
-        case .openRetreat: "macwindow"
-        case .startCommitment: "play.circle"
-        case .viewStatusAndStrengthen: "chart.bar.doc.horizontal"
-        case .openSettings: "gearshape"
+        case .openSettings: "⌘,"
+        case .quit: "⌘Q"
+        default: nil
         }
     }
 }
@@ -167,14 +222,34 @@ struct MenuBarItem: Hashable, Sendable, Identifiable {
 /// The menu bar's own words. Short, because almost everything it says is
 /// borrowed from the surfaces that already say it.
 enum MenuBarCopy {
+    static let ready = "Ready"
+    static let readyDetail = "Nothing is blocked right now."
+
+    /// `"Active · 2:14 remaining"`.
+    static func activeHeadline(remaining: String) -> String {
+        "Active · \(remaining) remaining"
+    }
+
+    /// `"8 websites blocked · ends around 4:30 PM"`.
+    static func activeDetail(websites: Int, ends: String) -> String {
+        "\(counted(websites, "website", "websites")) blocked · ends \(ends)"
+    }
+
+    /// `"Your Commitment is still running · 2:14 remaining"`.
+    static func degradedActiveDetail(remaining: String) -> String {
+        "Your Commitment is still running · \(remaining) remaining"
+    }
+
     static let openRetreat = "Open Retreat"
 
     /// The ellipsis is the promise: this opens the deliberate flow rather than
-    /// starting anything (ui-spec §12).
-    static let startCommitment = "Start a Commitment…"
+    /// starting anything.
+    static let startCommitment = "Start Commitment…"
 
-    /// Hard States D2, word for word.
-    static let viewStatusAndStrengthen = "View status & strengthen"
+    /// The setup state's one saying of the one thing to do.
+    static let finishSetup = "Finish Setting Up Retreat…"
 
     static let settings = "Settings…"
+
+    static let quit = "Quit Retreat"
 }

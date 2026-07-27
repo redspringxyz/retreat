@@ -101,8 +101,8 @@ struct CanonicalLanguageTests {
         return MenuBarIntent.allCases.map { MenuBarItem(intent: $0).title }
             + statuses.flatMap { status -> [String] in
                 let menu = MenuBarPresentation.describing(status)
-                return [menu.headline, menu.detail, menu.accessibilityLabel]
-                    + [menu.remainingSpoken, menu.statusBarText].compactMap { $0 }
+                return [menu.accessibilityLabel]
+                    + [menu.headline, menu.detail, menu.statusBarText].compactMap { $0 }
             }
     }
 

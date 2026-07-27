@@ -3,21 +3,23 @@ import Observation
 
 /// Where a menu bar entry lands once the window is up.
 enum MenuBarDestination: Hashable, Sendable {
-    /// The window as it stands — the collection, the status card, or the setup
+    /// The window as it stands — the collection, the header, or the setup
     /// gate, whichever the state calls for.
     case mainWindow
 
-    /// The four onboarding steps: Welcome → Install & authorize → End-to-end
-    /// test → Done (ui-spec §6, ticket 0012).
+    /// The three setup steps (ticket 0012).
     case onboarding
 
-    /// The four beats: What → How long → Preview → Confirm (ui-spec §8).
+    /// The two activation screens: Choose → Review and begin.
     case activationFlow
 
-    /// The three strengthening verbs (ADR 0004).
-    case strengthen
+    /// One strengthen surface, opened directly (ADR 0004).
+    case strengthen(StrengthenVerb)
 
     case settings
+
+    /// Handled by the menu itself; the window plays no part.
+    case quit
 }
 
 /// The rule that makes ADR 0006 structural on the menu bar side.
@@ -39,20 +41,26 @@ enum MenuBarRouting {
         case .finishSetup:
             // Re-read, like every other entry here: setup finished between the
             // menu being drawn and the click lands on the window it is now
-            // showing, rather than on four steps with nothing left to do.
+            // showing, rather than on steps with nothing left to do.
             return status == .setupIncomplete ? .onboarding : .mainWindow
         case .openRetreat:
             return .mainWindow
         case .openSettings:
             return .settings
-        case .viewStatusAndStrengthen:
-            return status.activeCommitment == nil ? .mainWindow : .strengthen
+        case .addWebsites:
+            return status.activeCommitment == nil ? .mainWindow : .strengthen(.addWebsites)
+        case .extend:
+            return status.activeCommitment == nil ? .mainWindow : .strengthen(.extend)
         case .startCommitment:
-            if status.activeCommitment != nil { return .strengthen }
+            // A start clicked a heartbeat before a Commitment began becomes
+            // strengthening, not a second Commitment (ADR 0006, story 30).
+            if status.activeCommitment != nil { return .strengthen(.addWebsites) }
             // Not merely "not active": the flow is entered only from a state
-            // that can actually reach a Commitment, so a start never opens four
-            // beats that end in a refusal (ADR 0014).
+            // that can actually reach a Commitment, so a start never opens a
+            // review that ends in a refusal (ADR 0014).
             return status.canStartCommitment ? .activationFlow : .mainWindow
+        case .quit:
+            return .quit
         }
     }
 }

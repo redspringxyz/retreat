@@ -26,14 +26,40 @@ struct MenuBarRoutingTests {
 
     @Test func aStartRequestBecomesStrengtheningWhileACommitmentIsRunning() {
         for status in activeStates {
-            #expect(MenuBarRouting.destination(of: .startCommitment, in: status) == .strengthen)
             #expect(
-                MenuBarRouting.destination(of: .viewStatusAndStrengthen, in: status) == .strengthen
+                MenuBarRouting.destination(of: .startCommitment, in: status)
+                    == .strengthen(.addWebsites)
+            )
+            #expect(
+                MenuBarRouting.destination(of: .addWebsites, in: status)
+                    == .strengthen(.addWebsites)
+            )
+            #expect(
+                MenuBarRouting.destination(of: .extend, in: status) == .strengthen(.extend)
             )
         }
     }
 
-    @Test func aStartRequestEntersTheFourBeatFlowOnlyFromIdle() {
+    /// A strengthen entry clicked after the Commitment ended lands on the
+    /// window, never on a sheet for a Commitment that is gone.
+    @Test func aStaleStrengthenRequestLandsOnTheWindow() {
+        for intent in [MenuBarIntent.addWebsites, .extend] {
+            #expect(MenuBarRouting.destination(of: intent, in: .idle) == .mainWindow)
+        }
+    }
+
+    @Test func quitIsHandledByTheMenuItselfInEveryState() {
+        let states: [EnforcementStatus] = [
+            .setupIncomplete, .idle, .enforcementUnverified(.failedOpen),
+            .expired(endedAt: now),
+        ] + activeStates
+
+        for status in states {
+            #expect(MenuBarRouting.destination(of: .quit, in: status) == .quit)
+        }
+    }
+
+    @Test func aStartRequestEntersTheActivationFlowOnlyFromIdle() {
         #expect(MenuBarRouting.destination(of: .startCommitment, in: .idle) == .activationFlow)
 
         // Nowhere else. A menu that somehow asked to start before setup passed,

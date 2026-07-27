@@ -67,6 +67,15 @@ extension MenuBarGlyph {
             return middle.insetBy(dx: middle.width * 0.32, dy: middle.height * 0.28)
         }
 
+        /// The setup state's dot badge, in the top-right corner beside the top
+        /// stone — the one state that asks for something wears a mark that
+        /// says so without borrowing Degraded's hatch.
+        var setupBadge: CGRect {
+            CGRect(x: 13.2, y: 12.6, width: 4.2, height: 4.2).applying(
+                CGAffineTransform(scaleX: scale, y: scale)
+            )
+        }
+
         private func rotatedEllipse(in rect: CGRect, degrees: CGFloat) -> CGPath {
             var transform = CGAffineTransform(
                 translationX: rect.midX,
@@ -151,7 +160,14 @@ extension MenuBarGlyph {
         case .idle:
             stroke(stones, in: context, geometry: geometry)
 
-        case .setup, .degraded:
+        case .setup:
+            // Outline plus a small dot badge: setup asks for action, and must
+            // not share Degraded's hatch, which explicitly doesn't
+            // (ux-overhaul wireframes).
+            stroke(stones, in: context, geometry: geometry)
+            context.fillEllipse(in: geometry.setupBadge)
+
+        case .degraded:
             hatch(inside: geometry.markBounds, clippingTo: stones, in: context, geometry: geometry)
             stroke(stones, in: context, geometry: geometry)
         }
