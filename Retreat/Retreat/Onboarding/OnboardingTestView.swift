@@ -133,6 +133,12 @@ struct OnboardingTestView: View {
                 Text(OnboardingCopy.cause(obstacle))
                     .font(.system(size: 12.5))
                     .fixedSize(horizontal: false, vertical: true)
+
+                // The numbered fix, in the same shape the approval recovery
+                // panels use, for the one obstacle whose remedy is a sequence
+                // (issue #79). Present only when there is one: a heading over
+                // an empty list would promise a fix Retreat does not have.
+                fixSteps(for: obstacle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(EdgeInsets(top: 13, leading: 15, bottom: 13, trailing: 15))
@@ -143,6 +149,28 @@ struct OnboardingTestView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func fixSteps(for obstacle: EnforcementTestObstacle) -> some View {
+        let steps = OnboardingCopy.steps(for: obstacle)
+        if !steps.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(OnboardingCopy.fixStepsHeading)
+                    .font(.system(size: 12.5, weight: .semibold))
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text("\(index + 1).")
+                            .font(.system(size: 12.5, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                        Text(step)
+                            .font(.system(size: 12.5))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(.top, 4)
+        }
     }
 
     private var didNotPassFooter: some View {

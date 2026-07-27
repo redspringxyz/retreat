@@ -21,6 +21,13 @@ nonisolated enum ActivationRefusalCause: Hashable, Sendable {
     case enforcementUnproven
     /// The daemon could not be reached at all.
     case daemonUnavailable
+    /// It could not be reached, and the two explanations the app can check for
+    /// itself are both ruled out: macOS reports the background item approved,
+    /// and the program this bundle's launchd job names is on disk here
+    /// (``BackgroundItemStartupEvidence``, issue #79). Kept apart from
+    /// ``daemonUnavailable`` because only this one has something to tell a
+    /// person to do.
+    case daemonApprovedButNotRunning
     /// The daemon took the request and did not answer it within the call's
     /// bounded wait (issue #76). Kept apart from ``daemonUnavailable`` for the
     /// same reason ``connectionNotAuthorized`` is: something was there, and
@@ -121,6 +128,15 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
             "Retreat couldn’t confirm that blocking works on this network right now."
         case .daemonUnavailable:
             "Retreat couldn’t reach the part of it that holds Commitments."
+        case .daemonApprovedButNotRunning:
+            // Says the two things it has established and then hedges the one it
+            // has not: the app cannot read macOS's record of the background
+            // item, so "points at a copy of Retreat that has been replaced" is
+            // offered as the usual reason, never as a finding (ui-spec §2).
+            "macOS reports Retreat’s background item as approved, and Retreat’s own copy of it is "
+                + "in place — and nothing answered. Usually that means macOS’s record of it still "
+                + "names a copy of Retreat that has been replaced. Nothing in System Settings "
+                + "needs changing; installing Retreat again is what clears it."
         case .daemonDidNotAnswer:
             "The part of Retreat that holds Commitments took the request and didn’t answer, so "
                 + "nothing has started."
@@ -148,6 +164,7 @@ nonisolated extension ActivationRefusalCause {
         .filterNotResponding,
         .enforcementUnproven,
         .daemonUnavailable,
+        .daemonApprovedButNotRunning,
         .daemonDidNotAnswer,
         .connectionNotAuthorized,
         .scopeResolvedEmpty,

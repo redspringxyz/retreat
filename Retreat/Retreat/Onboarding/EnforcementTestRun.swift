@@ -56,8 +56,22 @@ enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
     /// not be completed. Retreat cannot attribute the result and says so.
     case inconclusive
 
-    /// The privileged component that runs the check could not be reached.
+    /// The privileged component that runs the check could not be reached, and
+    /// nothing Retreat can see narrows why.
     case daemonUnavailable
+
+    /// It could not be reached, *and* the two explanations the app can check for
+    /// itself are both ruled out: macOS reports the background item approved, and
+    /// the program this bundle's launchd job names is on disk here
+    /// (``BackgroundItemStartupEvidence``).
+    ///
+    /// Its own case because the fix is different and the misdirection was real:
+    /// ``daemonUnavailable`` used to say the item "may not be approved yet",
+    /// which in this state sends someone to a switch that is already on (issue
+    /// #79). What Retreat has here is "registered, program present, no answer" —
+    /// it cannot read launchd's record to prove that record is stale, and the
+    /// copy says so rather than claiming the diagnosis.
+    case daemonApprovedButNotRunning
 
     /// It was reached, but Retreat could not establish that it was the genuine
     /// one — which is not the same as unreachable, and the copy must not
@@ -82,7 +96,10 @@ enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
         switch self {
         case .extensionNotApproved, .filterNotArmed: true
         case .connectionNotDropped, .networkUnavailable, .inconclusive, .daemonUnavailable,
-            .daemonNotAuthorized, .daemonDidNotAnswer:
+            .daemonNotAuthorized, .daemonDidNotAnswer, .daemonApprovedButNotRunning:
+            // The last of these is the sharpest no of the lot: the approval is
+            // the one thing already established, so a route back to the
+            // checklist would be a route to nothing.
             false
         }
     }
@@ -116,12 +133,22 @@ struct DaemonEnforcementTest: EnforcementTesting {
     private let authority: any CommitmentAuthorityClient
     private let now: @Sendable () -> Date
 
+    /// What the app can see about its own background item, read only when a
+    /// call has already failed (issue #79). A closure rather than a value so
+    /// the reading is taken at the moment it is needed, and so a test can hand
+    /// over evidence without a Mac that has a daemon registered.
+    private let backgroundItem: @Sendable () -> BackgroundItemStartupEvidence
+
     init(
         authority: any CommitmentAuthorityClient,
-        now: @escaping @Sendable () -> Date = { .now }
+        now: @escaping @Sendable () -> Date = { .now },
+        backgroundItem: @escaping @Sendable () -> BackgroundItemStartupEvidence = {
+            .detected()
+        }
     ) {
         self.authority = authority
         self.now = now
+        self.backgroundItem = backgroundItem
     }
 
     func runEnforcementTest() async -> EnforcementTestOutcome {
@@ -129,7 +156,9 @@ struct DaemonEnforcementTest: EnforcementTesting {
             let status = try await authority.validateEnforcement()
             return Self.outcome(for: status.readiness, asOf: now())
         } catch {
-            return .didNotPass(Self.obstacle(for: DaemonError.mapping(error)))
+            return .didNotPass(
+                Self.obstacle(for: DaemonError.mapping(error), evidence: backgroundItem())
+            )
         }
     }
 
@@ -160,13 +189,20 @@ struct DaemonEnforcementTest: EnforcementTesting {
     /// answered" are different situations with different fixes, and the step
     /// that exists to get things working has to say which one it met. Either
     /// way it is a did-not-pass — silence is never a pass (ADR 0014).
-    static func obstacle(for error: DaemonError) -> EnforcementTestObstacle {
-        switch error {
-        case .daemonUnavailable: .daemonUnavailable
-        case .daemonDidNotAnswer: .daemonDidNotAnswer
-        case .notAuthorized: .daemonNotAuthorized
-        default: .inconclusive
-        }
+    /// The evidence defaults to narrowing nothing, so a caller that has looked
+    /// at nothing says only what the answer itself said.
+    static func obstacle(
+        for error: DaemonError,
+        evidence: BackgroundItemStartupEvidence = .narrowsNothing
+    ) -> EnforcementTestObstacle {
+        let obstacle: EnforcementTestObstacle =
+            switch error {
+            case .daemonUnavailable: .daemonUnavailable
+            case .daemonDidNotAnswer: .daemonDidNotAnswer
+            case .notAuthorized: .daemonNotAuthorized
+            default: .inconclusive
+            }
+        return obstacle.narrowed(by: evidence)
     }
 }
 
