@@ -33,12 +33,27 @@ struct DurationChoiceTests {
         #expect(choice.problem == nil)
     }
 
-    @Test func unitSuffixesAndBareHoursParseToo() {
+    /// Natural entry per the visual design: unit suffixes work, and a bare
+    /// number is minutes (screens.html, custom duration).
+    @Test func unitSuffixesAndBareMinutesParseToo() {
         #expect(DurationChoice.minutes(fromCustomText: "90m") == 90)
         #expect(DurationChoice.minutes(fromCustomText: "2h") == 120)
         #expect(DurationChoice.minutes(fromCustomText: "2h 30m") == 150)
-        #expect(DurationChoice.minutes(fromCustomText: "3") == 180)
+        #expect(DurationChoice.minutes(fromCustomText: "45") == 45)
         #expect(DurationChoice.minutes(fromCustomText: " 1:05 ") == 65)
+    }
+
+    /// Choosing Custom carries the preset in as prefilled text, so the field
+    /// never starts from zero; typed text is never overwritten.
+    @Test func switchingToCustomPrefillsFromThePreset() {
+        var choice = DurationChoice(mode: .custom)
+        choice.switchToCustom(from: .preset(.twoHours))
+        #expect(choice.customText == "2h")
+        #expect(choice.duration == CommitmentDuration.hours(2))
+
+        var typed = DurationChoice(mode: .custom, customText: "90m")
+        typed.switchToCustom(from: .preset(.oneHour))
+        #expect(typed.customText == "90m")
     }
 
     @Test func nonsenseDoesNotParseAndSaysWhatWould() {

@@ -31,6 +31,7 @@ struct ActivationFlowView: View {
         }
         // Content-sized: fixed width, the height is the screen's.
         .frame(width: 540)
+        .background(Palette.content)
     }
 
     private var titleBar: some View {
@@ -38,6 +39,7 @@ struct ActivationFlowView: View {
             .font(.headline)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 11)
+            .background(Palette.chrome)
     }
 }
 

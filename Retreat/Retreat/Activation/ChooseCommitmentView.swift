@@ -15,6 +15,8 @@ struct ChooseCommitmentView: View {
     @Bindable var model: ActivationFlowModel
     var formatter = ProjectedEndTimeFormatter()
 
+    @FocusState private var isCustomFieldFocused: Bool
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 18) {
@@ -76,23 +78,61 @@ struct ChooseCommitmentView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            // Choosing Custom keeps this screen; the field arrives prefilled
+            // with the preset the user was on, focused so typing replaces it
+            // — nothing starts from zero (screens.html, custom duration).
+            .onChange(of: model.duration.mode) { old, new in
+                guard case .custom = new else { return }
+                model.duration.switchToCustom(from: old)
+                isCustomFieldFocused = true
+            }
 
             if model.duration.isCustom {
-                HStack(spacing: 8) {
+                HStack(spacing: 11) {
                     TextField(
                         ActivationCopy.customDuration,
                         text: $model.duration.customText,
                         prompt: Text(ActivationCopy.customDurationPrompt)
                     )
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 80)
+                    .monospacedDigit()
+                    .frame(width: 110)
+                    .focused($isCustomFieldFocused)
+                    // Over the limit — or otherwise unusable — the field wears
+                    // the ochre ring and the constraint is stated in words
+                    // beside it. No scolding dialog; Review simply stays
+                    // disabled until the duration fits.
+                    .overlay {
+                        if model.duration.problem != nil {
+                            RoundedRectangle(cornerRadius: 6)
+                                .strokeBorder(DegradedStyle.tint, lineWidth: 1)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .strokeBorder(
+                                            DegradedStyle.tint.opacity(0.22),
+                                            lineWidth: 3
+                                        )
+                                        .padding(-3)
+                                )
+                        }
+                    }
                     .accessibilityLabel("Custom duration, hours and minutes")
 
+                    // The echo: the parse in prose, the constraint in ochre,
+                    // or what the field accepts while it is empty.
                     if let problem = model.duration.problem {
                         Text(problem)
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DegradedStyle.tint)
                             .fixedSize(horizontal: false, vertical: true)
+                    } else if let duration = model.duration.duration {
+                        Text(DurationChoice.text(for: duration))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(ActivationCopy.customDurationHint)
+                            .font(.callout)
+                            .foregroundStyle(.tertiary)
                     }
                 }
             }
@@ -119,6 +159,7 @@ struct ChooseCommitmentView: View {
             .disabled(!model.canReview)
         }
         .padding(EdgeInsets(top: 12, leading: 26, bottom: 14, trailing: 26))
+        .background(Palette.chrome)
     }
 
     // MARK: - Pieces
@@ -156,11 +197,11 @@ struct ChooseCommitmentView: View {
                 content()
             }
             .padding(EdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 12))
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(
-                        isOn ? Color.accentColor : Color.secondary.opacity(0.3),
+                        isOn ? Palette.accent : Palette.line,
                         lineWidth: isOn ? 1.5 : 1
                     )
             )

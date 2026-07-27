@@ -51,7 +51,7 @@ struct DurationChoice: Hashable, Sendable {
     var mode: Mode = .preset(.twoHours)
 
     /// The custom field's raw text, parsed on read. `"3:30"` is hours and
-    /// minutes; `"90m"` and `"2h"` also work; a bare number is hours.
+    /// minutes; `"90m"` and `"2h"` also work; a bare number is minutes.
     var customText: String = ""
 
     init(mode: Mode = .preset(.twoHours), customText: String = "") {
@@ -97,8 +97,9 @@ struct DurationChoice: Hashable, Sendable {
     }
 
     /// Parses the custom field. Accepted shapes: `"3:30"` (hours:minutes),
-    /// `"2h"`, `"90m"`, `"2h 30m"`, and a bare number as hours. Returns the
-    /// minutes as typed — bounds are the domain model's to judge.
+    /// `"2h"`, `"90m"`, `"2h 30m"`, and a bare number as minutes — natural
+    /// entry per the visual design (screens.html, custom duration). Returns
+    /// the minutes as typed — bounds are the domain model's to judge.
     static func minutes(fromCustomText text: String) -> Int? {
         let trimmed = text.trimmingCharacters(in: .whitespaces).lowercased()
         guard !trimmed.isEmpty else { return nil }
@@ -135,8 +136,19 @@ struct DurationChoice: Hashable, Sendable {
             return hours * 60 + minutes
         }
 
-        guard let hours = Int(trimmed) else { return nil }
-        return hours * 60
+        guard let minutes = Int(trimmed) else { return nil }
+        return minutes
+    }
+
+    /// Steps into the custom mode carrying the preset the user was on, so the
+    /// field never starts from zero: typing replaces the prefilled text, and
+    /// leaving it alone keeps the same duration (screens.html, custom
+    /// duration).
+    mutating func switchToCustom(from previous: Mode) {
+        guard customText.trimmingCharacters(in: .whitespaces).isEmpty,
+            case .preset(let preset) = previous
+        else { return }
+        customText = preset.title
     }
 
     /// `"2 hours"`, `"1 hour 30 minutes"` — through ``durationProse(minutes:)``,

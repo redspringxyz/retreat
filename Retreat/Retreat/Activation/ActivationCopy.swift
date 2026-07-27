@@ -17,6 +17,8 @@ enum ActivationCopy {
     static let customDuration = "Custom"
     /// The prompt inside the custom duration field.
     static let customDurationPrompt = "3:30"
+    /// What the field accepts, shown while it is empty.
+    static let customDurationHint = "Hours and minutes — 1h 45m, 90m, or 1:45."
     static let reviewTitle = "Review"
 
     // Screen 2 — Review and begin

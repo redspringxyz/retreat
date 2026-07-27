@@ -97,7 +97,7 @@ struct ReviewCommitmentView: View {
         }
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .background(Palette.noteWash, in: RoundedRectangle(cornerRadius: 9))
     }
 
     /// Readiness, activation-in-flight, or the inline refusal.
@@ -129,8 +129,8 @@ struct ReviewCommitmentView: View {
                 statusLine(ActivationCopy.readinessExpired, isBusy: true)
             case .ready:
                 Label(ActivationCopy.readinessReady, systemImage: "checkmark")
-                    .font(.callout)
-                    .foregroundStyle(.green)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(Palette.active)
             }
         }
     }
@@ -171,5 +171,6 @@ struct ReviewCommitmentView: View {
             }
         }
         .padding(EdgeInsets(top: 12, leading: 26, bottom: 14, trailing: 26))
+        .background(Palette.chrome)
     }
 }
