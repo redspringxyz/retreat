@@ -4,8 +4,8 @@ import XCTest
 ///
 /// The defect this pins: `.toolbar(.hidden, for: .windowToolbar)` on the
 /// window's content removed the *titlebar* — traffic lights, title and all —
-/// and the window shipped bare-headed. The chrome now comes from the scene's
-/// `.windowStyle(.hiddenTitleBar)` plus the comp's own top strip, and this
+/// and the window shipped bare-headed. The window wears the standard titlebar
+/// now (`MainWindow` says why the custom-strip alternative lost), and this
 /// test is what says the buttons and the title are really on screen.
 ///
 /// Runs locally only, like the rest of `RetreatUITests` — CI has no windowed

@@ -94,15 +94,11 @@ struct MainWindowGeometryTests {
         #expect(degraded > idle)
     }
 
-    /// Idle is the collection under the window's own top bar and nothing else,
-    /// so the floor it lands on is the collection's own plus the strip — the
-    /// number every other state is measured against.
-    @Test("Idle's minimum is the collection's stated floor plus the top bar")
+    /// Idle is the collection and nothing else, so the floor it lands on is the
+    /// collection's own — the number every other state is measured against.
+    @Test("Idle's minimum is the collection's stated floor")
     func idleIsTheCollectionsFloor() {
-        #expect(
-            minimumContentSize(of: .idle).height
-                == CollectionWindow.minimumHeight + MainWindow.topBarHeight
-        )
+        #expect(minimumContentSize(of: .idle).height == CollectionWindow.minimumHeight)
     }
 
     /// The floor is stated once, and the composed window reads the same number
@@ -119,10 +115,8 @@ struct MainWindowGeometryTests {
     /// same way — so all four are pinned, not just the one that was reported.
     @Test("A status header costs the window a header's worth of height, never more")
     func everyHeaderIsBounded() {
-        // Every state carries the top bar; the header's cost is what remains.
-        let floor = CollectionWindow.minimumHeight + MainWindow.topBarHeight
         for state in StatusState.allCases {
-            let cost = minimumContentSize(of: state).height - floor
+            let cost = minimumContentSize(of: state).height - CollectionWindow.minimumHeight
             #expect(cost >= 0, "\(state.rawValue) fell below the collection's floor")
             #expect(cost < 300, "\(state.rawValue) header cost \(cost)pt")
         }

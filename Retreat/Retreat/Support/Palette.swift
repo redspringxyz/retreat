@@ -40,6 +40,12 @@ enum Palette {
     /// Field fill.
     static let field = dynamic(light: 0xFFFFFF, dark: 0x2B3027)
 
+    /// Raised control fill — the secondary button (screens.html `.b`).
+    static let control = dynamic(light: 0xFFFFFF, dark: 0x333830)
+
+    /// Raised control border.
+    static let controlLine = dynamic(light: 0xD6D2C3, dark: 0x454B41)
+
     // MARK: - Text
 
     /// Primary text. Green-biased near-black / near-white, never pure.

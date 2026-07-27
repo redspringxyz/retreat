@@ -66,6 +66,7 @@ struct ActiveCommitmentView: View {
 
                 ForEach(StrengthenVerb.allCases) { verb in
                     Button(verb.title) { model.present(verb) }
+                        .buttonStyle(.palette)
                         .accessibilityHint(verb.subtitle)
                 }
             }

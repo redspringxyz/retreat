@@ -269,13 +269,6 @@ struct RetreatApp: App {
                 systemExtension.activateIfSupported()
             }
         }
-        // The system titlebar is hidden, not removed: the window keeps its
-        // traffic lights, floating over the top bar the content draws — the
-        // comp's `.tbar`, lights inside the strip, title centered over the
-        // whole window (screens.html). `.toolbar(.hidden, for: .windowToolbar)`
-        // is not equivalent: it takes the close/minimize/zoom buttons and the
-        // title with it, which is how the window shipped bare-headed once.
-        .windowStyle(.hiddenTitleBar)
         // Kept, deliberately, over a window that can be squashed to any size.
         //
         // The header changes with status, and the Degraded one is the worst

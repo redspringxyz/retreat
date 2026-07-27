@@ -69,3 +69,30 @@ extension View {
         modifier(PaletteFieldStyle(ring: ring))
     }
 }
+
+/// The secondary button (screens.html `.b`): raised control fill, the warm
+/// control border at a 7pt radius, and a whisper of shadow — in place of the
+/// system's cool bordered look on the palette's washes.
+struct PaletteButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(EdgeInsets(top: 3.5, leading: 13, bottom: 4.5, trailing: 13))
+            .background(Palette.control, in: RoundedRectangle(cornerRadius: 7))
+            .overlay {
+                if configuration.isPressed {
+                    RoundedRectangle(cornerRadius: 7).fill(Palette.selection)
+                }
+                RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(Palette.controlLine, lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.09), radius: 0.75, y: 0.5)
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+extension ButtonStyle where Self == PaletteButtonStyle {
+    static var palette: PaletteButtonStyle { PaletteButtonStyle() }
+}

@@ -17,6 +17,10 @@ enum RetreatBrand {
 /// The cairn badge: three stones on a rounded forest square, drawn at any
 /// size. Used wherever the brand signs a moment — setup's welcome, the end of
 /// a Commitment, About — and nowhere else.
+///
+/// The stones are ``MenuBarGlyph/Geometry``'s — the app icon's silhouette,
+/// with its gaps and tilts — not the design file's simplified `#cairn3`
+/// ellipses, which touch and fuse into one blob at badge sizes.
 struct CairnBadge: View {
     var size: CGFloat = 52
 
@@ -25,29 +29,25 @@ struct CairnBadge: View {
             RoundedRectangle(cornerRadius: size * 13 / 56, style: .continuous)
                 .fill(RetreatBrand.forest)
             Canvas { context, canvasSize in
-                let unit = canvasSize.width / 56
-                for stone in Self.stones {
-                    let rect = CGRect(
-                        x: (stone.x - stone.rx) * unit,
-                        y: (stone.y - stone.ry) * unit,
-                        width: stone.rx * 2 * unit,
-                        height: stone.ry * 2 * unit
+                let side = canvasSize.width * 0.62
+                let inset = (canvasSize.width - side) / 2
+                let geometry = MenuBarGlyph.Geometry(pointSize: side)
+                // The glyph draws in CoreGraphics' bottom-origin space; flip
+                // it into the canvas's top-origin space.
+                let transform = CGAffineTransform(
+                    translationX: inset, y: canvasSize.height - inset
+                ).scaledBy(x: 1, y: -1)
+                for stone in geometry.stones {
+                    context.fill(
+                        Path(stone).applying(transform),
+                        with: .color(RetreatBrand.stone)
                     )
-                    context.fill(Path(ellipseIn: rect), with: .color(RetreatBrand.stone))
                 }
             }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
-
-    /// The three stones, in the badge's 56-point design space — the same
-    /// geometry as the design's `#cairn3` symbol.
-    private static let stones: [(x: CGFloat, y: CGFloat, rx: CGFloat, ry: CGFloat)] = [
-        (28, 40.5, 15, 6.5),
-        (28, 29.5, 11, 5.5),
-        (28, 20, 7, 4.5),
-    ]
 }
 
 // MARK: - Previews

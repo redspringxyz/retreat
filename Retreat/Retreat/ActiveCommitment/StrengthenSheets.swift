@@ -269,11 +269,6 @@ private struct ExtendDialog: View {
                     newEnd
                 }
 
-                // The one-way reminder, once, at the point of action.
-                Label(ActiveCommitmentCopy.extendAccessibilityHint, systemImage: "arrow.forward")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-
                 if let problem = model.commandProblem {
                     Label(problem, systemImage: "info.circle")
                         .font(.callout)

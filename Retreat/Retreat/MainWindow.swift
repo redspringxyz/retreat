@@ -46,14 +46,7 @@ struct MainWindow: View {
     @State private var onboarding: OnboardingModel?
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            content
-        }
-        // The hidden titlebar still reserves its height as a safe area; left
-        // alone, the strip would start below it and the traffic lights would
-        // float over a bare content-colored gap. The strip owns the top edge.
-        .ignoresSafeArea(.container, edges: .top)
+        content
         // The window's width floor, stated where the *whole* window is composed
         // rather than only around the collection — the fix for issue #81.
         //
@@ -78,9 +71,17 @@ struct MainWindow: View {
         // behind everything. The palette does the branding — the controls
         // stay standard.
         .containerBackground(Palette.content, for: .window)
-        // The window still says what it is — Mission Control, the Window menu
-        // and VoiceOver read this even though the hidden titlebar draws no
-        // title of its own; the visible one is ``topBar``'s.
+        // The standard titlebar, in the palette's chrome tone. A custom strip
+        // under `.windowStyle(.hiddenTitleBar)` was tried and lost twice over:
+        // `.toolbar(.hidden, for: .windowToolbar)` takes the traffic lights
+        // with it, and content drawn into the hidden titlebar's safe area is
+        // composited under the titlebar band — laid out, reported by
+        // accessibility, and never visible. The native bar is the one that
+        // stays a native bar.
+        .toolbarBackground(Palette.chrome, for: .windowToolbar)
+        // The window says what it is: the setup flow is the window's content
+        // on a Mac that isn't set up (ux-overhaul wireframes), and the title
+        // follows.
         .navigationTitle(windowTitle)
         // Neither the ticker nor the subscription belongs to this window. Both
         // are started once by the app scene: the subscription carries this
@@ -120,27 +121,6 @@ struct MainWindow: View {
     /// follows.
     private var windowTitle: String {
         onboarding == nil ? "Retreat" : OnboardingCopy.windowTitle
-    }
-
-    /// The comp's `.tbar` heights (screens.html): full for the collection,
-    /// slim for setup. Stated once, because the geometry tests measure the
-    /// composed window and have to know what the strip costs.
-    static let topBarHeight: CGFloat = 48
-    static let slimTopBarHeight: CGFloat = 40
-
-    /// The comp's top bar (screens.html `.tbar`): one narrow full-width chrome
-    /// strip, title centered over the whole window, a line under it, and the
-    /// system's traffic lights floating over its leading edge — drawn by the
-    /// window, not by this strip (`.windowStyle(.hiddenTitleBar)`).
-    private var topBar: some View {
-        Text(windowTitle)
-            .font(.system(size: 13, weight: .semibold))
-            .frame(maxWidth: .infinity)
-            .frame(height: onboarding == nil ? Self.topBarHeight : Self.slimTopBarHeight)
-            .background(Palette.chrome)
-            .overlay(alignment: .bottom) {
-                Divider().paletteLine()
-            }
     }
 
     @ViewBuilder
