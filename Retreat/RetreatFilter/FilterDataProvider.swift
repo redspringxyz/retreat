@@ -28,12 +28,15 @@ final class FilterDataProvider: NEFilterDataProvider {
     // MARK: - Lifecycle
 
     override func startFilter(completionHandler: @escaping (Error?) -> Void) {
-        // `nil` settings are the framework's default: no rules, and a default
-        // action of "filter data". Every non-loopback flow therefore reaches
-        // `handleNewFlow`, which is what system-wide means (ADR 0010) — the
-        // provider decides per flow rather than pre-declaring address rules it
-        // would have to keep in step with DNS.
-        apply(nil) { [weak self] error in
+        // The Swift signature accepts `nil` settings, but macOS validates the
+        // object on the receiving side and rejects nil ("Settings parameter is
+        // not a NEFilterSettings object"), tearing the session down — so the
+        // default must be spelled out. No rules and a default action of
+        // "filter data" means every non-excluded flow reaches `handleNewFlow`,
+        // which is what system-wide means (ADR 0010) — the provider decides
+        // per flow rather than pre-declaring address rules it would have to
+        // keep in step with DNS.
+        apply(NEFilterSettings(rules: [], defaultAction: .filterData)) { [weak self] error in
             guard let self else { return completionHandler(error) }
             guard error == nil else { return completionHandler(error) }
 
