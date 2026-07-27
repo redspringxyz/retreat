@@ -24,7 +24,9 @@ struct DaemonEnforcementReadinessCheckerTests {
             observedAt: now,
             commitment: .idle,
             readiness: EnforcementReadinessReport(
-                filterIsArmed: true, validation: validation, validatedAt: validatedAt)
+                filterConfigurationIsEnabled: true,
+                validation: validation,
+                validatedAt: validatedAt)
         )
     }
 

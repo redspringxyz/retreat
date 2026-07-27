@@ -68,7 +68,7 @@ struct ActiveCommitmentModelTests {
             enforcement: health == .degraded ? .degraded(.pathUnverified) : .healthy,
             readiness: readiness
                 ?? EnforcementReadinessReport(
-                    filterIsArmed: true,
+                    filterConfigurationIsEnabled: true,
                     validation: .passed,
                     validatedAt: observed
                 )

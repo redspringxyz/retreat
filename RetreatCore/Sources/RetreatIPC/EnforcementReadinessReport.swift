@@ -1,15 +1,17 @@
 import Foundation
 import RetreatCore
 
-/// The daemon's answer to "could a Commitment be started right now?" — the
-/// arming state, plus the last end-to-end validation verdict and when it was
-/// established (ADR 0014, stories 25–28).
+/// The daemon's answer to "could a Commitment be started right now?" — what
+/// macOS holds for the filter configuration, plus the last end-to-end
+/// validation verdict and when it was established (ADR 0014, stories 25–28).
 ///
-/// Both halves are needed and neither is sufficient. An armed filter that has
-/// never proven anything is a filter Retreat has not seen work; a passing check
-/// from an hour ago describes a network path that may have been replaced twice
-/// since. Activation is irreversible, so it rests on evidence gathered
-/// *recently* through the path in front of the Mac *now*.
+/// Both halves are needed and neither is sufficient. An enabled configuration
+/// that has never proven anything is a filter Retreat has not seen work; a
+/// passing check from an hour ago describes a network path that may have been
+/// replaced twice since. Activation is irreversible, so it rests on evidence
+/// gathered *recently* through the path in front of the Mac *now* — which is
+/// why ``permitsActivation(asOf:)`` reads the verdict and never the
+/// configuration flag.
 public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
     /// How long a verdict counts as current.
     ///
@@ -19,9 +21,24 @@ public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
     /// they never saw.
     public static let maximumValidationAge: TimeInterval = 120
 
-    /// Whether the filter configuration is enabled, so flows reach the provider
-    /// at all (ADR 0014).
-    public let filterIsArmed: Bool
+    /// Whether macOS holds an enabled filter configuration naming Retreat's
+    /// provider (ADR 0014).
+    ///
+    /// **This was called `filterIsArmed`, and the name was a claim the value
+    /// could not support (issue #88).** An enabled configuration is a
+    /// *necessary* condition for flows to reach the provider and nothing more:
+    /// `nesessionmanager` starts the filter session after the save returns, and
+    /// when it refuses one — because it cannot resolve the provider bundle, for
+    /// instance — the configuration stays enabled, the save reports no error,
+    /// and nothing filters. Observed 2026-07-26: `filterIsArmed: true` with no
+    /// provider process on the Mac at all.
+    ///
+    /// So: `true` proves a preference is set. It does not prove a provider is
+    /// running, and it does not prove a single flow was ever inspected. The
+    /// evidence for *that* is ``validation`` — ticket 0007's end-to-end check,
+    /// which puts a real connection through the real path — and it is the half
+    /// every activation decision rests on.
+    public let filterConfigurationIsEnabled: Bool
 
     /// The last end-to-end validation verdict, or `nil` when none has ever run.
     public let validation: EnforcementValidation?
@@ -30,11 +47,11 @@ public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
     public let validatedAt: Date?
 
     public init(
-        filterIsArmed: Bool = false,
+        filterConfigurationIsEnabled: Bool = false,
         validation: EnforcementValidation? = nil,
         validatedAt: Date? = nil
     ) {
-        self.filterIsArmed = filterIsArmed
+        self.filterConfigurationIsEnabled = filterConfigurationIsEnabled
         self.validation = validation
         self.validatedAt = validatedAt
     }

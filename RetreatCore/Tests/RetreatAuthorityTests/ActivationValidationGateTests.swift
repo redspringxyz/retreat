@@ -171,12 +171,12 @@ struct ActivationValidationGateTests {
         let authority = harness.authority
         let client = harness.client
         await authority.recordValidation(.failed(.filterNotArmed), at: now)
-        await authority.recordFilterArming(false)
+        await authority.recordFilterConfigurationIsEnabled(false)
 
         let status = try await client.status()
         #expect(status.readiness.validation == .failed(.filterNotArmed))
         #expect(status.readiness.validatedAt == now)
-        #expect(!status.readiness.filterIsArmed)
+        #expect(!status.readiness.filterConfigurationIsEnabled)
         #expect(!status.readiness.permitsActivation(asOf: now))
     }
 
@@ -184,10 +184,10 @@ struct ActivationValidationGateTests {
     func armingIsReportedIndependently() async {
         let authority = CommitmentAuthority(clock: { self.now })
         await authority.recordValidation(.passed, at: now)
-        await authority.recordFilterArming(true)
+        await authority.recordFilterConfigurationIsEnabled(true)
 
         let readiness = await authority.status().readiness
-        #expect(readiness.filterIsArmed)
+        #expect(readiness.filterConfigurationIsEnabled)
         #expect(readiness.validation == .passed)
         #expect(readiness.validatedAt == now)
     }

@@ -245,22 +245,27 @@ public struct CommitmentAuthorityMachine: Sendable {
         now: Date
     ) -> DaemonStatus {
         readiness = EnforcementReadinessReport(
-            filterIsArmed: readiness.filterIsArmed,
+            filterConfigurationIsEnabled: readiness.filterConfigurationIsEnabled,
             validation: validation,
             validatedAt: instant
         )
         return status(asOf: now)
     }
 
-    /// Records whether the filter configuration is enabled, without disturbing
-    /// the last verdict.
+    /// Records what macOS holds for the filter configuration, without
+    /// disturbing the last verdict.
+    ///
+    /// Named for what it records. It was `recordFilterArming`, and the caller
+    /// passed it the state the daemon had just asked for — an intention filed
+    /// as a fact, which is how a session macOS had already refused came to be
+    /// reported as enforcement (issue #88).
     @discardableResult
-    public mutating func recordFilterArming(
-        _ isArmed: Bool,
+    public mutating func recordFilterConfigurationIsEnabled(
+        _ isEnabled: Bool,
         now: Date
     ) -> DaemonStatus {
         readiness = EnforcementReadinessReport(
-            filterIsArmed: isArmed,
+            filterConfigurationIsEnabled: isEnabled,
             validation: readiness.validation,
             validatedAt: readiness.validatedAt
         )

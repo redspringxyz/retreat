@@ -43,7 +43,8 @@ struct OfflineValidationTests {
         // `FilterArmingCoordinatorTests` covers, and which is asynchronous
         // enough to make an offline-rule test flaky for the wrong reason.
         let configuration = RecordingFilterConfiguration(
-            inspected: FilterPathReadiness(extensionIsApproved: true, filterIsArmed: true))
+            inspected: FilterPathReadiness(
+                extensionIsApproved: true, filterConfigurationIsEnabled: true))
         let directives = InMemoryEnforcementDirectiveStore()
         let filter = FilterArmingCoordinator(
             authority: authority,
