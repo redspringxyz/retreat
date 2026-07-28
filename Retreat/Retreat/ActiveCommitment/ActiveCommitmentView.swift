@@ -29,9 +29,9 @@ struct ActiveCommitmentView: View {
 
             header
         }
-        // The band's bottom rule leans toward the active green
-        // (screens.html `.activeband`).
-        .overlay(alignment: .bottom) { Divider().overlay(Palette.activeLine) }
+        // The band's bottom rule matches the titlebar's edge — the comp's
+        // green-leaning border read too strong against the quiet wash.
+        .overlay(alignment: .bottom) { Divider().paletteLine() }
     }
 
     private var header: some View {
