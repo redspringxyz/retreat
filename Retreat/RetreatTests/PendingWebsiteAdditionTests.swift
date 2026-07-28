@@ -76,7 +76,7 @@ struct PendingWebsiteAdditionTests {
     @Test func refusesABarePublicSuffixWithAUsableSuggestion() {
         #expect(
             AddWebsiteErrorCopy.message(for: .publicSuffixOnly("com"))
-                == "“com” is a domain ending, not one website. Try a domain like example.com."
+                == "“com” isn’t a complete website address. Try a domain like example.com."
         )
     }
 

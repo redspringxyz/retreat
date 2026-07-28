@@ -226,7 +226,7 @@ struct CollectionViewModelTests {
         viewModel.submitDraftWebsite()
 
         #expect(viewModel.pendingAddition == nil)
-        #expect(viewModel.addWebsiteError?.contains("domain ending") == true)
+        #expect(viewModel.addWebsiteError?.contains("complete website address") == true)
     }
 
     @Test func emptyInputDoesNothingAtAll() {

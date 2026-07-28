@@ -85,7 +85,7 @@ enum AddWebsiteErrorCopy {
             "Retreat blocks websites by domain, so an IP address can’t be one. Try the domain "
                 + "name instead."
         case .publicSuffixOnly(let suffix):
-            "“\(suffix)” is a domain ending, not one website. Try a domain like example.\(suffix)."
+            "“\(suffix)” isn’t a complete website address. Try a domain like example.com."
         }
     }
 }
