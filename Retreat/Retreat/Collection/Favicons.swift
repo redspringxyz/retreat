@@ -24,8 +24,16 @@ final class FaviconStore {
 
     private(set) var images: [Domain: NSImage] = [:]
 
-    /// Domains already looked up this run, hit or miss — the once-per-run gate.
+    /// Bumped by ``retryMisses()`` so rows keyed on it ask again. Hits are
+    /// never refetched — ``prepare(_:)`` still skips what it already has.
+    private(set) var generation = 0
+
+    /// Domains already looked up this run, hit or miss — the retry gate.
     private var attempted: Set<Domain> = []
+
+    /// Domains whose first lookup has not answered yet — not misses, so
+    /// ``retryMisses()`` leaves them alone.
+    private var inFlight: Set<Domain> = []
 
     private let fetch: (Domain) async -> Data?
     private let cacheDirectory: URL?
@@ -40,11 +48,14 @@ final class FaviconStore {
 
     func image(for domain: Domain) -> NSImage? { images[domain] }
 
-    /// Loads a domain's icon from the disk cache or the network, once per run.
-    /// Rows call this as they appear, so only visible Websites fetch.
+    /// Loads a domain's icon from the disk cache or the network. Rows call
+    /// this as they appear, so only visible Websites fetch. A domain is tried
+    /// once, hit or miss, until ``retryMisses()`` opens the gate again.
     func prepare(_ domain: Domain) async {
         guard !attempted.contains(domain) else { return }
         attempted.insert(domain)
+        inFlight.insert(domain)
+        defer { inFlight.remove(domain) }
 
         if let data = cachedData(for: domain), let image = decoded(data) {
             images[domain] = image
@@ -53,6 +64,21 @@ final class FaviconStore {
         guard let data = await fetch(domain), let image = decoded(data) else { return }
         images[domain] = image
         writeCache(data, for: domain)
+    }
+
+    /// Forgets this run's misses so their rows fetch again.
+    ///
+    /// A miss is not always a site without an icon: while a Commitment covers
+    /// a domain the filter drops Retreat's own fetch to it, and the end of the
+    /// block is invisible from here. So the list calls this at its natural
+    /// retry moments — the window opening, a Commitment ending — instead of
+    /// baking a blocked fetch in as "no favicon" for a run that can now live
+    /// as long as the menu bar does.
+    func retryMisses() {
+        let misses = attempted.filter { images[$0] == nil && !inFlight.contains($0) }
+        guard !misses.isEmpty else { return }
+        attempted.subtract(misses)
+        generation += 1
     }
 
     /// Drops cached icon files for domains no longer in the collection, so a

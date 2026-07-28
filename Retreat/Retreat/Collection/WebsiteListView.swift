@@ -61,8 +61,15 @@ struct WebsiteListView: View {
                 viewModel.removeSelectedWebsites(undoManager: undoManager)
             }
             .task {
-                // Removed Websites leave no icon behind on disk.
+                // Removed Websites leave no icon behind on disk; and a fresh
+                // look at the list is a natural moment to retry favicons that
+                // missed earlier (a Commitment blocks those very fetches).
                 FaviconStore.shared.prune(keeping: viewModel.collectionSnapshot.map(\.domain))
+                FaviconStore.shared.retryMisses()
+            }
+            .onChange(of: viewModel.status.activeCommitment == nil) { _, isIdle in
+                // The block that failed those fetches just ended — ask again.
+                if isIdle { FaviconStore.shared.retryMisses() }
             }
             .overlay {
                 if viewModel.visibleWebsites.isEmpty {
@@ -202,8 +209,16 @@ private struct Favicon: View {
             Palette.accent.opacity(0.09),
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
-        // Rows are lazy, so only visible Websites ever fetch.
-        .task(id: domain) { await store.prepare(domain) }
+        // Rows are lazy, so only visible Websites ever fetch. The generation
+        // in the key re-runs the ask after ``FaviconStore/retryMisses()``.
+        .task(id: LoadKey(domain: domain, generation: store.generation)) {
+            await store.prepare(domain)
+        }
+    }
+
+    private struct LoadKey: Hashable {
+        let domain: Domain
+        let generation: Int
     }
 }
 

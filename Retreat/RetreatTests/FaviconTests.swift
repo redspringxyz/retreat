@@ -126,7 +126,7 @@ struct FaviconStoreTests {
         #expect(nextRun.image(for: domain("reddit.com")) != nil)
     }
 
-    @Test func missFallsBackAndIsNotRetriedThisRun() async {
+    @Test func missFallsBackAndIsNotRetriedUntilAsked() async {
         var fetchCount = 0
         let store = FaviconStore(
             fetch: { _ in
@@ -141,6 +141,72 @@ struct FaviconStoreTests {
 
         #expect(store.image(for: domain("example.com")) == nil)
         #expect(fetchCount == 1)
+    }
+
+    /// The Commitment-blocked-the-fetch case: a miss recorded while the filter
+    /// dropped the flow must fetch again once the list asks, and succeed.
+    @Test func retryMissesReopensTheGateAndOnlyForMisses() async {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let png = pngData()
+
+        var blocked = true
+        var fetches: [String] = []
+        let store = FaviconStore(
+            fetch: { domain in
+                fetches.append(domain.name)
+                return blocked ? nil : png
+            },
+            cacheDirectory: directory
+        )
+
+        await store.prepare(domain("nytimes.com"))
+        blocked = false
+        await store.prepare(domain("reddit.com"))
+        let generationBefore = store.generation
+
+        store.retryMisses()
+        #expect(store.generation == generationBefore + 1)
+
+        // The re-keyed row asks again; the hit's row re-asks too, but only
+        // the miss reaches the network.
+        await store.prepare(domain("nytimes.com"))
+        await store.prepare(domain("reddit.com"))
+
+        #expect(store.image(for: domain("nytimes.com")) != nil)
+        #expect(fetches == ["nytimes.com", "reddit.com", "nytimes.com"])
+    }
+
+    @Test func retryMissesWithNothingMissedChangesNothing() async {
+        let store = FaviconStore(fetch: { _ in self.pngData() }, cacheDirectory: temporaryDirectory())
+        await store.prepare(domain("reddit.com"))
+
+        let generationBefore = store.generation
+        store.retryMisses()
+        #expect(store.generation == generationBefore)
+    }
+
+    /// A lookup still waiting on the network is not a miss — retrying it would
+    /// cancel and duplicate the very fetch that is about to answer.
+    @Test func retryMissesLeavesInFlightLookupsAlone() async {
+        var release: CheckedContinuation<Void, Never>?
+        let store = FaviconStore(
+            fetch: { _ in
+                await withCheckedContinuation { release = $0 }
+                return nil
+            },
+            cacheDirectory: temporaryDirectory()
+        )
+
+        let lookup = Task { await store.prepare(domain("example.com")) }
+        while release == nil { await Task.yield() }
+
+        let generationBefore = store.generation
+        store.retryMisses()
+        #expect(store.generation == generationBefore)
+
+        release?.resume()
+        await lookup.value
     }
 
     @Test func undecodableResponseIsNotAnIcon() async {
