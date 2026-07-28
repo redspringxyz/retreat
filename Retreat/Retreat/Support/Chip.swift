@@ -8,13 +8,24 @@ import SwiftUI
 struct Chip: View {
     let label: String
 
+    /// Increased on the forest selection fill, where the light-surface tints
+    /// would vanish — the chip inverts onto soft white.
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
     var body: some View {
         Text(label)
             .font(.footnote)
-            .foregroundStyle(Palette.chipText)
+            .foregroundStyle(
+                backgroundProminence == .increased ? Palette.onAccent : Palette.chipText
+            )
             .padding(.horizontal, 9)
             .padding(.vertical, 2.5)
-            .background(Palette.accent.opacity(0.10), in: Capsule())
+            .background(
+                backgroundProminence == .increased
+                    ? AnyShapeStyle(.white.opacity(0.16))
+                    : AnyShapeStyle(Palette.accent.opacity(0.10)),
+                in: Capsule()
+            )
             .lineLimit(1)
     }
 }

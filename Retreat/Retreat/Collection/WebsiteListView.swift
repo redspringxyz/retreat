@@ -9,11 +9,6 @@ struct WebsiteListView: View {
     /// The window's undo stack: reversible removals get ⌘Z, not a dialog.
     @Environment(\.undoManager) private var undoManager
 
-    /// Whether the list itself holds keyboard focus — the selection wash
-    /// keeps its green only while it does, and drains to the dim neutral
-    /// when attention is elsewhere, the way the system's own selection dims.
-    @FocusState private var isListFocused: Bool
-    @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -48,7 +43,6 @@ struct WebsiteListView: View {
             // no alternating stripes (screens.html, main window).
             .scrollContentBackground(.hidden)
             .background(Palette.content)
-            .focused($isListFocused)
             .onChange(of: viewModel.highlightedDomain) { _, domain in
                 guard let domain else { return }
                 withAnimation { proxy.scrollTo(domain, anchor: .center) }
@@ -87,19 +81,13 @@ struct WebsiteListView: View {
     }
 
     /// Opaque, so the system's own selection fill never shows through:
-    /// content underneath, the selection wash on top when the row is chosen —
-    /// green while the list has focus, dim neutral while it doesn't.
+    /// content underneath, and when the row is chosen the same forest fill
+    /// the sidebar's selection wears — or the dim neutral while attention is
+    /// elsewhere.
     private func rowBackground(for website: Website) -> some View {
-        ZStack {
-            Palette.content
-            if viewModel.selectedDomains.contains(website.domain) {
-                if isListFocused && controlActiveState != .inactive {
-                    Palette.selection
-                } else {
-                    Palette.selectionDim
-                }
-            }
-        }
+        RowSelectionBackground(
+            isSelected: viewModel.selectedDomains.contains(website.domain)
+        )
     }
 
     @ViewBuilder
@@ -135,6 +123,10 @@ private struct WebsiteRow: View {
     let viewModel: CollectionViewModel
     let website: Website
 
+    /// Increased while the row is selected in a focused list — the forest
+    /// fill — where every ink-and-accent tint must invert to stay legible.
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
     @State private var isShowingGroupPicker = false
 
     private var tokens: [RetreatCore.Group] { viewModel.groupTokens(for: website) }
@@ -143,12 +135,15 @@ private struct WebsiteRow: View {
         HStack(spacing: 10) {
             Favicon(domain: website.domain)
 
-            // Explicit ink, not the default foreground: the list would turn
-            // the default selected-white, which is illegible on the quiet
-            // selection wash the row draws instead of the system fill.
+            // Explicit colors, not the default foreground: the row draws its
+            // own selection fill, so it states its own ink — the palette's,
+            // inverted to on-accent on the forest fill, and never the
+            // system's selected-white over the dim unfocused wash.
             Text(website.domain.name)
                 .fontWeight(.medium)
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(
+                    backgroundProminence == .increased ? Palette.onAccent : Palette.ink
+                )
 
             // The transient add note: the saved name and what it covers, said
             // at the moment of adding and nowhere else (ADR 0002).
@@ -157,7 +152,10 @@ private struct WebsiteRow: View {
             {
                 Text(note)
                     .font(.callout)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(
+                        backgroundProminence == .increased
+                            ? Palette.onAccent.opacity(0.85) : Palette.muted
+                    )
                     .transition(.opacity)
             }
 
@@ -172,7 +170,10 @@ private struct WebsiteRow: View {
             } label: {
                 Image(systemName: "plus")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(
+                        backgroundProminence == .increased
+                            ? Palette.onAccent.opacity(0.85) : Palette.muted
+                    )
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.borderless)
@@ -193,6 +194,33 @@ private struct WebsiteRow: View {
     }
 }
 
+/// The selected row's fill: the sidebar's forest when the row is emphasized
+/// — selected in a focused list, in an active window — and the dim neutral
+/// otherwise.
+///
+/// Keyed off `backgroundProminence`, the same signal that flips the row's
+/// content colors, so the fill and the ink can never disagree about which
+/// state they are in (a `FocusState` on the `List` reported nothing when the
+/// table took first responder — verified by screenshot probe).
+private struct RowSelectionBackground: View {
+    let isSelected: Bool
+
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
+    var body: some View {
+        ZStack {
+            Palette.content
+            if isSelected {
+                if backgroundProminence == .increased {
+                    Palette.accent
+                } else {
+                    Palette.selectionDim
+                }
+            }
+        }
+    }
+}
+
 /// The row's mark on the soft accent square (screens.html `.favi`): the site's
 /// own favicon once ``FaviconStore`` has it, the accent-tinted globe until
 /// then — and forever, for a site that has none.
@@ -200,6 +228,10 @@ private struct Favicon: View {
     let domain: Domain
 
     private let store = FaviconStore.shared
+
+    /// Increased on the forest selection fill, where the accent-on-accent
+    /// square would disappear.
+    @Environment(\.backgroundProminence) private var backgroundProminence
 
     var body: some View {
         ZStack {
@@ -213,12 +245,17 @@ private struct Favicon: View {
             } else {
                 Image(systemName: "globe")
                     .font(.footnote)
-                    .foregroundStyle(Palette.accent)
+                    .foregroundStyle(
+                        backgroundProminence == .increased
+                            ? Palette.onAccent : Palette.accent
+                    )
             }
         }
         .frame(width: 24, height: 24)
         .background(
-            Palette.accent.opacity(0.09),
+            backgroundProminence == .increased
+                ? AnyShapeStyle(.white.opacity(0.14))
+                : AnyShapeStyle(Palette.accent.opacity(0.09)),
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
         // Rows are lazy, so only visible Websites ever fetch. The generation
