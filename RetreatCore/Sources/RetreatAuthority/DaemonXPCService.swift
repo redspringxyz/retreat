@@ -178,6 +178,10 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
         }
     }
 
+    public func acknowledgeExpiry(reply: @escaping DaemonReply) {
+        perform(reply: reply) { [authority] in await authority.acknowledgeExpiry() }
+    }
+
     /// Records this connection as a running Retreat user interface (ADR 0014).
     ///
     /// Nothing is stored against the *client* — the connection itself is the

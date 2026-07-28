@@ -34,6 +34,16 @@ public protocol CommitmentAuthorityClient: Sendable {
     /// unverifiable daemon throws.
     func validateEnforcement() async throws -> DaemonStatus
 
+    /// Tells the daemon the end-of-Commitment acknowledgment has been shown
+    /// and dismissed, so the expired tombstone becomes idle (ADR 0011).
+    ///
+    /// Without this the dismissal would be the app's private opinion: the
+    /// daemon would keep reporting the expired Commitment across every future
+    /// launch, and each one would greet the user with "Your Commitment ended"
+    /// again. Ignored by the daemon in every state but expired, so it can
+    /// never touch a running Commitment.
+    func acknowledgeExpiry() async throws -> DaemonStatus
+
     /// Declares that this process is a Retreat user interface, so the daemon
     /// arms the filter while it is running (ADR 0014, story 53).
     ///

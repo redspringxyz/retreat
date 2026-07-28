@@ -41,6 +41,18 @@ public enum DaemonOperation: String, CaseIterable, Hashable, Sendable {
     /// it can only ever make the daemon *less* willing to accept an activation.
     case validateEnforcement
 
+    /// Acknowledge that the quiet end-of-Commitment moment has been shown,
+    /// returning the authority from its expired tombstone to idle (ADR 0011).
+    ///
+    /// Inspection-adjacent: the transition it names starts from a Commitment
+    /// that has *already ended*, and `CommitmentAuthorityMachine` ignores it in
+    /// every other state — so there is no state in which this operation could
+    /// make a running Commitment weaker. Without it the tombstone is forever:
+    /// the daemon would greet every future launch with "Your Commitment ended"
+    /// (issue: relaunch lands on the acknowledgment instead of the main
+    /// screen), because the app-side dismissal was in-memory only.
+    case acknowledgeExpiry
+
     /// Declare that this connection belongs to a Retreat presentation process,
     /// so the daemon arms the filter while a user interface is running
     /// (ADR 0014, stories 53–54).

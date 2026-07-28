@@ -616,6 +616,30 @@ struct ActiveCommitmentModelTests {
         #expect(!model.isShowingExpiryAcknowledgment)
     }
 
+    /// The dismissal has to outlive this process. The expired tombstone lives
+    /// in the daemon, so Done reports the acknowledgment there — an app-side
+    /// flag alone meant every relaunch, however long after the End Time,
+    /// opened on "Your Commitment ended" again.
+    @Test func acknowledgingExpiryReportsTheDismissalToTheAuthority() async throws {
+        let (model, authority, _) = makeModel()
+        authority.publish(
+            DaemonStatus(
+                observedAt: start,
+                commitment: .expired(endedAt: start),
+                readiness: SampleCollection.validatedReadiness(asOf: start)
+            )
+        )
+        await model.refresh()
+        #expect(model.isShowingExpiryAcknowledgment)
+
+        model.acknowledgeExpiry()
+
+        try await pollUntil { authority.expiryAcknowledgments == 1 }
+        try await pollUntil { authority.currentStatus.commitment == .idle }
+        // And the model adopted the authority's answer, not just its own flag.
+        try await pollUntil { model.status == .idle }
+    }
+
     // MARK: - Live updates through the status subscription (tickets 0003, 0014)
 
     @Test func theModelAdoptsStatusPushedByTheAuthority() async throws {

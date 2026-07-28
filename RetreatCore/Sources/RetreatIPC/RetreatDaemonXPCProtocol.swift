@@ -93,6 +93,14 @@ public protocol RetreatDaemonXPCProtocol: NSObjectProtocol {
     /// check failed" indistinguishable from "the daemon is gone".
     func validateEnforcement(reply: @escaping DaemonReply)
 
+    /// Acknowledges the end-of-Commitment moment, clearing the expired
+    /// tombstone so the authority reads idle again (ADR 0011).
+    ///
+    /// A no-op in every state but expired — see
+    /// ``DaemonOperation/acknowledgeExpiry`` for why this cannot weaken a
+    /// running Commitment.
+    func acknowledgeExpiry(reply: @escaping DaemonReply)
+
     /// Declares that this connection belongs to a Retreat presentation process,
     /// and replies with the status at that moment.
     ///

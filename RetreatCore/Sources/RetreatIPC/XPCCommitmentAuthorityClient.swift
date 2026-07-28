@@ -101,6 +101,12 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         }
     }
 
+    public func acknowledgeExpiry() async throws -> DaemonStatus {
+        try await call(within: deadlines.ordinary) { proxy, reply in
+            proxy.acknowledgeExpiry(reply: reply)
+        }
+    }
+
     /// Announces this process as a Retreat user interface on the live
     /// connection.
     ///

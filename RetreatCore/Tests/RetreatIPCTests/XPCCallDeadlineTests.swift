@@ -73,6 +73,7 @@ struct XPCCallDeadlineTests {
         func extend(request: Data, reply: @escaping DaemonReply) { take(reply) }
         func subscribeToStatusChanges(reply: @escaping DaemonReply) { take(reply) }
         func validateEnforcement(reply: @escaping DaemonReply) { take(reply) }
+        func acknowledgeExpiry(reply: @escaping DaemonReply) { take(reply) }
         func announceUserInterface(reply: @escaping DaemonReply) { take(reply) }
     }
 

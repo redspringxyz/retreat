@@ -159,6 +159,27 @@ struct DaemonXPCRoundTripTests {
         }
     }
 
+    @Test("Acknowledging an expired Commitment returns the daemon to idle over XPC")
+    func expiryAcknowledgmentClearsTheTombstoneOverXPC() async throws {
+        let harness = Harness(clock: { self.activation })
+        defer { harness.tearDown() }
+        await harness.proveEnforcement(at: activation)
+
+        _ = try await harness.client.activate(try request(duration: 2))
+        _ = await harness.authority.consumeRunningTime(2 * 3600)
+
+        let expired = try await harness.client.status()
+        guard case .expired = expired.commitment else {
+            Issue.record("Expected an expired Commitment")
+            return
+        }
+
+        // The dismissal crosses the wire, so it outlives the app process — the
+        // tombstone must not greet the next launch (ADR 0011).
+        let acknowledged = try await harness.client.acknowledgeExpiry()
+        #expect(acknowledged.commitment == .idle)
+    }
+
     @Test("A subscriber is pushed the state change it did not ask for")
     func statusChangesArePushed() async throws {
         let harness = Harness(clock: { self.activation })
