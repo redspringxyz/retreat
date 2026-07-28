@@ -121,9 +121,7 @@ struct GroupSidebar: View {
         isPinned: Bool
     ) -> some View {
         HStack(spacing: 7) {
-            Image(systemName: systemImage)
-                .foregroundStyle(isPinned ? Color.accentColor : .secondary)
-                .font(.callout)
+            SidebarRowIcon(systemImage: systemImage, isPinned: isPinned)
             Text(title)
                 .fontWeight(isPinned ? .semibold : .regular)
                 .lineLimit(1)
@@ -133,5 +131,29 @@ struct GroupSidebar: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityLabel("\(title), \(counted(count, "website", "websites"))")
+    }
+}
+
+/// The row's leading mark. The pinned All Websites icon is accent-tinted —
+/// invisible on the sidebar's own accent selection fill, so it inverts to the
+/// on-accent tone when the row is selected and emphasized (the sidebar keeps
+/// the system's selection, unlike the website list).
+private struct SidebarRowIcon: View {
+    let systemImage: String
+    let isPinned: Bool
+
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .foregroundStyle(iconStyle)
+            .font(.callout)
+    }
+
+    private var iconStyle: AnyShapeStyle {
+        guard isPinned else { return AnyShapeStyle(.secondary) }
+        return backgroundProminence == .increased
+            ? AnyShapeStyle(Palette.onAccent)
+            : AnyShapeStyle(Color.accentColor)
     }
 }

@@ -73,6 +73,12 @@ enum Palette {
     static let selection = dynamic(
         light: 0x2E5240, lightAlpha: 0.13, dark: 0x8FB39C, darkAlpha: 0.16)
 
+    /// The selection wash with the color drained — a selected row in a list
+    /// that doesn't have focus, matching how the system dims its own
+    /// selection when attention is elsewhere.
+    static let selectionDim = dynamic(
+        light: 0x23291F, lightAlpha: 0.07, dark: 0xEAE8DD, darkAlpha: 0.08)
+
     // MARK: - Status
 
     /// Ready — armed, nothing running. Blue, always beside the word.

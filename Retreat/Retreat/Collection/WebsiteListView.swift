@@ -9,6 +9,12 @@ struct WebsiteListView: View {
     /// The window's undo stack: reversible removals get ⌘Z, not a dialog.
     @Environment(\.undoManager) private var undoManager
 
+    /// Whether the list itself holds keyboard focus — the selection wash
+    /// keeps its green only while it does, and drains to the dim neutral
+    /// when attention is elsewhere, the way the system's own selection dims.
+    @FocusState private var isListFocused: Bool
+    @Environment(\.controlActiveState) private var controlActiveState
+
     var body: some View {
         ScrollViewReader { proxy in
             List(selection: $viewModel.selectedDomains) {
@@ -42,6 +48,7 @@ struct WebsiteListView: View {
             // no alternating stripes (screens.html, main window).
             .scrollContentBackground(.hidden)
             .background(Palette.content)
+            .focused($isListFocused)
             .onChange(of: viewModel.highlightedDomain) { _, domain in
                 guard let domain else { return }
                 withAnimation { proxy.scrollTo(domain, anchor: .center) }
@@ -80,12 +87,17 @@ struct WebsiteListView: View {
     }
 
     /// Opaque, so the system's own selection fill never shows through:
-    /// content underneath, the selection wash on top when the row is chosen.
+    /// content underneath, the selection wash on top when the row is chosen —
+    /// green while the list has focus, dim neutral while it doesn't.
     private func rowBackground(for website: Website) -> some View {
         ZStack {
             Palette.content
             if viewModel.selectedDomains.contains(website.domain) {
-                Palette.selection
+                if isListFocused && controlActiveState != .inactive {
+                    Palette.selection
+                } else {
+                    Palette.selectionDim
+                }
             }
         }
     }
