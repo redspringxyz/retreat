@@ -17,15 +17,14 @@ struct WebsiteListView: View {
                     WebsiteRow(viewModel: viewModel, website: website)
                         .id(website.domain)
                         .tag(website.domain)
-                        // The warm hairline between rows, never the system's
-                        // gray separator (screens.html `--w-hair`).
-                        .listRowSeparatorTint(Palette.hairline)
-                        // Selection is the comp's quiet wash (`--w-sel`), not
-                        // the system's full-accent fill: an opaque row
-                        // background covers the system highlight, and the row
-                        // states its own text colors because the list still
-                        // flips default foregrounds to selected-white.
-                        .listRowBackground(rowBackground(for: website))
+                        // The row draws its own warm hairline; the system's
+                        // separator would sit beneath the row's opaque
+                        // background (screens.html `--w-hair`).
+                        .listRowSeparator(.hidden)
+                        // Zero insets so the row content spans the full row —
+                        // its own opaque background is what covers the
+                        // system's selection fill (see ``RowSelectionBackground``).
+                        .listRowInsets(EdgeInsets())
                         // The secondary Group-assignment path drags a row onto
                         // a sidebar Group (App Map decision #5).
                         .draggable(website.domain.name)
@@ -80,16 +79,6 @@ struct WebsiteListView: View {
                 }
             }
         }
-    }
-
-    /// Opaque, so the system's own selection fill never shows through:
-    /// content underneath, and when the row is chosen the same forest fill
-    /// the sidebar's selection wears — or the dim neutral while attention is
-    /// elsewhere.
-    private func rowBackground(for website: Website) -> some View {
-        RowSelectionBackground(
-            isSelected: viewModel.selectedDomains.contains(website.domain)
-        )
     }
 
     @ViewBuilder
@@ -171,7 +160,18 @@ private struct WebsiteRow: View {
                 GroupMembershipPopover(viewModel: viewModel, website: website)
             }
         }
-        .padding(.vertical, 4)
+        .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The fill lives on the row content, not in `listRowBackground`, so
+        // it resolves from the *same* environment as the ink and chips above
+        // — the two read one `backgroundProminence` and cannot disagree,
+        // which the background-view placement allowed (seen as forest fill
+        // under un-inverted text).
+        .background(
+            RowSelectionBackground(
+                isSelected: viewModel.selectedDomains.contains(website.domain)
+            )
+        )
     }
 }
 
@@ -179,10 +179,12 @@ private struct WebsiteRow: View {
 /// — selected in a focused list, in an active window — and the dim neutral
 /// otherwise.
 ///
-/// Keyed off `backgroundProminence`, the same signal that flips the row's
-/// content colors, so the fill and the ink can never disagree about which
-/// state they are in (a `FocusState` on the `List` reported nothing when the
-/// table took first responder — verified by screenshot probe).
+/// Keyed off `backgroundProminence` and drawn as the row *content's* own
+/// background, so the fill and the ink resolve from the same environment and
+/// cannot disagree. Both alternatives were tried and produced mismatches: a
+/// `FocusState` on the `List` never reports the table taking first
+/// responder, and a `listRowBackground` view reads prominence out of step
+/// with the row content.
 private struct RowSelectionBackground: View {
     let isSelected: Bool
 
@@ -197,6 +199,15 @@ private struct RowSelectionBackground: View {
                 } else {
                     Palette.selectionDim
                 }
+            }
+        }
+        // The warm hairline under each row, drawn here because the list's
+        // own separators sit beneath this opaque background. The emphasized
+        // forest row goes without — a pale rule across the fill reads as a
+        // seam.
+        .overlay(alignment: .bottom) {
+            if !(isSelected && backgroundProminence == .increased) {
+                Divider().paletteHairline().padding(.leading, 10)
             }
         }
     }
