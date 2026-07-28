@@ -78,7 +78,9 @@ struct PaletteButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(EdgeInsets(top: 3.5, leading: 13, bottom: 4.5, trailing: 13))
+            // The same vertical rhythm as the palette field, so a button
+            // beside a field reads as one row of controls.
+            .padding(EdgeInsets(top: 5, leading: 13, bottom: 5, trailing: 13))
             .background(Palette.control, in: RoundedRectangle(cornerRadius: 7))
             .overlay {
                 if configuration.isPressed {

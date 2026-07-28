@@ -101,7 +101,11 @@ struct CollectionWindow: View {
 
     private var addWebsiteBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+            // The field and its Add button pair tighter than the bar's items,
+            // so Add reads as the field's own action rather than Filter's
+            // neighbor.
+            HStack(spacing: 14) {
+                HStack(spacing: 6) {
                 TextField(
                     "Add a website",
                     text: $viewModel.draftWebsite,
@@ -128,9 +132,11 @@ struct CollectionWindow: View {
                 // The click path beside the Return path — same submit, so the
                 // subdomain question and the add note behave identically.
                 Button("Add", action: viewModel.submitDraftWebsite)
+                    .buttonStyle(.palette)
                     .disabled(
                         viewModel.draftWebsite.trimmingCharacters(in: .whitespaces).isEmpty
                     )
+                }
 
                 TextField("Filter", text: $viewModel.filterText)
                     .paletteField()
