@@ -19,6 +19,12 @@ struct WebsiteListView: View {
                         // The warm hairline between rows, never the system's
                         // gray separator (screens.html `--w-hair`).
                         .listRowSeparatorTint(Palette.hairline)
+                        // Selection is the comp's quiet wash (`--w-sel`), not
+                        // the system's full-accent fill: an opaque row
+                        // background covers the system highlight, and the row
+                        // states its own text colors because the list still
+                        // flips default foregrounds to selected-white.
+                        .listRowBackground(rowBackground(for: website))
                         // The secondary Group-assignment path drags a row onto
                         // a sidebar Group (App Map decision #5).
                         .draggable(website.domain.name)
@@ -66,6 +72,17 @@ struct WebsiteListView: View {
         }
     }
 
+    /// Opaque, so the system's own selection fill never shows through:
+    /// content underneath, the selection wash on top when the row is chosen.
+    private func rowBackground(for website: Website) -> some View {
+        ZStack {
+            Palette.content
+            if viewModel.selectedDomains.contains(website.domain) {
+                Palette.selection
+            }
+        }
+    }
+
     @ViewBuilder
     private var emptyState: some View {
         if viewModel.isCollectionEmpty {
@@ -107,8 +124,12 @@ private struct WebsiteRow: View {
         HStack(spacing: 10) {
             Favicon(domain: website.domain)
 
+            // Explicit ink, not the default foreground: the list would turn
+            // the default selected-white, which is illegible on the quiet
+            // selection wash the row draws instead of the system fill.
             Text(website.domain.name)
                 .fontWeight(.medium)
+                .foregroundStyle(Palette.ink)
 
             // The transient add note: the saved name and what it covers, said
             // at the moment of adding and nowhere else (ADR 0002).
@@ -117,7 +138,7 @@ private struct WebsiteRow: View {
             {
                 Text(note)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.muted)
                     .transition(.opacity)
             }
 
@@ -132,6 +153,7 @@ private struct WebsiteRow: View {
             } label: {
                 Image(systemName: "plus")
                     .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.muted)
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.borderless)
@@ -160,10 +182,6 @@ private struct Favicon: View {
 
     private let store = FaviconStore.shared
 
-    /// Increased on the forest selection, where the accent-on-accent tints
-    /// would disappear.
-    @Environment(\.backgroundProminence) private var backgroundProminence
-
     var body: some View {
         ZStack {
             if let icon = store.image(for: domain) {
@@ -176,17 +194,12 @@ private struct Favicon: View {
             } else {
                 Image(systemName: "globe")
                     .font(.footnote)
-                    .foregroundStyle(
-                        backgroundProminence == .increased
-                            ? Palette.onAccent : Palette.accent
-                    )
+                    .foregroundStyle(Palette.accent)
             }
         }
         .frame(width: 24, height: 24)
         .background(
-            backgroundProminence == .increased
-                ? AnyShapeStyle(.white.opacity(0.14))
-                : AnyShapeStyle(Palette.accent.opacity(0.09)),
+            Palette.accent.opacity(0.09),
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
         // Rows are lazy, so only visible Websites ever fetch.
