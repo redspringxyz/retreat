@@ -47,16 +47,17 @@ struct CollectionWindow: View {
             storageWarnings
             Divider().paletteLine()
 
-            NavigationSplitView {
+            // An `HSplitView`, deliberately not a `NavigationSplitView`. The
+            // split view is a whole toolbar apparatus — a window toolbar, a
+            // sidebar-tracking separator, the title seated over the detail
+            // column — and this window wants none of it: the sidebar is always
+            // there (no toggle), and the title belongs centered over the
+            // *window*, which is exactly what a titled window with no toolbar
+            // does natively. What the split view actually contributed — two
+            // panes and a draggable divider — is what `HSplitView` is.
+            HSplitView {
                 GroupSidebar(viewModel: viewModel)
-                    .navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 300)
-                    // No show/hide-sidebar control: the sidebar is the window's
-                    // one navigation and it is always there, so the toggle would
-                    // only offer a way to lose it. Its absence is also what lets
-                    // the titlebar collapse to the narrow bar (the scene's
-                    // `.windowToolbarStyle(.unifiedCompact)`).
-                    .toolbar(removing: .sidebarToggle)
-            } detail: {
+                    .frame(minWidth: 190, idealWidth: 224, maxWidth: 300)
                 VStack(spacing: 0) {
                     addWebsiteBar
                     Divider().paletteHairline()
@@ -64,8 +65,11 @@ struct CollectionWindow: View {
                     Divider().paletteLine()
                     footer
                 }
+                // The window's floor minus the sidebar's ceiling, so the
+                // divider cannot be dragged into squashing the list below
+                // what ``minimumWidth`` promised it.
+                .frame(minWidth: Self.minimumWidth - 300, maxWidth: .infinity)
             }
-            .navigationSplitViewStyle(.balanced)
         }
         .frame(minWidth: Self.minimumWidth, minHeight: Self.minimumHeight)
         // `quittableSheet` rather than `.sheet` on both, for the reason given

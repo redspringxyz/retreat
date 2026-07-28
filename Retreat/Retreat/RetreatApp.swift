@@ -285,10 +285,6 @@ struct RetreatApp: App {
         // header made the window 3327pt tall and unshrinkable (issue #81).
         // ``MainWindow`` carries that floor for this scene.
         .windowResizability(.contentMinSize)
-        // A narrow top bar: the compact toolbar height, with no toolbar
-        // controls in it — the sidebar toggle is removed where the split view
-        // is composed (`CollectionWindow`).
-        .windowToolbarStyle(.unifiedCompact)
 
         // The same `active` the window reads, so the two surfaces render one
         // truth rather than two subscriptions that could drift (ADR 0006,

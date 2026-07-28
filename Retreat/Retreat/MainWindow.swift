@@ -71,14 +71,15 @@ struct MainWindow: View {
         // behind everything. The palette does the branding — the controls
         // stay standard.
         .containerBackground(Palette.content, for: .window)
-        // The standard titlebar, in the palette's chrome tone. A custom strip
-        // under `.windowStyle(.hiddenTitleBar)` was tried and lost twice over:
-        // `.toolbar(.hidden, for: .windowToolbar)` takes the traffic lights
-        // with it, and content drawn into the hidden titlebar's safe area is
-        // composited under the titlebar band — laid out, reported by
-        // accessibility, and never visible. The native bar is the one that
-        // stays a native bar.
-        .toolbarBackground(Palette.chrome, for: .windowToolbar)
+        // The standard titlebar, nothing else. There is no window toolbar —
+        // `CollectionWindow` composes an `HSplitView` rather than a
+        // `NavigationSplitView` for exactly this — so the plain titled window
+        // centers its title over the whole window natively. The alternatives
+        // were tried and lost: `.toolbar(.hidden, for: .windowToolbar)` takes
+        // the traffic lights with it, and a custom strip drawn into a hidden
+        // titlebar's safe area is composited under the titlebar band — laid
+        // out, reported by accessibility, and never visible.
+        //
         // The window says what it is: the setup flow is the window's content
         // on a Mac that isn't set up (ux-overhaul wireframes), and the title
         // follows.
