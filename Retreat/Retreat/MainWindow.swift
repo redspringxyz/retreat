@@ -88,8 +88,20 @@ struct MainWindow: View {
         // are started once by the app scene: the subscription carries this
         // process's presence (ticket 0014), and the countdown feeds a menu bar
         // that keeps running when the last window closes (ticket 0013).
-        .task { await active.refresh() }
-        .task { syncSetup() }
+        //
+        // Setup is synced only *after* the first ask has resolved, in the same
+        // task, because before the daemon's first word the status defaults to
+        // setup-incomplete — and a window that synced on that default opened
+        // the full setup flow on every launch of a set-up Mac, then kept it
+        // (the flow only leaves on its Done). Waiting out one round trip means
+        // a Mac whose daemon answers lands on the main screen; a Mac whose
+        // daemon has nothing to say — not installed, never validated — still
+        // reads setup-incomplete when the ask resolves, and setup opens as the
+        // window's content exactly as ux-overhaul intends.
+        .task {
+            await active.refresh()
+            syncSetup()
+        }
         .onChange(of: active.status) { syncSetup() }
         // A request made before this window existed is followed as it appears.
         .task { follow() }

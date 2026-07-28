@@ -57,6 +57,11 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     /// again (ticket 0014).
     private(set) var userInterfaceAnnouncements = 0
 
+    /// How many times the end-of-Commitment acknowledgment was reported, so a
+    /// test can assert the dismissal reaches the authority rather than staying
+    /// an app-side opinion.
+    private(set) var expiryAcknowledgments = 0
+
     /// When set, ``announceUserInterface()`` throws this — the hook for a
     /// daemon that is not installed.
     var announcementFailure: DaemonError?
@@ -190,6 +195,14 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         validationRequests += 1
         if let validationFailure { throw validationFailure }
         return currentStatus
+    }
+
+    /// Mirrors `CommitmentAuthorityMachine.acknowledgeExpiry(now:)`: an expired
+    /// tombstone becomes idle, and every other state is left exactly as it was.
+    func acknowledgeExpiry() async throws -> DaemonStatus {
+        expiryAcknowledgments += 1
+        guard case .expired = currentStatus.commitment else { return currentStatus }
+        return publish(commitment: .idle, at: clock())
     }
 
     /// The stub is not connected to anything, so announcing itself does nothing

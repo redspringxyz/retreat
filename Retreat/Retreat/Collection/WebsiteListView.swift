@@ -47,13 +47,15 @@ struct WebsiteListView: View {
                 guard let domain else { return }
                 withAnimation { proxy.scrollTo(domain, anchor: .center) }
             }
-            // The flash points the row out; the selection is what persists.
-            // Long enough to read the add note riding along with it.
+            // A fresh add only scrolls its row into view — no flash, no
+            // transient note; the row arriving is the confirmation. The
+            // highlight is cleared so adding the same domain again scrolls
+            // again.
             .task(id: viewModel.highlightedDomain) {
                 guard viewModel.highlightedDomain != nil else { return }
                 try? await Task.sleep(for: .seconds(5))
                 guard !Task.isCancelled else { return }
-                withAnimation { viewModel.clearHighlight() }
+                viewModel.clearHighlight()
             }
             .onDeleteCommand {
                 // Multi-select works: reversible removals go together, one ⌘Z
@@ -145,20 +147,6 @@ private struct WebsiteRow: View {
                     backgroundProminence == .increased ? Palette.onAccent : Palette.ink
                 )
 
-            // The transient add note: the saved name and what it covers, said
-            // at the moment of adding and nowhere else (ADR 0002).
-            if viewModel.highlightedDomain == website.domain,
-                let note = viewModel.freshAdditionNote
-            {
-                Text(note)
-                    .font(.callout)
-                    .foregroundStyle(
-                        backgroundProminence == .increased
-                            ? Palette.onAccent.opacity(0.85) : Palette.muted
-                    )
-                    .transition(.opacity)
-            }
-
             Spacer(minLength: 8)
 
             ForEach(tokens) { group in
@@ -184,13 +172,6 @@ private struct WebsiteRow: View {
             }
         }
         .padding(.vertical, 4)
-        .background {
-            // The freshly added row's transient wash (screens.html `.wrow.fresh`).
-            if viewModel.highlightedDomain == website.domain {
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(Palette.accent.opacity(0.08))
-            }
-        }
     }
 }
 

@@ -606,8 +606,23 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// Dismisses the quiet acknowledgment. Nothing is kept: no summary, no
     /// streak, no "hours saved" (ADR 0011). It waits until dismissed — the
     /// moment is the user's to close (ux-overhaul wireframes).
+    ///
+    /// The daemon is told, because the daemon is where the expired tombstone
+    /// lives: without this, dismissal was an app-side opinion, the authority
+    /// kept reporting the expired Commitment forever, and every relaunch —
+    /// however long after the End Time — opened on "Your Commitment ended"
+    /// again. The local flag still flips first, so the dialog leaves the
+    /// screen without waiting on a round trip; the daemon's answering push is
+    /// what makes the dismissal outlast this process.
     func acknowledgeExpiry() {
         hasAcknowledgedExpiry = true
+        Task {
+            // Best effort: a daemon that cannot be reached leaves the local
+            // dismissal in force for this run, and the next launch shows the
+            // moment again — the same behaviour as never having called.
+            guard let acknowledged = try? await authority.acknowledgeExpiry() else { return }
+            apply(acknowledged)
+        }
     }
 
     // MARK: - Commands
