@@ -8,7 +8,10 @@ import appActive from '../assets/app-active.png';
 import icon from '../assets/icon-512.png';
 import Cairn from '../components/Cairn.astro';
 
-const dmg = 'https://github.com/redspringxyz/retreat/releases/download/v1.0/Retreat-1.0.dmg';
+// The same bucket the app's update feed lives in (docs/distribution.md
+// § Update feed hosting) — the GitHub release asset answers 404 while the
+// repository is private.
+const dmg = 'https://updates.retreat.redspring.xyz/Retreat-1.0.dmg';
 const repo = 'https://github.com/redspringxyz/retreat';
 ---
 
