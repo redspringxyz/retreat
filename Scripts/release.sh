@@ -188,6 +188,16 @@ if [[ ! -f "$DAEMON_PROFILE" ]]; then
 	NOTE
 fi
 
+# Checked again after the archive (where the value is written into the built
+# Info.plist); named here so a shell without it fails before the archive is
+# spent rather than after.
+if [[ -z "${RETREAT_SPARKLE_PUBLIC_KEY:-}" ]]; then
+	note_missing "RETREAT_SPARKLE_PUBLIC_KEY in the environment.
+           Sparkle verifies every downloaded update against it (SUPublicEDKey);
+           read it from the release Mac's keychain with generate_keys -p.
+           See Scripts/sparkle-keys.sh."
+fi
+
 if [[ "$SKIP_NOTARIZE" == "0" ]]; then
 	if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
 		note_missing "notarytool credentials for keychain profile \"$NOTARY_PROFILE\".
