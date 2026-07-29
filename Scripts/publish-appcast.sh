@@ -181,6 +181,13 @@ if [[ -n "$DOWNLOAD_FILE" ]]; then
 	curl -fsSL -o /dev/null "$DOWNLOAD_URL" ||
 		fail "the disk image was uploaded but $DOWNLOAD_URL does not answer.
        The feed was NOT published. Look at the bucket before retrying."
+	# The stable alias the marketing site links (site/src/pages/index.astro):
+	# always the latest published release, so shipping never needs a site
+	# edit. The feed's own enclosure keeps the versioned name — an appcast
+	# item must point at bytes that never change under it.
+	CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" wrangler r2 object put "$BUCKET/Retreat.dmg" \
+		--file "$DOWNLOAD_FILE" --content-type "application/octet-stream" --remote
+	echo "  updated the Retreat.dmg alias"
 fi
 
 CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" wrangler r2 object put "$BUCKET/appcast.xml" \

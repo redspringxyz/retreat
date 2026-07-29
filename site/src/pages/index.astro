@@ -8,10 +8,11 @@ import appActive from '../assets/app-active.png';
 import icon from '../assets/icon-512.png';
 import Cairn from '../components/Cairn.astro';
 
-// The same bucket the app's update feed lives in (docs/distribution.md
-// § Update feed hosting) — the GitHub release asset answers 404 while the
-// repository is private.
-const dmg = 'https://updates.retreat.redspring.xyz/Retreat-1.0.dmg';
+// The stable alias in the bucket the app's update feed lives in
+// (docs/distribution.md § Update feed hosting): Scripts/publish-appcast.sh
+// re-points it at every published release, so this page never names a
+// version and never goes stale.
+const dmg = 'https://updates.retreat.redspring.xyz/Retreat.dmg';
 const repo = 'https://github.com/redspringxyz/retreat';
 ---
 
@@ -156,7 +157,7 @@ const repo = 'https://github.com/redspringxyz/retreat';
         <img src={icon.src} width="128" height="128" alt="" class="app-icon" />
         <h2>Download</h2>
         <div class="cta-row">
-          <a class="btn" href={dmg}>Download Retreat 1.0</a>
+          <a class="btn" href={dmg}>Download Retreat for macOS</a>
           <a class="ghost" href={repo}>GitHub</a>
         </div>
         <p class="fine">Free and open source · macOS 15 or later · about 6 MB</p>

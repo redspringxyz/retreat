@@ -380,7 +380,11 @@ running app.
   which also satisfies ATS). `UpdaterConfiguration.feedURL` is that URL, and
   `SparkleUpdater` answers it to Sparkle from code.
 - **The disk image** lives beside it in the same bucket:
-  `https://updates.retreat.redspring.xyz/Retreat-<version>.dmg`.
+  `https://updates.retreat.redspring.xyz/Retreat-<version>.dmg`, plus a
+  stable alias `…/Retreat.dmg` that `publish-appcast.sh` re-points at every
+  published release. The marketing site links the alias, so shipping never
+  needs a site edit; the feed's enclosures keep the versioned names, because
+  an appcast item must point at bytes that never change under it.
 
 The feed URL is baked into every shipped build, so it lives on a domain
 Retreat controls — moving a feed means shipping one last update at the old
