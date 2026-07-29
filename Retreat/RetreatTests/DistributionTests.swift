@@ -662,6 +662,29 @@ struct DistributionTests {
         let app = try #require(script.range(of: "sign \"$APP\" "))
         #expect(nested.lowerBound < frameworks.lowerBound)
         #expect(frameworks.lowerBound < app.lowerBound)
+
+        // The Autoupdate/Updater.app find must be one grouped expression: with
+        // the outer parentheses missing, -print0 binds only to the second
+        // alternative and Autoupdate is silently never signed — the 2026-07-29
+        // notarization (submission 8c1dca34) refused the whole image over it.
+        #expect(
+            script.contains(
+                #"\( \( -name 'Autoupdate' -type f \) -o \( -name 'Updater.app' -type d \) \)"#
+            ),
+            "the Sparkle nested-code find lost its outer grouping (-print0 must apply to both alternatives)"
+        )
+        // And the script must read the team back off every nested executable
+        // after signing, so a skipped file fails here instead of at the notary.
+        for file in [
+            "Autoupdate", "Updater.app", "XPCServices/Downloader.xpc",
+            "XPCServices/Installer.xpc",
+        ] {
+            #expect(
+                script.contains(file),
+                "release.sh no longer verifies Sparkle's \(file) after signing"
+            )
+        }
+        #expect(script.contains("^TeamIdentifier=$TEAM_ID\\$"))
     }
 
     /// The wrapper is worth nothing without the profile inside it, and the

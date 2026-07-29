@@ -411,9 +411,15 @@ if [[ -d "$SPARKLE_FRAMEWORK" ]]; then
 	while IFS= read -r -d '' service; do
 		sign_sparkle_nested "$service"
 	done < <(find "$SPARKLE_FRAMEWORK" -name '*.xpc' -type d -print0)
+	# One grouped expression: without the outer parentheses, -print0 binds
+	# only to the second alternative and Autoupdate is silently never signed.
+	# The 2026-07-29 notarization (submission 8c1dca34) rejected exactly that:
+	# "The binary is not signed with a valid Developer ID certificate", both
+	# architectures, Autoupdate alone. The verification section reads the team
+	# back off every one of these files so the mistake cannot ship again.
 	while IFS= read -r -d '' nested; do
 		sign_sparkle_nested "$nested"
-	done < <(find "$SPARKLE_FRAMEWORK" \( -name 'Autoupdate' -type f \) -o \( -name 'Updater.app' -type d \) -print0)
+	done < <(find "$SPARKLE_FRAMEWORK" \( \( -name 'Autoupdate' -type f \) -o \( -name 'Updater.app' -type d \) \) -print0)
 fi
 
 # Anything vendored in Frameworks (Sparkle itself, now that its nested code is
@@ -492,6 +498,20 @@ codesign --display --verbose=2 "$DAEMON_WRAPPER" 2>&1 |
 	grep "^Identifier=$DAEMON_BUNDLE_ID\$" >/dev/null ||
 	fail "the signed daemon wrapper does not identify itself as $DAEMON_BUNDLE_ID.
        The embedded profile is minted for that App ID and authorizes nothing else."
+# Every executable Sparkle ships must carry Retreat's team, read back off the
+# files themselves: notarization refuses any executable in the bundle signed
+# with anything less than a Developer ID, and a nested file the signing loop
+# quietly skipped looks exactly like a signed build until Apple says otherwise
+# (observed 2026-07-29, submission 8c1dca34 — Autoupdate, see the signing loop).
+for nested in Autoupdate Updater.app XPCServices/Downloader.xpc XPCServices/Installer.xpc; do
+	codesign --display --verbose=4 "$SPARKLE_FRAMEWORK/Versions/Current/$nested" 2>&1 |
+		grep "^TeamIdentifier=$TEAM_ID\$" >/dev/null ||
+		fail "Sparkle's $nested is not signed with Retreat's Developer ID (team $TEAM_ID).
+       Notarization will refuse the whole disk image over this one file. Check
+       the Sparkle nested-code signing loop above — and that Sparkle's layout
+       still puts $nested where this check looks."
+	echo "  Sparkle $nested: TeamIdentifier $TEAM_ID"
+done
 
 # ------------------------------------------------------------------- DMG
 
