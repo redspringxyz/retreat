@@ -8,20 +8,20 @@ import SwiftUI
 struct Chip: View {
     let label: String
 
-    /// Increased on the forest selection fill, where the light-surface tints
-    /// would vanish — the chip inverts onto soft white.
-    @Environment(\.backgroundProminence) private var backgroundProminence
+    /// On a dark accent fill — a selected row — the light-surface tints
+    /// would vanish, so the chip inverts onto soft white. Passed by the
+    /// surface that knows, never read from the environment: prominence
+    /// reported different states to neighboring views in the same row.
+    var isInverted: Bool = false
 
     var body: some View {
         Text(label)
             .font(.footnote)
-            .foregroundStyle(
-                backgroundProminence == .increased ? Palette.onAccent : Palette.chipText
-            )
+            .foregroundStyle(isInverted ? Palette.onAccent : Palette.chipText)
             .padding(.horizontal, 9)
             .padding(.vertical, 2.5)
             .background(
-                backgroundProminence == .increased
+                isInverted
                     ? AnyShapeStyle(.white.opacity(0.16))
                     : AnyShapeStyle(Palette.accent.opacity(0.10)),
                 in: Capsule()

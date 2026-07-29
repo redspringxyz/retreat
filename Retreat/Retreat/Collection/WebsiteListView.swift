@@ -9,21 +9,41 @@ struct WebsiteListView: View {
     /// The window's undo stack: reversible removals get ⌘Z, not a dialog.
     @Environment(\.undoManager) private var undoManager
 
+    /// The one focus signal the selection visuals key off. Environment
+    /// prominence and `FocusState` both proved unreliable here — each
+    /// produced fills and inks reading different states — so the rows derive
+    /// everything from selection plus window activity, deterministically.
+    @Environment(\.controlActiveState) private var controlActiveState
+
+    /// Selected rows wear the forest while the window is active, and the dim
+    /// neutral when it isn't.
+    private var selectionIsEmphasized: Bool { controlActiveState != .inactive }
 
     var body: some View {
         ScrollViewReader { proxy in
             List(selection: $viewModel.selectedDomains) {
                 ForEach(viewModel.visibleWebsites) { website in
-                    WebsiteRow(viewModel: viewModel, website: website)
-                        .id(website.domain)
-                        .tag(website.domain)
-                        // The row draws its own warm hairline; the system's
-                        // separator would sit beneath the row's opaque
-                        // background (screens.html `--w-hair`).
+                    WebsiteRow(
+                        viewModel: viewModel,
+                        website: website,
+                        isInverted: selectionIsEmphasized
+                            && viewModel.selectedDomains.contains(website.domain)
+                    )
+                    .id(website.domain)
+                    .tag(website.domain)
+                        // The row background draws the warm hairline; the
+                        // system's separator would sit beneath it
+                        // (screens.html `--w-hair`).
                         .listRowSeparator(.hidden)
-                        // Zero insets so the row content spans the full row —
-                        // its own opaque background is what covers the
-                        // system's selection fill (see ``RowSelectionBackground``).
+                        // The full-row background — margins included — that
+                        // covers the system's selection pill entirely, so no
+                        // stray system color can flank the fill.
+                        .listRowBackground(
+                            RowSelectionBackground(
+                                isSelected: viewModel.selectedDomains.contains(website.domain),
+                                isEmphasized: selectionIsEmphasized
+                            )
+                        )
                         .listRowInsets(EdgeInsets())
                         // The secondary Group-assignment path drags a row onto
                         // a sidebar Group (App Map decision #5).
@@ -114,9 +134,11 @@ private struct WebsiteRow: View {
     let viewModel: CollectionViewModel
     let website: Website
 
-    /// Increased while the row is selected in a focused list — the forest
-    /// fill — where every ink-and-accent tint must invert to stay legible.
-    @Environment(\.backgroundProminence) private var backgroundProminence
+    /// True while this row is selected in an active window — the forest fill
+    /// — where every ink-and-accent tint inverts to stay legible. Computed by
+    /// the list from its own state and passed down, never read from the
+    /// environment, so the fill and the ink cannot disagree.
+    let isInverted: Bool
 
     @State private var isShowingGroupPicker = false
 
@@ -124,22 +146,20 @@ private struct WebsiteRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Favicon(domain: website.domain)
+            Favicon(domain: website.domain, isInverted: isInverted)
 
             // Explicit colors, not the default foreground: the row draws its
             // own selection fill, so it states its own ink — the palette's,
             // inverted to on-accent on the forest fill, and never the
-            // system's selected-white over the dim unfocused wash.
+            // system's selected-white.
             Text(website.domain.name)
                 .fontWeight(.medium)
-                .foregroundStyle(
-                    backgroundProminence == .increased ? Palette.onAccent : Palette.ink
-                )
+                .foregroundStyle(isInverted ? Palette.onAccent : Palette.ink)
 
             Spacer(minLength: 8)
 
             ForEach(tokens) { group in
-                Chip(label: group.name)
+                Chip(label: group.name, isInverted: isInverted)
             }
 
             Button {
@@ -148,8 +168,7 @@ private struct WebsiteRow: View {
                 Image(systemName: "plus")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(
-                        backgroundProminence == .increased
-                            ? Palette.onAccent.opacity(0.85) : Palette.muted
+                        isInverted ? Palette.onAccent.opacity(0.85) : Palette.muted
                     )
                     .frame(width: 18, height: 18)
             }
@@ -162,39 +181,27 @@ private struct WebsiteRow: View {
         }
         .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The fill lives on the row content, not in `listRowBackground`, so
-        // it resolves from the *same* environment as the ink and chips above
-        // — the two read one `backgroundProminence` and cannot disagree,
-        // which the background-view placement allowed (seen as forest fill
-        // under un-inverted text).
-        .background(
-            RowSelectionBackground(
-                isSelected: viewModel.selectedDomains.contains(website.domain)
-            )
-        )
     }
 }
 
-/// The selected row's fill: the sidebar's forest when the row is emphasized
-/// — selected in a focused list, in an active window — and the dim neutral
-/// otherwise.
+/// The selected row's full fill, placed in `listRowBackground` so it spans
+/// the entire row — margins included — and nothing of the system's own
+/// selection pill can show beside it. The forest when the row is selected in
+/// an active window, the dim neutral when the window is inactive.
 ///
-/// Keyed off `backgroundProminence` and drawn as the row *content's* own
-/// background, so the fill and the ink resolve from the same environment and
-/// cannot disagree. Both alternatives were tried and produced mismatches: a
-/// `FocusState` on the `List` never reports the table taking first
-/// responder, and a `listRowBackground` view reads prominence out of step
-/// with the row content.
+/// Deliberately fed plain values rather than reading `backgroundProminence`:
+/// the environment reported different states to the row background and the
+/// row content in the shipping app, which is exactly the fill-under-wrong-ink
+/// mismatch this type exists to prevent.
 private struct RowSelectionBackground: View {
     let isSelected: Bool
-
-    @Environment(\.backgroundProminence) private var backgroundProminence
+    let isEmphasized: Bool
 
     var body: some View {
         ZStack {
             Palette.content
             if isSelected {
-                if backgroundProminence == .increased {
+                if isEmphasized {
                     Palette.accent
                 } else {
                     Palette.selectionDim
@@ -206,7 +213,7 @@ private struct RowSelectionBackground: View {
         // forest row goes without — a pale rule across the fill reads as a
         // seam.
         .overlay(alignment: .bottom) {
-            if !(isSelected && backgroundProminence == .increased) {
+            if !(isSelected && isEmphasized) {
                 Divider().paletteHairline().padding(.leading, 10)
             }
         }
@@ -219,11 +226,11 @@ private struct RowSelectionBackground: View {
 private struct Favicon: View {
     let domain: Domain
 
-    private let store = FaviconStore.shared
+    /// On the forest selection fill, where the accent-on-accent square would
+    /// disappear. Passed by the row, never read from the environment.
+    var isInverted: Bool = false
 
-    /// Increased on the forest selection fill, where the accent-on-accent
-    /// square would disappear.
-    @Environment(\.backgroundProminence) private var backgroundProminence
+    private let store = FaviconStore.shared
 
     var body: some View {
         ZStack {
@@ -237,15 +244,12 @@ private struct Favicon: View {
             } else {
                 Image(systemName: "globe")
                     .font(.footnote)
-                    .foregroundStyle(
-                        backgroundProminence == .increased
-                            ? Palette.onAccent : Palette.accent
-                    )
+                    .foregroundStyle(isInverted ? Palette.onAccent : Palette.accent)
             }
         }
         .frame(width: 24, height: 24)
         .background(
-            backgroundProminence == .increased
+            isInverted
                 ? AnyShapeStyle(.white.opacity(0.14))
                 : AnyShapeStyle(Palette.accent.opacity(0.09)),
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
