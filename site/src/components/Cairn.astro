@@ -1,0 +1,25 @@
+---
+// The cairn mark, taken from the real app-icon artwork rather than redrawn.
+//
+// `cairn-mask.png` is the stones' exact silhouette, extracted from
+// docs/design/brand/retreat-app-icon-transparent-master.png by keying out the
+// forest background (see the site notes in the repo memory). It masks a
+// currentColor rect, so CSS `color` tints the mark — forest in the header,
+// faint in the footer — while the shapes stay byte-faithful to the icon.
+// @ts-expect-error - Vite's ?inline suffix resolves to a data: URI string
+import dataUri from '../assets/cairn-mask.png?inline';
+
+interface Props {
+  class?: string;
+}
+const { class: className } = Astro.props;
+
+const uid = Math.random().toString(36).slice(2, 8);
+---
+
+<svg class={className} viewBox="0 0 212 256" aria-hidden="true">
+  <mask id={`cairn-${uid}`} maskUnits="userSpaceOnUse" x="0" y="0" width="212" height="256">
+    <image href={dataUri} width="212" height="256"></image>
+  </mask>
+  <rect width="212" height="256" fill="currentColor" mask={`url(#cairn-${uid})`}></rect>
+</svg>

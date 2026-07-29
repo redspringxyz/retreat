@@ -1,0 +1,20 @@
+// Retreat's marketing site: a static-assets Worker on the Redspring account.
+//
+// A Worker (not Pages) so `wrangler deploy` can bind the custom domain by
+// itself — Custom Domains auto-create the DNS record and certificate, which
+// the Pages API cannot do with wrangler's OAuth scopes. Same pattern as
+// Infra/blocktest.
+//
+// Deploy: pnpm build && pnpm dlx wrangler deploy  (from this directory)
+//
+// The account is not committed: wrangler reads CLOUDFLARE_ACCOUNT_ID from the
+// environment or the gitignored .env beside this file (needed because the
+// Redspring login can see more than one account).
+{
+  "name": "retreat-site",
+  "compatibility_date": "2026-07-01",
+  "assets": {
+    "directory": "./dist"
+  },
+  "routes": [{ "pattern": "retreat.redspring.xyz", "custom_domain": true }]
+}

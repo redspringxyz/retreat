@@ -1,0 +1,570 @@
+---
+import '@fontsource-variable/newsreader';
+import { Image } from 'astro:assets';
+import appIdle from '../assets/app-idle.png';
+import appChoose from '../assets/app-choose.png';
+import appReview from '../assets/app-review.png';
+import appActive from '../assets/app-active.png';
+import icon from '../assets/icon-512.png';
+import Cairn from '../components/Cairn.astro';
+
+const dmg = 'https://github.com/redspringxyz/retreat/releases/download/v1.0/Retreat-1.0.dmg';
+const repo = 'https://github.com/redspringxyz/retreat';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Retreat — block distracting websites on your Mac</title>
+    <meta
+      name="description"
+      content="Retreat makes distracting websites unavailable on your Mac — every browser, every app — until the end time you chose. A Commitment can be made stricter, never looser, and never ended early."
+    />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:title" content="Retreat — block distracting websites on your Mac" />
+    <meta
+      property="og:description"
+      content="System-wide website blocking for macOS. A Commitment can be made stricter, never looser, and never ended early."
+    />
+    <meta property="og:image" content="/og.png" />
+    <meta property="og:type" content="website" />
+  </head>
+  <body>
+    <header class="site-head">
+      <a class="brand" href="#top" aria-label="Retreat home">
+        <Image class="brand-icon" src={icon} alt="" width={28} densities={[1, 2]} loading="eager" />
+        <span class="wordmark">Retreat</span>
+      </a>
+      <nav>
+        <a href="#how">How it works</a>
+        <a href={repo}>GitHub</a>
+        <a class="btn btn-small" href={dmg}>Download</a>
+      </nav>
+    </header>
+
+    <main id="top">
+      <!-- ============================== Hero ============================== -->
+      <section class="hero">
+        <div class="hero-copy">
+          <h1 class="rise" style="--d:0">Make distracting websites unavailable.</h1>
+          <p class="lede rise" style="--d:1">
+            Retreat blocks the websites you pick — every browser, every app — until the end time
+            you chose. A running Commitment can be made stricter, never looser, and never ended
+            early.
+          </p>
+          <div class="cta-row rise" style="--d:2">
+            <a class="btn" href={dmg}>Download for macOS</a>
+            <a class="ghost" href={repo}>View the source</a>
+          </div>
+          <p class="fine rise" style="--d:3">Free, MIT-licensed · macOS 15 or later · Signed &amp; notarized DMG</p>
+        </div>
+        <figure class="hero-shot rise" style="--d:3">
+          <div class="shot">
+            <Image
+              src={appActive}
+              alt="Retreat’s main window during an active Commitment: a countdown reading 1:59:57 remaining, the blocked websites as chips, and buttons to add websites or extend — nothing to stop it."
+              width={820}
+              densities={[1, 2]}
+              loading="eager"
+            />
+          </div>
+          <figcaption>
+            An active Commitment. The only controls are the ones that make it stricter.
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- ============================ How it works ======================== -->
+      <section class="how" id="how">
+        <h2>How it works</h2>
+
+        <div class="step reveal">
+          <div class="step-copy">
+            <h3>Keep a collection</h3>
+            <p>
+              Type a domain or paste a link; Retreat shows how it normalized what you pasted
+              before saving. Groups are optional labels — a website can be in several, or none.
+            </p>
+          </div>
+          <div class="shot">
+            <Image
+              src={appIdle}
+              alt="Retreat’s main window while idle: a sidebar with All Websites and three Groups — Social, News, Video — over a list of eight websites, and a Start Commitment button beside a blue Ready status."
+              width={760}
+              densities={[1, 2]}
+            />
+          </div>
+        </div>
+
+        <div class="step reveal">
+          <div class="step-copy">
+            <h3>Choose websites and a duration</h3>
+            <p>
+              Pick Groups, or all websites — blocking everything is an explicit choice, not a
+              default. Durations run from thirty minutes to 24 hours.
+            </p>
+          </div>
+          <div class="shot">
+            <Image
+              src={appChoose}
+              alt="The New Commitment sheet: All websites as a radio choice above Group checkboxes, and a duration row with presets from 30 minutes to 8 hours plus Custom."
+              width={760}
+              densities={[1, 2]}
+            />
+          </div>
+        </div>
+
+        <div class="step reveal">
+          <div class="step-copy">
+            <h3>Review and begin</h3>
+            <p>
+              Before anything starts you see the exact list that will be blocked, the projected
+              end time, and a check that blocking actually works on your Mac.
+            </p>
+          </div>
+          <div class="shot">
+            <Image
+              src={appReview}
+              alt="The review step: “Block 4 websites for 2 hours. Until around 11:58 AM.” with the resolved websites as chips, the one-way rule in a note, a green “Blocking verified” check, and a Begin Commitment button."
+              width={760}
+              densities={[1, 2]}
+            />
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================ The one rule ======================== -->
+      <section class="rule reveal">
+        <h2>It only gets stricter</h2>
+        <p>
+          While a Commitment runs you can add websites and move the end time later, up to 24
+          hours from activation. Nothing can shorten it: there is no pause, no cancel, and no
+          emergency way out. Those controls don’t exist — not even disabled ones. The end time is
+          a projection; time while your Mac is shut down doesn’t count, so it can move later,
+          never earlier.
+        </p>
+      </section>
+
+      <!-- ============================ Download ============================ -->
+      <section class="download reveal" id="download">
+        <img src={icon.src} width="128" height="128" alt="" class="app-icon" />
+        <h2>Download</h2>
+        <div class="cta-row">
+          <a class="btn" href={dmg}>Download Retreat 1.0</a>
+          <a class="ghost" href={repo}>GitHub</a>
+        </div>
+        <p class="fine">Free and open source · macOS 15 or later · about 6 MB</p>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        <Cairn class="cairn cairn-foot" />
+        Retreat — made by <a href="https://redspring.xyz">Redspring</a> · MIT licensed · <a
+          href={repo}>Source</a
+        >
+      </p>
+    </footer>
+
+    <script>
+      document.documentElement.classList.add('js');
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('shown');
+              observer.unobserve(entry.target);
+            }
+          }
+        },
+        { threshold: 0.15 }
+      );
+      document.querySelectorAll('.reveal').forEach((el) => observer.observe(el));
+    </script>
+
+    <style is:global>
+      /* ---- Retreat's palette, verbatim from the app (Palette.swift) ---- */
+      :root {
+        --bg: #f6f4ec;
+        --content: #fbfaf5;
+        --card: #ffffff;
+        --ink: #1e2921;
+        --muted: #67705f;
+        --faint: #9aa08f;
+        --line: #e4e1d3;
+        --forest: #2e523f;
+        --forest-hi: #3b664e;
+        --forest-soft: #e8eee7;
+        --on-forest: #f5f2e8;
+        --ready: #3d6fa3;
+        --active: #3e7c4f;
+        --ochre: #a87b22;
+        --ochre-wash: #f8f2e2;
+        --ochre-line: #e4d3a8;
+        --shadow:
+          0 0 0 0.5px rgba(35, 41, 31, 0.14), 0 2px 6px rgba(35, 41, 31, 0.07),
+          0 18px 50px rgba(35, 41, 31, 0.14);
+        --head-bg: rgba(246, 244, 236, 0.82);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #171a16;
+          --content: #1e221b;
+          --card: #20241f;
+          --ink: #e7e5d9;
+          --muted: #a2a896;
+          --faint: #6e7466;
+          --line: #2e332b;
+          --forest: #8fb39c;
+          --forest-hi: #a3c2ae;
+          --forest-soft: #24312a;
+          --on-forest: #14201a;
+          --ready: #82a9cb;
+          --active: #85b492;
+          --ochre: #c9973f;
+          --ochre-wash: #2e2a1d;
+          --ochre-line: #4e4426;
+          --shadow:
+            0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4),
+            0 18px 50px rgba(0, 0, 0, 0.45);
+          --head-bg: rgba(23, 26, 22, 0.82);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        /* clip, not hidden: hidden would turn the root into a scroll
+           container and defeat the sticky header */
+        overflow-x: clip;
+      }
+      body {
+        margin: 0;
+        overflow-x: clip;
+        background: var(--bg);
+        color: var(--ink);
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+        font-size: 16px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+      ::selection {
+        background: color-mix(in srgb, var(--forest) 22%, transparent);
+      }
+
+      h1,
+      h2 {
+        font-family: 'Newsreader Variable', Georgia, 'Times New Roman', serif;
+        font-optical-sizing: auto;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
+        margin: 0;
+      }
+
+      a {
+        color: var(--forest);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      /* ------------------------------ Header ---------------------------- */
+      .site-head {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 14px clamp(20px, 5vw, 48px);
+        background: var(--head-bg);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--ink);
+      }
+      .brand:hover {
+        text-decoration: none;
+      }
+      .wordmark {
+        font-family: 'Newsreader Variable', Georgia, serif;
+        font-size: 21px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .site-head nav {
+        display: flex;
+        align-items: center;
+        gap: clamp(14px, 2.5vw, 26px);
+        font-size: 14px;
+      }
+      .site-head nav a {
+        color: var(--muted);
+      }
+      .site-head nav a:hover {
+        color: var(--ink);
+        text-decoration: none;
+      }
+
+      .brand-icon {
+        display: block;
+        width: 28px;
+        height: 28px;
+        /* Optical centering: "Retreat" has no descenders, so the wordmark's
+           painted glyphs sit ~2.8px above the line-box center the flex
+           container aligns to. Lift the icon to the glyphs' visual center. */
+        transform: translateY(-2.8px);
+      }
+
+      /* ------------------------------ Buttons ---------------------------- */
+      .btn {
+        display: inline-block;
+        background: var(--forest);
+        color: var(--on-forest);
+        border-radius: 9px;
+        padding: 11px 20px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .btn:hover {
+        background: var(--forest-hi);
+        text-decoration: none;
+      }
+      .btn-small {
+        padding: 6px 14px;
+        font-size: 13.5px;
+        color: var(--on-forest) !important;
+      }
+      .ghost {
+        font-size: 15px;
+        font-weight: 500;
+        color: var(--forest);
+        padding: 11px 6px;
+      }
+      .cta-row {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        flex-wrap: wrap;
+      }
+      .fine {
+        font-size: 13px;
+        color: var(--faint);
+      }
+
+      /* ------------------------------ Hero -------------------------------- */
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+        gap: clamp(32px, 5vw, 72px);
+        align-items: center;
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: clamp(56px, 9vh, 100px) clamp(20px, 5vw, 48px) clamp(48px, 7vh, 90px);
+      }
+      h1 {
+        font-size: clamp(36px, 4.4vw, 52px);
+        line-height: 1.1;
+      }
+      .lede {
+        font-size: 17px;
+        color: var(--muted);
+        max-width: 54ch;
+        margin: 18px 0 26px;
+      }
+      .hero .fine {
+        margin-top: 16px;
+      }
+
+      .shot {
+        border-radius: 11px;
+        overflow: hidden;
+        box-shadow: var(--shadow);
+        background: var(--card);
+        line-height: 0;
+      }
+      .shot img {
+        width: 100%;
+        height: auto;
+      }
+      .hero-shot {
+        margin: 0;
+      }
+      figcaption {
+        line-height: 1.5;
+        font-size: 13.5px;
+        color: var(--faint);
+        margin-top: 14px;
+        text-align: center;
+      }
+
+      /* entrance and scroll reveals */
+      .rise {
+        animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+        animation-delay: calc(var(--d, 0) * 90ms);
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(14px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      /* Hidden-until-revealed only when the script has run (html.js),
+         so the content is never lost to a failed or disabled script. */
+      .js .reveal {
+        opacity: 0;
+        transform: translateY(18px);
+        transition:
+          opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+          transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .js .reveal.shown {
+        opacity: 1;
+        transform: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .rise {
+          animation: none;
+        }
+        .reveal {
+          opacity: 1;
+          transform: none;
+          transition: none;
+        }
+        html {
+          scroll-behavior: auto;
+        }
+      }
+
+      /* --------------------------- How it works --------------------------- */
+      section {
+        scroll-margin-top: 90px;
+      }
+      h2 {
+        font-size: clamp(26px, 3vw, 34px);
+        line-height: 1.15;
+      }
+
+      .how {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: clamp(48px, 8vh, 88px) clamp(20px, 5vw, 48px);
+        border-top: 1px solid var(--line);
+      }
+      .step {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        gap: clamp(28px, 5vw, 64px);
+        align-items: center;
+        margin-top: clamp(40px, 6vh, 64px);
+      }
+      .step:nth-of-type(even) .step-copy {
+        order: 2;
+      }
+      .step h3 {
+        font-family: 'Newsreader Variable', Georgia, serif;
+        font-size: 24px;
+        font-weight: 500;
+        margin: 0 0 10px;
+      }
+      .step p {
+        color: var(--muted);
+        margin: 0;
+        max-width: 48ch;
+      }
+
+      /* ---------------------------- The one rule -------------------------- */
+      .rule {
+        border-top: 1px solid var(--line);
+        background: var(--forest-soft);
+        padding: clamp(48px, 7vh, 80px) clamp(20px, 5vw, 48px);
+      }
+      .rule h2,
+      .rule p {
+        max-width: 720px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      .rule p {
+        color: var(--muted);
+        margin-top: 14px;
+        margin-bottom: 0;
+      }
+
+      /* ----------------------------- Download ----------------------------- */
+      .download {
+        text-align: center;
+        padding: clamp(48px, 8vh, 96px) clamp(20px, 5vw, 48px);
+        border-top: 1px solid var(--line);
+        background: var(--content);
+      }
+      .app-icon {
+        margin-bottom: 8px;
+      }
+      .download .cta-row {
+        justify-content: center;
+        margin-top: 22px;
+      }
+      .download .fine {
+        margin-top: 18px;
+      }
+
+      /* ------------------------------ Footer ------------------------------ */
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 28px clamp(20px, 5vw, 48px) 40px;
+        text-align: center;
+        font-size: 13.5px;
+        color: var(--faint);
+      }
+      footer .cairn-foot {
+        color: var(--faint);
+        height: 16px;
+        width: auto;
+        vertical-align: -3px;
+        margin-right: 6px;
+        color: var(--faint);
+      }
+      footer a {
+        color: var(--muted);
+      }
+
+      /* ---------------------------- Responsive ---------------------------- */
+      @media (max-width: 900px) {
+        .hero {
+          grid-template-columns: 1fr;
+          padding-top: 48px;
+        }
+        .step {
+          grid-template-columns: 1fr;
+        }
+        .step:nth-of-type(even) .step-copy {
+          order: 0;
+        }
+        .site-head nav a:not(.btn) {
+          display: none;
+        }
+      }
+    </style>
+  </body>
+</html>
