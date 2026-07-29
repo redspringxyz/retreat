@@ -30,12 +30,14 @@ BUILD_NUMBER="${3:?usage: appcast-entry.sh <dmg> <version> <build>}"
 	exit 1
 }
 
-# The default download host. GitHub Releases carries the binary; the feed
-# itself lives at https://updates.retreat.redspring.xyz/appcast.xml (an R2
-# bucket, uploaded by Scripts/publish-appcast.sh) — recorded in
-# docs/distribution.md, and both are places this script deliberately does not
-# create or upload to.
-DOWNLOAD_BASE="${RETREAT_DOWNLOAD_BASE:-https://github.com/redspringxyz/retreat/releases/download/v$VERSION}"
+# The default download host: the disk image lives beside the feed in the R2
+# bucket, uploaded by Scripts/publish-appcast.sh. It moved there from GitHub
+# release assets on 2026-07-29: the repository is private, and a private
+# repository's release assets answer 404 to the anonymous download every
+# installed Sparkle makes. GitHub Releases stays the tag-and-notes record,
+# and becomes a working mirror if the repository goes public — recorded in
+# docs/distribution.md § Update feed hosting.
+DOWNLOAD_BASE="${RETREAT_DOWNLOAD_BASE:-https://updates.retreat.redspring.xyz}"
 
 LENGTH="$(stat -f%z "$DMG")"
 PUBLISHED="$(date -u '+%a, %d %b %Y %H:%M:%S +0000')"

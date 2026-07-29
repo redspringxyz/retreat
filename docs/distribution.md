@@ -374,29 +374,40 @@ running app.
 
 ### Update feed hosting
 
-- **The disk image** is a GitHub release asset:
-  `https://github.com/redspringxyz/retreat/releases/download/v<version>/Retreat-<version>.dmg`.
 - **The appcast** is `https://updates.retreat.redspring.xyz/appcast.xml`: a
   static file in the `retreat-updates` R2 bucket on the Redspring Cloudflare
   account, served through the custom domain bound to it (TLS 1.2 minimum,
   which also satisfies ATS). `UpdaterConfiguration.feedURL` is that URL, and
   `SparkleUpdater` answers it to Sparkle from code.
+- **The disk image** lives beside it in the same bucket:
+  `https://updates.retreat.redspring.xyz/Retreat-<version>.dmg`.
 
-The split follows what each URL costs to change. The feed URL is baked into
-every shipped build, so it lives on a domain Retreat controls — moving a feed
-means shipping one last update at the old URL, which is the one migration this
-choice never forces. The download URL is only ever read *out of the feed*, so
-it can change per release, and GitHub Releases carries the binaries for free
-as public artifacts of a public repository (ADR 0019). What the feed's half
-costs is honest to state — a Cloudflare account and the `redspring.xyz` domain
-have to stay alive — and ADR 0017 already requires that a feed nobody can
-reach never weakens an active Commitment.
+The feed URL is baked into every shipped build, so it lives on a domain
+Retreat controls — moving a feed means shipping one last update at the old
+URL, which is the one migration this choice never forces. The image was going
+to be a GitHub release asset, and the first release corrected that plan
+(observed 2026-07-29): the repository is **private**, and a private
+repository's release assets answer 404 to the anonymous download every
+installed Sparkle makes — `publish-appcast.sh`'s enclosure check refused the
+feed before any install could be pointed at it. R2 serves both files with no
+egress charge; the GitHub release remains the tag-and-notes record, and
+becomes a working mirror if the repository goes public (ADR 0019 intends it
+to). What this hosting costs is honest to state — a Cloudflare account and
+the `redspring.xyz` domain have to stay alive — and ADR 0017 already requires
+that a feed nobody can reach never weakens an active Commitment.
 
 Publishing is a human step with a script: `Scripts/appcast-entry.sh` writes
 `dist/appcast-item.xml` for a built image, and `Scripts/publish-appcast.sh`
-merges it into the hosted feed and uploads it — after refusing an unsigned
-item, a version the feed already carries, and an enclosure URL that does not
-answer. Nothing publishes as a side effect of building.
+uploads the image and then the merged feed — in that order, so no moment
+exists in which the feed offers bytes that are not up yet — after refusing an
+unsigned item and a version the feed already carries. Nothing publishes as a
+side effect of building.
+
+One consequence to keep in view while the repository is private: the appcast's
+`releaseNotesLink` points at the GitHub release page, and the in-app "Release
+Notes" button opens it. Anonymous visitors get a 404 until the repository is
+public — flip it before the first release that *offers* an update (the second
+one), or the button opens a page nobody outside the org can read.
 
 ### Key custody
 

@@ -19,9 +19,11 @@
 #   * a version the hosted feed already carries — republishing an existing
 #     version silently is how two Macs end up with different bytes for the
 #     same version number;
-#   * an enclosure URL that does not answer — the disk image goes up as a
-#     GitHub release asset *first*, or every installed Retreat finds an update
-#     it cannot download.
+#   * a feed-hosted disk image that is not in dist/ to upload, or an enclosure
+#     on any other host that does not answer — either way, a feed must never
+#     name a download an installed Retreat cannot fetch. The image itself is
+#     uploaded here, download before feed, so no moment exists in which the
+#     feed offers a version whose bytes are not up yet.
 #
 # What it needs: `wrangler` logged in to the Cloudflare account that owns the
 # retreat-updates bucket (the Redspring account), and `xmllint` (ships with
@@ -88,13 +90,24 @@ NEW_BUILD="$(sed -E -n 's/.*<sparkle:version>(.*)<\/sparkle:version>.*/\1/p' "$I
 DOWNLOAD_URL="$(sed -E -n 's/.*url="([^"]*)".*/\1/p' "$ITEM")"
 [[ -n "$DOWNLOAD_URL" ]] || fail "the item's enclosure names no download URL."
 
-# The download goes up first. A feed that names a missing enclosure turns every
-# installed Retreat's next check into a download error dialog.
-curl -fsSL -o /dev/null "$DOWNLOAD_URL" ||
-	fail "the enclosure URL does not answer:
+# The disk image normally lives beside the feed in the same bucket (see
+# appcast-entry.sh for why it is not a GitHub release asset), and this script
+# uploads it — after the confirmation below, and before the feed that names
+# it. An enclosure on any *other* host must already answer, because a feed
+# that names a missing download turns every installed Retreat's next check
+# into a download error dialog.
+DOWNLOAD_FILE=""
+if [[ "$DOWNLOAD_URL" == "https://updates.retreat.redspring.xyz/"* ]]; then
+	DOWNLOAD_FILE="$ROOT/dist/$(basename "$DOWNLOAD_URL")"
+	[[ -f "$DOWNLOAD_FILE" ]] || fail "the item names $DOWNLOAD_URL
+       but there is no $(basename "$DOWNLOAD_FILE") in dist/ to upload. Build the
+       release (Scripts/release.sh) on this machine, or fetch the image it built."
+else
+	curl -fsSL -o /dev/null "$DOWNLOAD_URL" ||
+		fail "the enclosure URL does not answer:
          $DOWNLOAD_URL
-       Publish the disk image (a GitHub release asset, per appcast-entry.sh)
-       before publishing the feed that names it."
+       Publish the download before publishing the feed that names it."
+fi
 
 # ------------------------------------------------------- the hosted appcast
 
@@ -155,6 +168,19 @@ if [[ "$ASSUME_YES" != "1" ]]; then
 		echo "Nothing was uploaded."
 		exit 1
 	}
+fi
+
+# The download first, the feed second: between the two uploads the world holds
+# a feed that does not yet name this version and a download nothing points at,
+# both harmless. The other order has a window where every installed Retreat
+# can be offered a download that is not there yet.
+if [[ -n "$DOWNLOAD_FILE" ]]; then
+	CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" wrangler r2 object put \
+		"$BUCKET/$(basename "$DOWNLOAD_FILE")" \
+		--file "$DOWNLOAD_FILE" --content-type "application/octet-stream" --remote
+	curl -fsSL -o /dev/null "$DOWNLOAD_URL" ||
+		fail "the disk image was uploaded but $DOWNLOAD_URL does not answer.
+       The feed was NOT published. Look at the bucket before retrying."
 fi
 
 CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" wrangler r2 object put "$BUCKET/appcast.xml" \
