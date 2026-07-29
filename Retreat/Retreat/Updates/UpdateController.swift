@@ -106,6 +106,7 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
 
     func mayInstall(
         _ update: StagedUpdate,
+        origin: UpdateOfferOrigin,
         resuming install: @escaping @MainActor () -> Void
     ) async -> UpdateInstallationRuling {
         // Being asked at all is a fresh offer — a new version, or the updater
@@ -117,11 +118,24 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
 
         switch UpdateInstallationGate.ruling(for: try? await authority.status()) {
         case .mayInstall:
-            // Nothing is running. The updater proceeds under its own flow,
-            // which asks before it relaunches; Retreat adds no dialog to it.
             deferralCause = nil
-            resumeInstallation = nil
-            return .mayInstall
+            switch origin {
+            case .userAccepted:
+                // The person chose this install in the updater's own UI and
+                // nothing is running: the ruling is the driver's to act on,
+                // and Retreat adds no second dialog to it.
+                resumeInstallation = nil
+                return .mayInstall
+
+            case .stagedSilently:
+                // Nothing is running, but nobody has been asked either — and
+                // the resume this origin hands over installs and relaunches
+                // with no further UI. So the resume is held and the same
+                // offer the post-Commitment path uses asks now.
+                resumeInstallation = install
+                scheduleOffer()
+                return .mayInstall
+            }
 
         case .deferred(let cause):
             deferralCause = cause
@@ -138,9 +152,16 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
     /// against the daemon again before anything is replaced, so a stale or
     /// replayed status cannot release an installation the daemon would refuse.
     func apply(_ status: DaemonStatus) {
-        guard resumeInstallation != nil, !hasDeclinedInstallation, offer == nil else { return }
+        guard resumeInstallation != nil, !hasDeclinedInstallation else { return }
         guard case .mayInstall = UpdateInstallationGate.ruling(for: status) else { return }
 
+        scheduleOffer()
+    }
+
+    /// One offer at a time, however it was triggered — a status push ending a
+    /// deferral, or a silently staged update arriving with nothing running.
+    private func scheduleOffer() {
+        guard offer == nil else { return }
         offer = Task { [weak self] in
             await self?.offerInstallation()
             self?.offer = nil
@@ -163,7 +184,8 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
         await awaitQuietMoment()
         guard await daemonPermitsInstallation() else { return }
 
-        guard notices.confirmInstallation(UpdateCopy.installPrompt(for: update)) else {
+        guard notices.confirmInstallation(UpdateCopy.installPrompt(for: update, after: deferralCause))
+        else {
             // "Later" keeps the update staged and installable. It is not
             // discarded, and it is not asked about again until the updater
             // offers it again.

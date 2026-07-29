@@ -12,35 +12,39 @@ import Foundation
 /// neither Settings nor the updater seam is a path to replacing the daemon
 /// mid-Commitment.
 ///
-/// **Sparkle 2 is the intended implementation** (ADR 0008: direct distribution
-/// means Retreat owns its update path, and Sparkle is the standard for it), and
-/// this protocol is shaped to its API:
+/// **Sparkle 2 is the implementation** (ADR 0008: direct distribution means
+/// Retreat owns its update path, and Sparkle is the standard for it) —
+/// ``SparkleUpdater``, which release builds wire in. This protocol is shaped
+/// to its API:
 ///
 /// - ``setChecksAutomatically(_:)`` is `SPUUpdater.automaticallyChecksForUpdates`.
-/// - ``installationDecider`` is answered from
-///   `SPUUpdaterDelegate.updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)`.
-///   With automatic downloads on, that is where Sparkle says it has an update
-///   staged and is about to install it; returning `true` stalls its cycle and
-///   hands over the installation block, which a host may hold indefinitely.
-///   That block is the closure
-///   ``UpdateInstallationDeciding/mayInstall(_:resuming:)`` retains.
+/// - ``installationDecider`` is asked from both of Sparkle's ways of arriving
+///   with an update, and the ``UpdateOfferOrigin`` says which:
+///
+///   `updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)` is the
+///   silent path — Sparkle downloaded the update on its own and would install
+///   it at quit with nobody asked. The driver *always* returns `true` there:
+///   returning `false` even once would let a quit replace components between
+///   one gate ruling and the next, which is exactly the ungated moment ADR
+///   0016 forbids. The installation block it hands over installs and
+///   relaunches with no further UI, so it is offered as `.stagedSilently` and
+///   nothing invokes it until a person has confirmed.
 ///
 ///   `updater(_:shouldPostponeRelaunchForUpdate:untilInvokingBlock:)` is the
-///   same answer for the interactive path — a user-initiated check where
-///   Sparkle has already shown its own UI — and is deliberately *not* the
-///   primary hook: it fires after someone has accepted an install, which is too
-///   late to be the first thing a person is told during a Commitment.
+///   interactive path — a person has already accepted the install in
+///   Sparkle's own UI — so it is offered as `.userAccepted`, and a permitted
+///   install proceeds without being asked twice. It fires after someone has
+///   accepted an install, which is too late to be the first thing a person is
+///   told during a Commitment; the deferral explanation still comes from the
+///   gate's answer.
 /// - `updater(_:mayPerform:)` is left alone. Blocking the *check* would defer
 ///   discovery as well as installation, which ADR 0016 does not ask for and
 ///   which would only make the post-expiry install a download rather than a
 ///   copy.
 ///
-/// Sparkle is *not linked yet*: it needs a Developer ID-signed build, an
-/// EdDSA-signed appcast and somewhere to host it, none of which exist until
-/// ticket 0016 (issue #32). Linking it now would add a binary dependency no
-/// test could exercise and a feed no build could verify. See
-/// `docs/design/updates.md` for the adoption checklist; until it is done the
-/// shipping app is wired to ``NoUpdater``.
+/// ``NoUpdater`` remains the debug and test wiring: an unsigned development
+/// build could not verify a downloaded update anyway, so it accepts the
+/// preference and looks for nothing.
 @MainActor
 protocol UpdateDriving: AnyObject, AutomaticUpdateChecking {
     /// Who is asked before anything is replaced. Held weakly by
@@ -54,27 +58,35 @@ protocol UpdateDriving: AnyObject, AutomaticUpdateChecking {
 protocol UpdateInstallationDeciding: AnyObject {
     /// - Parameters:
     ///   - update: what is on disk and ready.
+    ///   - origin: who has already been asked. `.userAccepted` means a person
+    ///     chose the install in the updater's own UI, and a `.mayInstall`
+    ///     ruling is the driver's to act on. `.stagedSilently` means nobody
+    ///     has been asked: the decider keeps the resume whatever the ruling,
+    ///     and the driver must not invoke anything itself.
     ///   - install: the updater's own resume — invoking it replaces components
-    ///     and relaunches. Retained only while a deferral lasts, and invoked
-    ///     only on the line after a fresh ``UpdateInstallationGate`` ruling.
-    /// - Returns: whether the updater may proceed now.
+    ///     and relaunches. Retained only until the decider releases it, and
+    ///     invoked only on the line after a fresh ``UpdateInstallationGate``
+    ///     ruling.
+    /// - Returns: the gate's answer — whether a replacement is permitted now.
     func mayInstall(
         _ update: StagedUpdate,
+        origin: UpdateOfferOrigin,
         resuming install: @escaping @MainActor () -> Void
     ) async -> UpdateInstallationRuling
 }
 
 /// The updater in a process that has none.
 ///
-/// Three of them: the test host, SwiftUI previews, and — until ticket 0016
-/// links Sparkle — the shipping app. It accepts the preference, remembers it,
-/// and looks for nothing, which is the honest behaviour for a build that could
-/// not verify a downloaded update anyway (ADR 0008 wants a signed, notarized
-/// update path; an unsigned development build has none).
+/// Three of them: the test host, SwiftUI previews, and debug builds of the
+/// app. It accepts the preference, remembers it, and looks for nothing, which
+/// is the honest behaviour for a build that could not verify a downloaded
+/// update anyway (ADR 0008 wants a signed, notarized update path; an unsigned
+/// development build has none). Release builds wire ``SparkleUpdater``
+/// instead (`RetreatApp.makeUpdater()`).
 ///
-/// Everything *around* it is real: the gate, the dialogs, the post-expiry
-/// prompt and their tests all run against this seam, so adopting Sparkle is a
-/// change of one composition line rather than of the rule.
+/// Everything *around* it is real: the gate, the dialogs, the offer and their
+/// tests all run against this seam, so the rule is proven without Sparkle in
+/// the room.
 @MainActor
 final class NoUpdater: UpdateDriving {
     /// Weak, as the protocol requires: ``UpdateController`` owns its updater,

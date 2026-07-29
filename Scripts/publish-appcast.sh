@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+#
+# Publishes the appcast: merges dist/appcast-item.xml into the hosted feed and
+# uploads the result to the R2 bucket behind
+# https://updates.retreat.redspring.xyz/appcast.xml.
+#
+#   ./Scripts/publish-appcast.sh            # show what will ship, then ask
+#   ./Scripts/publish-appcast.sh --yes      # no prompt (CI or a sure hand)
+#
+# This is the one deliberate step between a built release and every installed
+# Retreat updating itself, so it stays a separate script a human runs rather
+# than a tail of release.sh: the feed is the thing the EdDSA key custody notes
+# call "publish something every installed Retreat will accept", and nothing
+# should reach it as a side effect.
+#
+# What it refuses:
+#   * an item whose EdDSA signature is the placeholder appcast-entry.sh writes
+#     when sign_update is missing — no Sparkle client would accept it;
+#   * a version the hosted feed already carries — republishing an existing
+#     version silently is how two Macs end up with different bytes for the
+#     same version number;
+#   * an enclosure URL that does not answer — the disk image goes up as a
+#     GitHub release asset *first*, or every installed Retreat finds an update
+#     it cannot download.
+#
+# What it needs: `wrangler` logged in to the Cloudflare account that owns the
+# retreat-updates bucket (the Redspring account), and `xmllint` (ships with
+# macOS). CLOUDFLARE_ACCOUNT_ID overrides the account, RETREAT_APPCAST_BUCKET
+# the bucket.
+
+# The pipefail rule, same as release.sh: every check consumes all of its input
+# — `grep … >/dev/null`, `sed -n '1p'` — never `grep -q` or `head`, which stop
+# reading and leave the producer to die of SIGPIPE (issue #86).
+# DistributionTests holds every script in Scripts/ to it.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+FEED_URL="https://updates.retreat.redspring.xyz/appcast.xml"
+BUCKET="${RETREAT_APPCAST_BUCKET:-retreat-updates}"
+# The Redspring account. wrangler can see several accounts from one login, so
+# the one that owns the bucket is stated rather than guessed at a prompt.
+ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-REDACTED_CLOUDFLARE_ACCOUNT_ID}"
+
+ITEM="$ROOT/dist/appcast-item.xml"
+ASSUME_YES=0
+for argument in "$@"; do
+	case "$argument" in
+	--yes) ASSUME_YES=1 ;;
+	-h | --help)
+		sed -n '3,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+		exit 64
+		;;
+	*)
+		echo "error: unknown argument $argument" >&2
+		exit 64
+		;;
+	esac
+done
+
+fail() {
+	echo "error: $1" >&2
+	exit 1
+}
+
+command -v wrangler >/dev/null || fail "wrangler is not installed (npm install -g wrangler), or not on PATH."
+command -v xmllint >/dev/null || fail "xmllint is not available."
+[[ -f "$ITEM" ]] || fail "no appcast item at $ITEM.
+       Scripts/release.sh writes it (via Scripts/appcast-entry.sh) when a
+       release is built. Nothing here invents one."
+
+# ------------------------------------------------------------ the new item
+
+if grep 'REPLACE-ME' "$ITEM" >/dev/null; then
+	fail "the item's EdDSA signature is the unsigned placeholder.
+       appcast-entry.sh could not find sign_update when it ran. Re-run it with
+       SPARKLE_BIN pointing at a Sparkle distribution's bin directory; an
+       unsigned item would be rejected by every installed Retreat."
+fi
+grep 'sparkle:edSignature="[^"]' "$ITEM" >/dev/null ||
+	fail "the item carries no sparkle:edSignature at all."
+
+NEW_VERSION="$(sed -E -n 's/.*<sparkle:shortVersionString>(.*)<\/sparkle:shortVersionString>.*/\1/p' "$ITEM")"
+NEW_BUILD="$(sed -E -n 's/.*<sparkle:version>(.*)<\/sparkle:version>.*/\1/p' "$ITEM")"
+[[ -n "$NEW_VERSION" && -n "$NEW_BUILD" ]] ||
+	fail "the item names no version — is $ITEM really an appcast-entry.sh product?"
+
+DOWNLOAD_URL="$(sed -E -n 's/.*url="([^"]*)".*/\1/p' "$ITEM")"
+[[ -n "$DOWNLOAD_URL" ]] || fail "the item's enclosure names no download URL."
+
+# The download goes up first. A feed that names a missing enclosure turns every
+# installed Retreat's next check into a download error dialog.
+curl -fsSL -o /dev/null "$DOWNLOAD_URL" ||
+	fail "the enclosure URL does not answer:
+         $DOWNLOAD_URL
+       Publish the disk image (a GitHub release asset, per appcast-entry.sh)
+       before publishing the feed that names it."
+
+# ------------------------------------------------------- the hosted appcast
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+CURRENT="$WORK/current.xml"
+MERGED="$WORK/appcast.xml"
+
+if curl -fsS "$FEED_URL" -o "$CURRENT"; then
+	echo "  fetched the hosted appcast ($FEED_URL)"
+	if grep "<sparkle:version>$NEW_BUILD</sparkle:version>" "$CURRENT" >/dev/null; then
+		fail "the hosted appcast already carries build $NEW_BUILD.
+       Republishing an existing version silently is how two Macs end up with
+       different bytes for the same version. If this release really must be
+       re-cut, bump the build number and re-run release.sh."
+	fi
+else
+	echo "  no hosted appcast yet — starting a fresh feed"
+	cat >"$CURRENT" <<-'SKELETON'
+		<?xml version="1.0" encoding="utf-8"?>
+		<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+		    <channel>
+		        <title>Retreat</title>
+		        <link>https://updates.retreat.redspring.xyz/appcast.xml</link>
+		        <description>Updates for Retreat.</description>
+		        <language>en</language>
+		    </channel>
+		</rss>
+	SKELETON
+fi
+
+# The new item goes in ahead of </channel>. Sparkle picks the best version from
+# the whole feed, so item order carries no meaning; the end keeps the merge to
+# one anchor every well-formed feed has.
+awk -v itemfile="$ITEM" '
+	/<\/channel>/ {
+		while ((getline line < itemfile) > 0) print "        " line
+		close(itemfile)
+	}
+	{ print }
+' "$CURRENT" >"$MERGED"
+
+xmllint --noout "$MERGED" || fail "the merged appcast is not well-formed XML. Nothing was uploaded."
+grep "<sparkle:version>$NEW_BUILD</sparkle:version>" "$MERGED" >/dev/null ||
+	fail "the merge did not add build $NEW_BUILD. Nothing was uploaded."
+
+# ------------------------------------------------------------------ publish
+
+echo
+echo "Publishing Retreat $NEW_VERSION ($NEW_BUILD) to $FEED_URL"
+echo "  download: $DOWNLOAD_URL"
+echo "  bucket:   $BUCKET (account $ACCOUNT_ID)"
+echo
+if [[ "$ASSUME_YES" != "1" ]]; then
+	printf 'Every installed Retreat will see this on its next check. Publish? [y/N] '
+	read -r answer
+	[[ "$answer" == "y" || "$answer" == "Y" ]] || {
+		echo "Nothing was uploaded."
+		exit 1
+	}
+fi
+
+CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" wrangler r2 object put "$BUCKET/appcast.xml" \
+	--file "$MERGED" --content-type "application/xml" --remote
+
+# Read back what the world now sees. The custom domain does not cache the
+# object (cf-cache-status: DYNAMIC), so this answers immediately.
+VERIFY="$WORK/verify.xml"
+curl -fsS "$FEED_URL" -o "$VERIFY" || fail "the feed did not answer after upload."
+cmp -s "$MERGED" "$VERIFY" ||
+	fail "the hosted feed does not match what was uploaded. Look before retrying."
+
+echo
+echo "Published. $FEED_URL now offers Retreat $NEW_VERSION ($NEW_BUILD)."

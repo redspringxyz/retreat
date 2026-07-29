@@ -325,19 +325,37 @@ echo "  filter:         $(basename "$FILTER_PROFILE")"
 echo "  filter (again): $(basename "$FILTER_PROFILE") → $DAEMON_SYSTEM_EXTENSION_PATH/Contents/"
 echo "  daemon:         $(basename "$DAEMON_PROFILE") → $DAEMON_WRAPPER_PATH/Contents/"
 
-if [[ -n "${RETREAT_SPARKLE_PUBLIC_KEY:-}" ]]; then
-	say "Writing Sparkle keys into Info.plist"
+# Sparkle is linked (SparkleUpdater), so a release without the public key is a
+# release no installed Retreat could ever verify an update from — every check
+# would find the update and refuse the download. The feed URL itself is not
+# written here: SparkleUpdater answers it from UpdaterConfiguration.feedURL
+# through the feedURLString(for:) delegate, so the URL is stated once, in code,
+# where UpdaterConfigurationTests holds it. RETREAT_SPARKLE_FEED_URL remains as
+# an override seam for testing against a staging feed.
+SPARKLE_FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
+[[ -d "$SPARKLE_FRAMEWORK" ]] || fail "no Sparkle.framework inside the archived app.
+       The app links Sparkle via SPM (SparkleUpdater); an archive without the
+       framework did not build the shipping composition. Check the Retreat
+       target's package dependencies in Retreat.xcodeproj."
+if [[ -z "${RETREAT_SPARKLE_PUBLIC_KEY:-}" ]]; then
+	fail "RETREAT_SPARKLE_PUBLIC_KEY is not set.
+       Sparkle verifies every downloaded update against this EdDSA public key
+       (SUPublicEDKey); a build shipped without it can never update itself.
+       Read it from the release Mac's keychain with:
+           \"\$SPARKLE_BIN/generate_keys\" -p
+       See Scripts/sparkle-keys.sh and docs/distribution.md § Key custody."
+fi
+say "Writing Sparkle keys into Info.plist"
+/usr/libexec/PlistBuddy \
+	-c "Add :SUPublicEDKey string $RETREAT_SPARKLE_PUBLIC_KEY" \
+	-c "Add :SUEnableSystemProfiling bool false" \
+	"$APP/Contents/Info.plist"
+if [[ -n "${RETREAT_SPARKLE_FEED_URL:-}" ]]; then
 	/usr/libexec/PlistBuddy \
-		-c "Add :SUPublicEDKey string $RETREAT_SPARKLE_PUBLIC_KEY" \
-		-c "Add :SUEnableSystemProfiling bool false" \
+		-c "Add :SUFeedURL string $RETREAT_SPARKLE_FEED_URL" \
 		"$APP/Contents/Info.plist"
-	if [[ -n "${RETREAT_SPARKLE_FEED_URL:-}" ]]; then
-		/usr/libexec/PlistBuddy \
-			-c "Add :SUFeedURL string $RETREAT_SPARKLE_FEED_URL" \
-			"$APP/Contents/Info.plist"
-	fi
-else
-	echo "  (no RETREAT_SPARKLE_PUBLIC_KEY — Sparkle is not linked yet; see docs/design/updates.md)"
+	echo "  SUFeedURL override: $RETREAT_SPARKLE_FEED_URL (a testing seam — the shipping"
+	echo "  feed is UpdaterConfiguration.feedURL, answered from code)"
 fi
 
 # --------------------------------------------------------------- signing
@@ -361,8 +379,35 @@ sign() {
 
 say "Signing inside-out"
 
-# Anything vendored later (Sparkle, for one) lands here and must be signed
-# before the app that contains it.
+# Sparkle ships executables of its own inside the framework — the two XPC
+# services, the Autoupdate tool and Updater.app — and inside-out applies to
+# them the same way it applies to the daemon's wrapper: nested code first,
+# because signing a bundle seals what is inside it, and a framework re-signed
+# over stale nested signatures is exactly the "verification failure you can
+# disprove by hand" shape notarization rejects. `--preserve-metadata=entitlements`
+# keeps the entitlements Sparkle's own build gave each piece (the Downloader
+# XPC service is sandboxed by Sparkle on purpose); everything is re-signed with
+# Retreat's identity and the hardened runtime, which notarization requires of
+# every executable in the bundle. The order and flags are Sparkle's documented
+# ones (sparkle-project.org/documentation/sandboxing/ § Code Signing).
+sign_sparkle_nested() {
+	local target="$1"
+	codesign --force --timestamp --options runtime \
+		--preserve-metadata=entitlements --sign "$IDENTITY" "$target"
+	echo "  signed $(basename "$target")"
+}
+
+if [[ -d "$SPARKLE_FRAMEWORK" ]]; then
+	while IFS= read -r -d '' service; do
+		sign_sparkle_nested "$service"
+	done < <(find "$SPARKLE_FRAMEWORK" -name '*.xpc' -type d -print0)
+	while IFS= read -r -d '' nested; do
+		sign_sparkle_nested "$nested"
+	done < <(find "$SPARKLE_FRAMEWORK" \( -name 'Autoupdate' -type f \) -o \( -name 'Updater.app' -type d \) -print0)
+fi
+
+# Anything vendored in Frameworks (Sparkle itself, now that its nested code is
+# sealed) is signed before the app that contains it.
 if [[ -d "$APP/Contents/Frameworks" ]]; then
 	while IFS= read -r -d '' framework; do
 		codesign --force --timestamp --options runtime --sign "$IDENTITY" "$framework"

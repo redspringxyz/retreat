@@ -86,12 +86,30 @@ struct UpdateCopyTests {
     /// when Retreat restarts.
     @Test("The install prompt says the Commitment has ended and asks")
     func theInstallPromptSaysTheCommitmentHasEnded() {
-        let prompt = UpdateCopy.installPrompt(for: update)
+        let prompt = UpdateCopy.installPrompt(
+            for: update, after: .commitmentActive(endsAt: endTime))
 
         #expect(prompt.title.contains("1.2"))
         #expect(prompt.body.contains("Commitment ended"))
         #expect(prompt.confirmTitle == "Install and Restart")
         #expect(prompt.deferTitle == "Later")
+    }
+
+    /// The same prompt for an update that never waited: "your Commitment
+    /// ended" is only said to someone whose Commitment the update actually
+    /// waited out. An update staged on an idle Mac — or one whose deferral was
+    /// never about a confirmed Commitment — is just ready.
+    @Test("The install prompt for an update that never waited names no Commitment")
+    func theInstallPromptForAFreshUpdateNamesNoCommitment() {
+        for prompt in [
+            UpdateCopy.installPrompt(for: update),
+            UpdateCopy.installPrompt(for: update, after: .enforcementStateUnknown),
+        ] {
+            #expect(prompt.title.contains("1.2"))
+            #expect(prompt.body.range(of: "Commitment", options: .caseInsensitive) == nil)
+            #expect(prompt.confirmTitle == "Install and Restart")
+            #expect(prompt.deferTitle == "Later")
+        }
     }
 
     /// Nothing the updater says may read as a way out of a Commitment. It is

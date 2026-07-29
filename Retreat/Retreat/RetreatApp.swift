@@ -98,12 +98,10 @@ struct RetreatApp: App {
     /// ``session`` is: an update can be staged, and a Commitment can end, with
     /// every window closed and only the menu bar extra on screen.
     ///
-    /// **Wired to ``NoUpdater``**, so this build looks for nothing. Sparkle
-    /// needs a Developer ID-signed app, an EdDSA-signed appcast and somewhere
-    /// to host it — all ticket 0016's (issue #32) — and an unsigned build could
-    /// not verify a downloaded update anyway. Everything around the driver is
-    /// real and tested: adopting Sparkle is a change to this line. See
-    /// `docs/design/updates.md`.
+    /// Release builds drive ``SparkleUpdater``; debug builds keep
+    /// ``NoUpdater`` — see ``makeUpdater()``. Everything around the driver is
+    /// the same either way: the gate, the dialogs and their tests run against
+    /// the seam, not against Sparkle. See `docs/design/updates.md`.
     private let updates: UpdateController
 
     /// What the menu bar has asked for, waiting for the window to pick it up.
@@ -144,6 +142,24 @@ struct RetreatApp: App {
         return XPCCommitmentAuthorityClient(codeSigningRequirement: daemonRequirement)
     }
 
+    /// The updater — Sparkle in release builds, ``NoUpdater`` in debug.
+    ///
+    /// The split is about what each build can *verify*, not about convenience:
+    /// Sparkle accepts an update only against the EdDSA key
+    /// `Scripts/release.sh` writes into the shipped Info.plist and the
+    /// Developer ID signature on the download, and a debug build has neither.
+    /// An updater that checked a feed it could never verify an answer from
+    /// would be all network use and no update path (ADR 0008, ADR 0017) — so
+    /// debug builds keep the driver that honestly looks for nothing, and the
+    /// UI-test scenery never talks to a real feed.
+    private static func makeUpdater() -> any UpdateDriving {
+        #if DEBUG
+            return NoUpdater()
+        #else
+            return SparkleUpdater()
+        #endif
+    }
+
     /// The user's collection — or, under `-UITestScenery`, a sample one that
     /// cannot touch it.
     private static func makeStore() -> CollectionStore {
@@ -177,7 +193,7 @@ struct RetreatApp: App {
             initialValue: CollectionViewModel(store: store, enforcement: active)
         )
         let updates = UpdateController(
-            driver: NoUpdater(),
+            driver: Self.makeUpdater(),
             authority: authority,
             notices: UpdateNotices(),
             checksAutomatically: store.preferences.checksForUpdatesAutomatically,

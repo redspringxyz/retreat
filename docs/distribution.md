@@ -368,20 +368,27 @@ running app.
 
 - **The disk image** is a GitHub release asset:
   `https://github.com/redspringxyz/retreat/releases/download/v<version>/Retreat-<version>.dmg`.
-- **The appcast** is a static file served from GitHub Pages:
-  `https://redspringxyz.github.io/retreat/appcast.xml` — the URL
-  `UpdaterConfiguration.placeholderFeedURL` already points at.
+- **The appcast** is `https://updates.retreat.redspring.xyz/appcast.xml`: a
+  static file in the `retreat-updates` R2 bucket on the Redspring Cloudflare
+  account, served through the custom domain bound to it (TLS 1.2 minimum,
+  which also satisfies ATS). `UpdaterConfiguration.feedURL` is that URL, and
+  `SparkleUpdater` answers it to Sparkle from code.
 
-Chosen because ADR 0019 makes Retreat MIT-licensed and free: there is no
-infrastructure to run, nothing to keep paid up, and the feed and the binary are
-both public artifacts of a public repository. It costs one thing worth stating —
-availability is GitHub's — and ADR 0017 already requires that a feed nobody can
+The split follows what each URL costs to change. The feed URL is baked into
+every shipped build, so it lives on a domain Retreat controls — moving a feed
+means shipping one last update at the old URL, which is the one migration this
+choice never forces. The download URL is only ever read *out of the feed*, so
+it can change per release, and GitHub Releases carries the binaries for free
+as public artifacts of a public repository (ADR 0019). What the feed's half
+costs is honest to state — a Cloudflare account and the `redspring.xyz` domain
+have to stay alive — and ADR 0017 already requires that a feed nobody can
 reach never weakens an active Commitment.
 
-**Neither is provisioned by this ticket.** No GitHub Pages site was created, no
-release was published, and no key was generated. `Scripts/appcast-entry.sh`
-writes `dist/appcast-item.xml` for a built image and prints it; publishing is a
-human step.
+Publishing is a human step with a script: `Scripts/appcast-entry.sh` writes
+`dist/appcast-item.xml` for a built image, and `Scripts/publish-appcast.sh`
+merges it into the hosted feed and uploads it — after refusing an unsigned
+item, a version the feed already carries, and an enclosure URL that does not
+answer. Nothing publishes as a side effect of building.
 
 ### Key custody
 
@@ -392,6 +399,7 @@ Three secrets, none of them in this repository:
 | Developer ID certificate + private key | login keychain of the release Mac | anyone can ship signed "Retreat" | revoke, re-issue, re-sign |
 | App-specific password for notarization | `notarytool` keychain profile | notarization submissions only | make another one |
 | Sparkle EdDSA private key | login keychain (`generate_keys`) | anyone can publish an update every installed Retreat accepts — including one with the Commitment rules removed | no future release can update existing installs; recovery means a hand-installed build carrying a new public key |
+| Cloudflare access to the `retreat-updates` bucket (wrangler login or a scoped R2 token) | the release Mac | anyone can swap the hosted appcast — but every item is EdDSA-signed, so the worst a feed-only attacker can do is withhold or replay updates, not forge one | rebind the domain or re-mint the token in the Cloudflare dashboard |
 
 `Scripts/sparkle-keys.sh` drives Sparkle's `generate_keys`, refuses to run when
 a key already exists, and writes nothing into the repository. Back the private

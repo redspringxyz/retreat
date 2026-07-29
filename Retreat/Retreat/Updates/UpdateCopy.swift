@@ -92,13 +92,30 @@ enum UpdateCopy {
         }
     }
 
-    // MARK: - Once the Commitment has ended
+    // MARK: - The install offer
 
-    static func installPrompt(for update: StagedUpdate) -> UpdateInstallPrompt {
-        UpdateInstallPrompt(
+    /// The question before anything is replaced.
+    ///
+    /// - Parameter cause: what the update was waiting on, or `nil` when it
+    ///   never waited — an update staged with nothing running. "Your
+    ///   Commitment ended" is only said to someone whose Commitment the update
+    ///   actually waited out; an update that arrived on an idle Mac is just
+    ///   ready.
+    static func installPrompt(
+        for update: StagedUpdate,
+        after cause: UpdateDeferralCause? = nil
+    ) -> UpdateInstallPrompt {
+        let body =
+            switch cause {
+            case .commitmentActive:
+                "Your Commitment ended, so the update can go ahead. Retreat will "
+                    + "restart to finish."
+            case .enforcementStateUnknown, nil:
+                "The update is downloaded and ready. Retreat will restart to finish."
+            }
+        return UpdateInstallPrompt(
             title: "Install Retreat \(update.version)?",
-            body: "Your Commitment ended, so the update can go ahead. Retreat will "
-                + "restart to finish.",
+            body: body,
             confirmTitle: "Install and Restart",
             deferTitle: "Later"
         )
@@ -115,10 +132,13 @@ enum UpdateCopy {
             deferralNotice(for: sample, cause: .commitmentActive(endsAt: endTime)),
             deferralNotice(for: sample, cause: .enforcementStateUnknown),
         ]
-        let prompt = installPrompt(for: sample)
+        let prompts = [
+            installPrompt(for: sample, after: .commitmentActive(endsAt: endTime)),
+            installPrompt(for: sample),
+        ]
 
         return notices.flatMap { [$0.title, $0.body] }
             + [acknowledge, releaseNotes]
-            + [prompt.title, prompt.body, prompt.confirmTitle, prompt.deferTitle]
+            + prompts.flatMap { [$0.title, $0.body, $0.confirmTitle, $0.deferTitle] }
     }
 }

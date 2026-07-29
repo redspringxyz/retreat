@@ -626,6 +626,44 @@ struct DistributionTests {
         )
     }
 
+    /// Sparkle ships executables of its own — two XPC services, Autoupdate,
+    /// Updater.app — and inside-out applies to them the way it applies to the
+    /// daemon's wrapper: nested code first, entitlements preserved (the
+    /// Downloader service is sandboxed by Sparkle on purpose), then the
+    /// framework that seals them. And a release with Sparkle linked but no
+    /// EdDSA public key is a release no installed Retreat could ever verify
+    /// an update from, so the script must refuse it outright.
+    @Test("The release script seals Sparkle's nested code and requires the update key")
+    func theReleaseScriptSignsSparkleAndRequiresTheKey() throws {
+        let script = try String(
+            contentsOf: Self.root.appending(path: "Scripts/release.sh"),
+            encoding: .utf8
+        )
+
+        #expect(script.contains("SPARKLE_FRAMEWORK=\"$APP/Contents/Frameworks/Sparkle.framework\""))
+        #expect(
+            script.contains("--preserve-metadata=entitlements"),
+            "re-signing Sparkle's XPC services without preserving their entitlements strips the sandbox its Downloader ships with"
+        )
+        #expect(script.contains("RETREAT_SPARKLE_PUBLIC_KEY:-}\"")
+            || script.contains("RETREAT_SPARKLE_PUBLIC_KEY:-}\" ]]"))
+        #expect(script.contains("SUPublicEDKey"))
+
+        // Nested code before the framework, the framework loop before the app:
+        // signing a bundle seals what is inside it.
+        let nested = try #require(
+            script.range(of: "sign_sparkle_nested \"$service\""),
+            "release.sh never signs Sparkle's XPC services"
+        )
+        let frameworks = try #require(
+            script.range(of: "find \"$APP/Contents/Frameworks\" -maxdepth 1"),
+            "release.sh never signs the vendored frameworks"
+        )
+        let app = try #require(script.range(of: "sign \"$APP\" "))
+        #expect(nested.lowerBound < frameworks.lowerBound)
+        #expect(frameworks.lowerBound < app.lowerBound)
+    }
+
     /// The wrapper is worth nothing without the profile inside it, and the
     /// profile is the one thing `release.sh` cannot produce. This holds the
     /// script to naming the file, putting it where Apple's structure says, and
@@ -730,7 +768,10 @@ struct DistributionTests {
 
     @Test("The release and uninstall scripts exist and are executable")
     func theScriptsExist() throws {
-        for script in ["release.sh", "appcast-entry.sh", "sparkle-keys.sh", "uninstall.sh"] {
+        for script in [
+            "release.sh", "appcast-entry.sh", "sparkle-keys.sh", "publish-appcast.sh",
+            "uninstall.sh",
+        ] {
             let url = Self.root.appending(path: "Scripts/\(script)")
             #expect(FileManager.default.isExecutableFile(atPath: url.path), "Scripts/\(script)")
         }

@@ -184,19 +184,97 @@ struct UpdateControllerTests {
 
     // MARK: - Nothing in the way when nothing is running
 
-    /// With no Commitment, Retreat is not in the updater's way at all: the
-    /// ruling permits the install and Sparkle's own flow — which asks before it
-    /// relaunches — takes it from there. Retreat adds no dialog of its own.
-    @Test("With no Commitment the updater is simply allowed to proceed")
+    /// With no Commitment, Retreat is not in the way of an install the person
+    /// already chose: the ruling permits it, the driver acts on it, and
+    /// Retreat adds no second dialog to the one Sparkle already showed.
+    @Test("With no Commitment an accepted install is simply allowed to proceed")
     func withNoCommitmentTheUpdaterProceeds() async throws {
         let harness = harness()
 
-        await harness.driver.stageUpdate(update)
+        await harness.driver.stageUpdate(update, origin: .userAccepted)
 
         #expect(try #require(harness.driver.rulings.last) == .mayInstall)
         #expect(harness.driver.didInstall)
         #expect(harness.notices.notices.isEmpty)
+        #expect(harness.notices.prompts.isEmpty)
         #expect(harness.controller.deferralCause == nil)
+    }
+
+    /// The silent path with no Commitment: Sparkle downloaded the update on
+    /// its own, and its resume installs and relaunches with no further UI — so
+    /// nobody may invoke it until a person says so. The gate permits, the
+    /// offer asks, and only the confirmation installs.
+    @Test("A silently staged update is offered, and installs only once confirmed")
+    func aSilentlyStagedUpdateIsOfferedBeforeItInstalls() async throws {
+        let harness = harness()
+
+        await harness.driver.stageUpdate(update, origin: .stagedSilently)
+        #expect(try #require(harness.driver.rulings.last) == .mayInstall)
+        #expect(harness.driver.didInstall == false)
+
+        try await pollUntil { harness.driver.didInstall }
+        #expect(harness.notices.prompts.count == 1)
+        let prompt = try #require(harness.notices.prompts.first)
+        #expect(prompt.title.contains("1.2"))
+        // The update never waited out a Commitment, so the prompt must not
+        // claim one ended.
+        #expect(prompt.body.range(of: "Commitment", options: .caseInsensitive) == nil)
+        #expect(harness.notices.notices.isEmpty)
+    }
+
+    /// Declining the offer leaves the update staged and installable — and
+    /// quiet: an idle Mac keeps pushing idle statuses, and none of them may
+    /// re-ask a question the person just answered.
+    @Test("Declining the silent-path offer installs nothing and does not nag")
+    func decliningTheSilentPathOfferInstallsNothing() async throws {
+        let harness = harness()
+        harness.notices.confirms = false
+
+        await harness.driver.stageUpdate(update, origin: .stagedSilently)
+        try await pollUntil { harness.notices.prompts.count == 1 }
+
+        harness.controller.apply(DaemonStatus(observedAt: .now, commitment: .idle))
+        harness.controller.apply(DaemonStatus(observedAt: .now, commitment: .idle))
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(harness.driver.didInstall == false)
+        #expect(harness.notices.prompts.count == 1)
+        #expect(harness.controller.stagedUpdate == update)
+    }
+
+    /// The ask-twice rule holds on this path too: a Commitment that begins
+    /// while the offer sits on screen is found by the second ruling, and the
+    /// resume stays held.
+    @Test("A Commitment started while the silent-path offer is open cancels the install")
+    func aCommitmentStartedDuringTheSilentPathOfferCancelsTheInstall() async throws {
+        let harness = harness()
+        harness.notices.whileConfirming = { [authority = harness.authority] in
+            authority.publish(SampleCollection.activeStatus())
+        }
+
+        await harness.driver.stageUpdate(update, origin: .stagedSilently)
+
+        try await pollUntil { harness.notices.prompts.count == 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.driver.didInstall == false)
+    }
+
+    /// During a Commitment the origin makes no difference: the silent path
+    /// defers exactly the way the accepted path does, with the same
+    /// explanation.
+    @Test("A silently staged update during a Commitment is deferred and explained")
+    func aSilentlyStagedUpdateDuringACommitmentDefers() async throws {
+        let harness = harness(status: SampleCollection.activeStatus())
+
+        await harness.driver.stageUpdate(update, origin: .stagedSilently)
+
+        #expect(harness.driver.didInstall == false)
+        let ruling = try #require(harness.driver.rulings.last)
+        guard case .deferred(.commitmentActive) = ruling else {
+            Issue.record("a running Commitment must defer the silent path, got \(ruling)")
+            return
+        }
+        #expect(harness.notices.notices.count == 1)
     }
 
     // MARK: - What the person is told
@@ -346,10 +424,11 @@ struct UpdateControllerTests {
 /// Sparkle, as far as Retreat is concerned: something that finds and stages
 /// updates and then asks whether it may replace what is running.
 ///
-/// ``stageUpdate(_:)`` is the moment
-/// `SPUUpdaterDelegate.updater(_:shouldPostponeRelaunchForUpdate:untilInvoking:)`
-/// asks, and the closure it hands over is that method's invocation — the only
-/// thing in Retreat that can replace a component.
+/// ``stageUpdate(_:origin:)`` is the moment a `SPUUpdaterDelegate` hook asks —
+/// `updater(_:shouldPostponeRelaunchForUpdate:untilInvoking:)` for
+/// `.userAccepted`, `updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)`
+/// for `.stagedSilently` — and the closure it hands over is that hook's
+/// invocation, the only thing in Retreat that can replace a component.
 @MainActor
 final class FakeUpdater: UpdateDriving {
     weak var installationDecider: (any UpdateInstallationDeciding)?
@@ -379,7 +458,9 @@ final class FakeUpdater: UpdateDriving {
         lastCheckDate = .now
     }
 
-    func stageUpdate(_ update: StagedUpdate) async {
+    func stageUpdate(
+        _ update: StagedUpdate, origin: UpdateOfferOrigin = .userAccepted
+    ) async {
         guard let decider = installationDecider else { return }
 
         // The feed offered a newer version and it has been fetched and written
@@ -389,13 +470,15 @@ final class FakeUpdater: UpdateDriving {
 
         let install: @MainActor () -> Void = { [weak self] in self?.didInstall = true }
 
-        let ruling = await decider.mayInstall(update, resuming: install)
+        let ruling = await decider.mayInstall(update, origin: origin, resuming: install)
         rulings.append(ruling)
 
-        // What Sparkle does with the answer: a refusal to postpone means it
-        // relaunches now; a postponement means it hands the invocation over and
-        // waits to be told.
-        if ruling == .mayInstall { install() }
+        // What Sparkle does with the answer, on the path the person already
+        // accepted: a refusal to postpone means it relaunches now; a
+        // postponement means it hands the invocation over and waits to be
+        // told. On the silent path the driver never invokes anything — the
+        // resume is the decider's whatever the ruling says.
+        if origin == .userAccepted, ruling == .mayInstall { install() }
     }
 }
 

@@ -54,11 +54,15 @@ struct UpdaterConfigurationTests {
         }
     }
 
-    /// The feed is ticket 0016's to host and sign (issue #32). Saying so in the
-    /// type keeps a placeholder from quietly becoming the shipping answer.
-    @Test("The feed URL is marked as the placeholder it is")
-    func theFeedURLIsMarkedAsAPlaceholder() {
-        #expect(configuration.feedIsPlaceholder)
+    /// The feed lives on Retreat's own domain (issue #32): the URL is baked
+    /// into every shipped build, so it has to be one Retreat controls — moving
+    /// a feed means shipping one last update at the old URL. The host and path
+    /// are pinned here because `Scripts/publish-appcast.sh` uploads to the
+    /// bucket behind this exact URL, and the two must not drift apart.
+    @Test("The feed URL is the hosted appcast")
+    func theFeedURLIsTheHostedAppcast() {
+        #expect(configuration.feedURL.host() == "updates.retreat.redspring.xyz")
+        #expect(configuration.feedURL.path() == "/appcast.xml")
     }
 
     /// Scope item 5, as something a test can hold: the updater's only contact
@@ -93,9 +97,9 @@ struct UpdaterConfigurationTests {
         #expect(authority.userInterfaceAnnouncements == 0)
     }
 
-    /// The seam the shipping app is wired to until Sparkle is adopted
-    /// (ticket 0016): it accepts the preference and looks for nothing, which is
-    /// the honest behaviour for a build that could not verify an update anyway.
+    /// The seam debug builds are wired to (`RetreatApp.makeUpdater()`): it
+    /// accepts the preference and looks for nothing, which is the honest
+    /// behaviour for a build that could not verify an update anyway.
     @Test("The stand-in updater stages nothing")
     func theStandInUpdaterStagesNothing() {
         let updater = NoUpdater()

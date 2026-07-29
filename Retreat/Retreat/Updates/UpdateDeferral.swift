@@ -25,6 +25,27 @@ struct StagedUpdate: Hashable, Sendable {
     }
 }
 
+/// How a staged update reached the gate — which decides who has already been
+/// asked, and therefore who still must be.
+///
+/// The distinction exists because Sparkle has two ways of arriving with an
+/// update. Its silent path downloads in the background and would install at
+/// quit with nobody ever asked; its interactive path is a person clicking
+/// through Sparkle's own UI, which asks before it relaunches. The gate's
+/// ruling is the same either way — what differs is whether a permitted
+/// install may proceed without a confirmation, and only the origin can say.
+enum UpdateOfferOrigin: Hashable, Sendable {
+    /// The updater downloaded and staged the update on its own. Nobody has
+    /// been asked anything, so whatever the gate rules, no replacement may
+    /// follow without a person confirming it first.
+    case stagedSilently
+
+    /// A person already chose to install in the updater's own flow. A
+    /// permitted install may proceed without Retreat asking the same question
+    /// twice.
+    case userAccepted
+}
+
 /// Whether a staged update may replace app, daemon or system-extension
 /// components right now.
 enum UpdateInstallationRuling: Hashable, Sendable {

@@ -6,8 +6,9 @@
 #
 # Called by Scripts/release.sh; runnable on its own against any signed disk
 # image. It writes dist/appcast-item.xml and prints it. It never uploads
-# anything and never touches a hosted feed: publishing is a human step, and the
-# private EdDSA key lives outside this repository (see Scripts/sparkle-keys.sh).
+# anything and never touches the hosted feed: publishing is a human step —
+# Scripts/publish-appcast.sh — and the private EdDSA key lives outside this
+# repository (see Scripts/sparkle-keys.sh).
 #
 # The EdDSA signature needs Sparkle's `sign_update` tool, which arrives with the
 # Sparkle distribution rather than with Retreat. Point SPARKLE_BIN at the
@@ -29,9 +30,11 @@ BUILD_NUMBER="${3:?usage: appcast-entry.sh <dmg> <version> <build>}"
 	exit 1
 }
 
-# The default feed and download hosts. GitHub Releases carries the binary and
-# GitHub Pages carries the feed — recorded in docs/distribution.md, and both
-# are places this script deliberately does not create or upload to.
+# The default download host. GitHub Releases carries the binary; the feed
+# itself lives at https://updates.retreat.redspring.xyz/appcast.xml (an R2
+# bucket, uploaded by Scripts/publish-appcast.sh) — recorded in
+# docs/distribution.md, and both are places this script deliberately does not
+# create or upload to.
 DOWNLOAD_BASE="${RETREAT_DOWNLOAD_BASE:-https://github.com/redspringxyz/retreat/releases/download/v$VERSION}"
 
 LENGTH="$(stat -f%z "$DMG")"

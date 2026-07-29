@@ -50,6 +50,7 @@
 		2ADCC0DE0000000000000013 /* RetreatCore in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCC0DE0000000000000012 /* RetreatCore */; };
 		2ADCC0DE0000000000000015 /* RetreatStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCC0DE0000000000000014 /* RetreatStorage */; };
 		2ADCE0090000000000000003 /* RetreatIPC in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCE0090000000000000002 /* RetreatIPC */; };
+		2ADCA5E10000000000000003 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCA5E10000000000000002 /* Sparkle */; };
 		2ADCE0090000000000000005 /* RetreatIPC in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCE0090000000000000004 /* RetreatIPC */; };
 		2ADCD0030000000000000003 /* RetreatAuthority in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCD0030000000000000001 /* RetreatAuthority */; };
 		2ADCD0030000000000000004 /* RetreatIPC in Frameworks */ = {isa = PBXBuildFile; productRef = 2ADCD0030000000000000002 /* RetreatIPC */; };
@@ -105,6 +106,7 @@
 				2ADCC0DE0000000000000003 /* RetreatCore in Frameworks */,
 				2ADCC0DE0000000000000005 /* RetreatStorage in Frameworks */,
 				2ADCE0090000000000000003 /* RetreatIPC in Frameworks */,
+				2ADCA5E10000000000000003 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -227,6 +229,7 @@
 				2ADCC0DE0000000000000002 /* RetreatCore */,
 				2ADCC0DE0000000000000004 /* RetreatStorage */,
 				2ADCE0090000000000000002 /* RetreatIPC */,
+				2ADCA5E10000000000000002 /* Sparkle */,
 			);
 			productName = Retreat;
 			productReference = 2ADC0F173013A30D004BE07C /* Retreat.app */;
@@ -363,6 +366,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				2ADCC0DE0000000000000001 /* XCLocalSwiftPackageReference "../RetreatCore" */,
+				2ADCA5E10000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 2ADC0F183013A30D004BE07C /* Products */;
@@ -948,7 +952,23 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		2ADCA5E10000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.9.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		2ADCA5E10000000000000002 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2ADCA5E10000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
 		2ADCC0DE0000000000000002 /* RetreatCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RetreatCore;

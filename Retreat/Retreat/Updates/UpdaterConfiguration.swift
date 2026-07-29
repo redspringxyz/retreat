@@ -7,13 +7,13 @@ import Foundation
 /// Every field maps to one Sparkle property; ticket 0016 applies them when it
 /// links the framework.
 struct UpdaterConfiguration: Hashable, Sendable {
-    /// `SPUUpdater.feedURL`. The whole of the network use ADR 0017 permits the
-    /// updater, and it must identify nothing about this Mac.
+    /// Where the appcast lives — answered to Sparkle through
+    /// `SPUUpdaterDelegate.feedURLString(for:)`, so the URL every build uses is
+    /// this one, stated in code and held by a test, rather than an Info.plist
+    /// entry a build step has to remember to write. The whole of the network
+    /// use ADR 0017 permits the updater, and it must identify nothing about
+    /// this Mac.
     let feedURL: URL
-
-    /// Whether ``feedURL`` is still the stand-in ticket 0016 replaces. Stated
-    /// so a placeholder cannot quietly become the shipping answer.
-    let feedIsPlaceholder: Bool
 
     /// `SPUUpdater.sendsSystemProfile`. **False, and not a preference.**
     /// Sparkle's profile carries OS version, model, language, CPU and
@@ -40,17 +40,19 @@ struct UpdaterConfiguration: Hashable, Sendable {
 
     /// The configuration Retreat ships.
     static let retreat = UpdaterConfiguration(
-        feedURL: placeholderFeedURL,
-        feedIsPlaceholder: true,
+        feedURL: feedURL,
         sendsSystemProfile: false,
         automaticallyDownloadsUpdates: true,
         automaticallyInstallsUpdates: false,
         checkInterval: 24 * 60 * 60
     )
 
-    /// Where the appcast will live, pending ticket 0016 (issue #32), which owns
-    /// hosting it and the EdDSA key that signs it. A path with no query, so the
-    /// request carries nothing but "which feed".
-    static let placeholderFeedURL = URL(
-        string: "https://redspringxyz.github.io/retreat/appcast.xml")!
+    /// The hosted appcast: an R2 bucket behind a domain Retreat controls
+    /// (docs/distribution.md § Update feed hosting). The URL is baked into
+    /// every shipped build, which is why it lives on Retreat's own domain
+    /// rather than a host's — moving a feed means shipping one last update at
+    /// the old URL. A path with no query, so the request carries nothing but
+    /// "which feed".
+    static let feedURL = URL(
+        string: "https://updates.retreat.redspring.xyz/appcast.xml")!
 }
