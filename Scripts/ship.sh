@@ -4,11 +4,14 @@
 # and notarized build (Scripts/release.sh), the GitHub release, and the
 # appcast publish (Scripts/publish-appcast.sh).
 #
-#   ./Scripts/ship.sh patch          # 1.0.1 -> 1.0.2
-#   ./Scripts/ship.sh minor          # 1.0.2 -> 1.1.0
-#   ./Scripts/ship.sh major          # 1.1.0 -> 2.0.0
-#   ./Scripts/ship.sh 1.2.0          # exactly this version
-#   ./Scripts/ship.sh 1.2.0 --dry-run    # preflight + plan, mutate nothing
+# Versions are two-part, MAJOR.MINOR — 1.0, 1.1, 2.0 — because the build
+# number (what Sparkle actually compares) carries the ordering and a third
+# component was precision nothing here consumed.
+#
+#   ./Scripts/ship.sh minor          # 1.0 -> 1.1
+#   ./Scripts/ship.sh major          # 1.1 -> 2.0
+#   ./Scripts/ship.sh 1.2            # exactly this version
+#   ./Scripts/ship.sh 1.2 --dry-run  # preflight + plan, mutate nothing
 #
 # Flags: --dry-run, --skip-tests, --yes (skip the one confirmation).
 # Run with DEVELOPER_DIR=... if the release Xcode is not the default one; it
@@ -28,8 +31,8 @@
 # A failure before the push leaves the world unchanged outside this checkout
 # — one local commit, resettable. From the push on, every step is
 # individually idempotent, so recovery from any partial failure is running
-# the same command again **with the explicit version** (`ship.sh 1.2.0`, not
-# `ship.sh patch` — a bump argument on a resumed run would bump twice):
+# the same command again **with the explicit version** (`ship.sh 1.2`, not
+# `ship.sh minor` — a bump argument on a resumed run would bump twice):
 # a bump already committed is skipped, an existing notarized image is kept, an
 # existing tag, release and published feed entry are each detected and
 # skipped.
@@ -53,7 +56,7 @@ SKIP_TESTS=0
 ASSUME_YES=0
 for argument in "$@"; do
 	case "$argument" in
-	patch | minor | major) BUMP="$argument" ;;
+	minor | major) BUMP="$argument" ;;
 	--dry-run) DRY_RUN=1 ;;
 	--skip-tests) SKIP_TESTS=1 ;;
 	--yes) ASSUME_YES=1 ;;
@@ -62,17 +65,17 @@ for argument in "$@"; do
 		exit 64
 		;;
 	*)
-		if [[ "$argument" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+		if [[ "$argument" =~ ^[0-9]+\.[0-9]+$ ]]; then
 			BUMP="$argument"
 		else
-			echo "error: unknown argument $argument (want patch|minor|major|X.Y.Z or a flag)" >&2
+			echo "error: unknown argument $argument (want minor|major|MAJOR.MINOR or a flag)" >&2
 			exit 64
 		fi
 		;;
 	esac
 done
 [[ -n "$BUMP" ]] || {
-	echo "usage: ship.sh <patch|minor|major|X.Y.Z> [--dry-run] [--skip-tests] [--yes]" >&2
+	echo "usage: ship.sh <minor|major|MAJOR.MINOR> [--dry-run] [--skip-tests] [--yes]" >&2
 	exit 64
 }
 
@@ -96,14 +99,12 @@ CURRENT_BUILD="$(sed -E -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION = (.*);$/\1/p
 
 RESUME=0
 case "$BUMP" in
-patch | minor | major)
-	IFS=. read -r MAJOR MINOR PATCH <<<"$CURRENT_VERSION"
+minor | major)
+	IFS=. read -r MAJOR MINOR <<<"$CURRENT_VERSION"
 	MINOR="${MINOR:-0}"
-	PATCH="${PATCH:-0}"
 	case "$BUMP" in
-	patch) NEXT_VERSION="$MAJOR.$MINOR.$((PATCH + 1))" ;;
-	minor) NEXT_VERSION="$MAJOR.$((MINOR + 1)).0" ;;
-	major) NEXT_VERSION="$((MAJOR + 1)).0.0" ;;
+	minor) NEXT_VERSION="$MAJOR.$((MINOR + 1))" ;;
+	major) NEXT_VERSION="$((MAJOR + 1)).0" ;;
 	esac
 	NEXT_BUILD="$((CURRENT_BUILD + 1))"
 	;;

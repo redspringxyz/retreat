@@ -310,8 +310,9 @@ What the script refuses to guess at, and names when it is missing:
 `--skip-notarize` signs and packages without submitting, for a dry run; it says
 loudly that the result must not ship.
 
-`Scripts/ship.sh <patch|minor|major|X.Y.Z>` is the whole release as one
-deliberate command: the semver bump (committed), the test suites, this
+`Scripts/ship.sh <minor|major|MAJOR.MINOR>` is the whole release as one
+deliberate command: the version bump (committed — versions are two-part;
+the build number carries the ordering Sparkle compares), the test suites, this
 pipeline, the pushed tag, the GitHub release, and the appcast publish — with
 one confirmation up front and nothing public until the image is notarized and
 stapled. It sequences the stage scripts and re-implements none of their
