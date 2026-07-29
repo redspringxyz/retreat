@@ -310,6 +310,14 @@ What the script refuses to guess at, and names when it is missing:
 `--skip-notarize` signs and packages without submitting, for a dry run; it says
 loudly that the result must not ship.
 
+`Scripts/ship.sh <patch|minor|major|X.Y.Z>` is the whole release as one
+deliberate command: the semver bump (committed), the test suites, this
+pipeline, the pushed tag, the GitHub release, and the appcast publish — with
+one confirmation up front and nothing public until the image is notarized and
+stapled. It sequences the stage scripts and re-implements none of their
+refusals; a partial failure resumes by re-running it with the explicit
+version. `--dry-run` prints the plan and preflight and changes nothing.
+
 **A verification that fails must have read everything.** The script runs under
 `set -o pipefail`, where a check that stops reading its input — `grep -q`,
 `head`, `grep -m1` — leaves the tool upstream of it to die of SIGPIPE; the

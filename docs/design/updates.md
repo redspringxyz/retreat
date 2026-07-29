@@ -139,6 +139,10 @@ Still a human step, in order:
 4. The staged-update walkthrough below, run against a *second* release,
    because autoupdate is only proven by an update actually arriving.
 
+Step 1 happens once. Steps 2 and 3 — plus the version bump, the tests, the
+tag and the GitHub release — are `Scripts/ship.sh` as one command, behind one
+confirmation. Step 4 stays a walkthrough on a real Mac.
+
 ## Copy
 
 `Wireframes - Dialogs.dc.html` §5, with **one clause changed**. The wireframe

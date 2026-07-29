@@ -793,11 +793,48 @@ struct DistributionTests {
     func theScriptsExist() throws {
         for script in [
             "release.sh", "appcast-entry.sh", "sparkle-keys.sh", "publish-appcast.sh",
-            "uninstall.sh",
+            "ship.sh", "uninstall.sh",
         ] {
             let url = Self.root.appending(path: "Scripts/\(script)")
             #expect(FileManager.default.isExecutableFile(atPath: url.path), "Scripts/\(script)")
         }
+    }
+
+    /// ship.sh owns ordering and the version numbers and nothing else. Every
+    /// refusal lives in the stage that owns it, so the commands those stages
+    /// are built from must never appear here — a ship.sh that ran codesign
+    /// itself would be a second signing path for the checks to miss. And
+    /// nothing public may happen before the notarized image exists: the push
+    /// comes after the build stage, which is the property that makes a
+    /// mid-run failure leave the world unchanged.
+    @Test("ship.sh sequences the stage scripts and reimplements none of them")
+    func shipComposesTheStages() throws {
+        let script = try String(
+            contentsOf: Self.root.appending(path: "Scripts/ship.sh"),
+            encoding: .utf8
+        )
+
+        for stage in [
+            "Scripts/release.sh\" --check",
+            "Scripts/release.sh\"\n",
+            "Scripts/appcast-entry.sh",
+            "Scripts/publish-appcast.sh",
+        ] {
+            #expect(script.contains(stage), "ship.sh no longer runs \(stage)")
+        }
+        for owned in ["codesign ", "notarytool", "hdiutil", "stapler staple", "wrangler r2"] {
+            #expect(
+                !script.contains(owned),
+                "ship.sh runs `\(owned)` itself — that belongs to a stage script and its checks"
+            )
+        }
+
+        let build = try #require(script.range(of: "Scripts/release.sh\"\n"))
+        let push = try #require(script.range(of: "push --quiet origin main"))
+        #expect(
+            build.lowerBound < push.lowerBound,
+            "ship.sh must push only after the notarized image exists"
+        )
     }
 
     /// Scope item 1 asks for every identifier and entitlement to be written
