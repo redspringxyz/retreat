@@ -60,11 +60,16 @@ enum OnboardingCopy {
     static let approvalHelp = "Approval not appearing?"
 
     /// What the help says when nothing is stuck: where the approvals live,
-    /// named once, on request.
-    static let approvalHelpWaiting =
+    /// in the words the running macOS uses for its own sections
+    /// (``SystemSettingsVocabulary``).
+    nonisolated static func approvalHelpWaiting(
+        onMacOS major: Int = SystemSettingsVocabulary.currentMajorVersion
+    ) -> String {
         "Both approvals live in System Settings ▸ General ▸ Login Items & Extensions — "
-        + "website blocking under Network Extensions, background protection under Allow in "
-        + "the Background. Give macOS a moment after switching one on."
+            + "website blocking under Network Extensions, background protection under "
+            + "\(SystemSettingsVocabulary.backgroundSection(onMacOS: major)). Give macOS a "
+            + "moment after switching one on."
+    }
 
     /// The brief beat after the second approval lands, so the step doesn't
     /// vanish while someone is still looking at System Settings.
@@ -184,10 +189,17 @@ enum OnboardingCopy {
         var lines = [
             windowTitle, continueTitle, welcomeTitle, chooseFact, oneWayFact,
             boundaryFact, welcomeFooter, approvalsTitle, approvalsSubtitle, openSystemSettings,
-            filterAlertNote, approvalHelp, approvalHelpWaiting, bothApproved, testTitle,
+            filterAlertNote, approvalHelp, bothApproved, testTitle,
             testBody, readyTitle, readyBody, readyDone, openAtLogin, openAtLoginNote,
             testDidNotPassTitle, runTestAgain, reviewApprovals, detailsHandle, fixStepsHeading,
         ]
+        // Both vocabularies, not just the running Mac's — a rejected term could
+        // otherwise hide in the sentence only the other macOS shows.
+        lines.append(
+            contentsOf: SystemSettingsVocabulary.sampleMajorVersions.map {
+                approvalHelpWaiting(onMacOS: $0)
+            }
+        )
         lines.append(contentsOf: EnforcementTestObstacle.allCases.map(cause))
         lines.append(contentsOf: EnforcementTestObstacle.allCases.flatMap(steps(for:)))
         return lines

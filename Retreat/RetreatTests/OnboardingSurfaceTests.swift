@@ -503,16 +503,85 @@ struct OnboardingSurfaceTests {
         #expect(refused.steps.contains { $0.contains("ⓘ next to Network Extensions") })
     }
 
-    /// The where-to-look detail lives behind "Approval not appearing?" now,
-    /// and it names the pane *and* both rows inside it, because "Login Items &
-    /// Extensions" is a long pane to arrive at not knowing what to look for.
+    /// The approval help names the pane *and* both rows inside it, because
+    /// "Login Items & Extensions" is a long pane to arrive at not knowing what
+    /// to look for — and it names them in the running macOS's own words.
     @Test("The approval help says where in System Settings the approvals are")
     func theApprovalHelpNamesThePlaceWithinThePane() {
-        let help = OnboardingCopy.approvalHelpWaiting
+        for major in SystemSettingsVocabulary.sampleMajorVersions {
+            let help = OnboardingCopy.approvalHelpWaiting(onMacOS: major)
 
-        #expect(help.contains("Login Items & Extensions"))
-        #expect(help.contains("Network Extensions"))
-        #expect(help.contains("Allow in the Background"))
+            #expect(help.contains("Login Items & Extensions"))
+            #expect(help.contains("Network Extensions"))
+            #expect(help.contains(SystemSettingsVocabulary.backgroundSection(onMacOS: major)))
+        }
+    }
+
+    /// macOS 26 renamed the per-app background section, and copy that kept the
+    /// macOS 15 words would send someone hunting for a heading that is not on
+    /// their screen — the drift that once pointed people at Privacy & Security
+    /// (issue #55), one rename later. The rename is pinned as a floor: macOS 27
+    /// keeps Tahoe's words until someone verifies otherwise.
+    @Test("The background section is named in the running macOS's words")
+    func theBackgroundSectionFollowsTheRunningMacOS() {
+        #expect(SystemSettingsVocabulary.backgroundSection(onMacOS: 15) == "Allow in the Background")
+        #expect(SystemSettingsVocabulary.backgroundSection(onMacOS: 26) == "App Background Activity")
+        #expect(SystemSettingsVocabulary.backgroundSection(onMacOS: 27) == "App Background Activity")
+
+        // The sweeps read the sample versions; both vocabularies must be in them.
+        let sampled = Set(
+            SystemSettingsVocabulary.sampleMajorVersions
+                .map(SystemSettingsVocabulary.backgroundSection(onMacOS:))
+        )
+        #expect(sampled == ["Allow in the Background", "App Background Activity"])
+    }
+
+    /// The where-to-look sits on the waiting row itself, because the first
+    /// recorded fresh-install walkthrough never opened "Approval not
+    /// appearing?" and spent its System Settings trip scrolling. A row that has
+    /// its answer — or has not asked yet — carries no hint.
+    @Test("A waiting row says where its approval lives; an answered row does not")
+    func theWaitingRowCarriesItsLocation() throws {
+        let background = PrivilegedComponentRow(component: .backgroundItem, approval: .waiting)
+        #expect(
+            try #require(background.locationHint(onMacOS: 15)).contains("Allow in the Background"))
+        #expect(
+            try #require(background.locationHint(onMacOS: 26)).contains("App Background Activity"))
+
+        let blocking = PrivilegedComponentRow(component: .systemExtension, approval: .waiting)
+        let hint = try #require(blocking.locationHint(onMacOS: 15))
+        #expect(hint.contains("Network Extensions"))
+        // The password prompt is announced before macOS springs it, so it
+        // reads as expected rather than as an escalation.
+        #expect(hint.contains("password"))
+        // The ⓘ path kept its name through the macOS 26 rename.
+        #expect(blocking.locationHint(onMacOS: 26) == hint)
+
+        for approval in [PrivilegedComponentApproval.approved, .notRequested] {
+            for component in PrivilegedComponent.allCases {
+                let row = PrivilegedComponentRow(component: component, approval: approval)
+                #expect(row.locationHint(onMacOS: 15) == nil)
+                #expect(row.locationHint(onMacOS: 26) == nil)
+            }
+        }
+
+        // VoiceOver hears the where along with the state.
+        #expect(background.accessibilityLabel.contains(background.detail))
+    }
+
+    /// The recovery fixes name the section in the running macOS's words too —
+    /// they are the sentences someone follows step by step.
+    @Test("Recovery steps name the background section in the running macOS's words")
+    func theRecoveryStepsFollowTheRunningMacOS() {
+        let recoveries = [
+            PrivilegedComponentRecovery(component: .backgroundItem, obstacle: .notAllowed),
+            PrivilegedComponentRecovery(
+                component: .backgroundItem, obstacle: .registrationNotFound),
+        ]
+        for recovery in recoveries {
+            #expect(recovery.steps(onMacOS: 15).contains { $0.contains("Allow in the Background") })
+            #expect(recovery.steps(onMacOS: 26).contains { $0.contains("App Background Activity") })
+        }
     }
 
     /// The acknowledgment "Try again" leaves behind is a report, and the two

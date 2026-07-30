@@ -23,7 +23,7 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
     }
 
     /// The row's second line: where the approval stands, in as few words as it
-    /// takes. The where-to-look detail lives behind "Approval not appearing?".
+    /// takes.
     var detail: String {
         switch approval {
         case .approved: "Approved"
@@ -33,13 +33,45 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
         }
     }
 
+    /// Where the waiting approval lives, on the row itself — in the words the
+    /// running macOS uses (``SystemSettingsVocabulary``).
+    ///
+    /// The where-to-look used to live only behind "Approval not appearing?",
+    /// and the first recorded fresh-install walkthrough never opened it — the
+    /// person hunted System Settings by scrolling instead. A row that says it
+    /// is waiting can afford to say where. The website-blocking hint also says
+    /// the password prompt is coming, so macOS asking to authenticate reads as
+    /// expected rather than as an escalation.
+    ///
+    /// Only while waiting: an answered row's location is history, and a row
+    /// not yet requested has nowhere to point.
+    nonisolated func locationHint(
+        onMacOS major: Int = SystemSettingsVocabulary.currentMajorVersion
+    ) -> String? {
+        guard approval == .waiting else { return nil }
+        switch component {
+        case .systemExtension:
+            return "Behind the ⓘ next to Network Extensions — macOS asks for your login "
+                + "password."
+        case .backgroundItem:
+            return "Under \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)), "
+                + "switch Retreat on."
+        }
+    }
+
     var isApproved: Bool { approval.isApproved }
 
-    /// Spoken as one sentence, so VoiceOver hears the state rather than a green
-    /// circle it cannot see.
-    var accessibilityLabel: String { "\(label). \(detail)" }
+    /// Spoken as one sentence, so VoiceOver hears the state — and the where —
+    /// rather than a green circle it cannot see.
+    var accessibilityLabel: String {
+        guard let hint = locationHint() else { return "\(label). \(detail)" }
+        return "\(label). \(detail) \(hint)"
+    }
 
-    var everyLine: [String] { [label, detail, accessibilityLabel] }
+    var everyLine: [String] {
+        [label, detail, accessibilityLabel]
+            + SystemSettingsVocabulary.sampleMajorVersions.compactMap { locationHint(onMacOS: $0) }
+    }
 }
 
 /// The denied/stuck recovery panel (Hard States wireframe A2, App Map decision
@@ -109,9 +141,14 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
     /// so the two surfaces that offer a sequence introduce it the same way.
     var stepsHeading: String { OnboardingCopy.fixStepsHeading }
 
-    /// The numbered fix. Always ends by saying detection is still running, so
-    /// nobody thinks they have to come back and confirm.
-    var steps: [String] {
+    /// The numbered fix, in the running macOS's own section names. Always ends
+    /// by saying detection is still running, so nobody thinks they have to
+    /// come back and confirm.
+    var steps: [String] { steps(onMacOS: SystemSettingsVocabulary.currentMajorVersion) }
+
+    /// The fix as a given macOS words it — separated so the sweeps can read
+    /// every vocabulary, not only the one the tests happen to run on.
+    nonisolated func steps(onMacOS major: Int) -> [String] {
         switch obstacle {
         case .notAllowed:
             switch component {
@@ -124,7 +161,8 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             case .backgroundItem:
                 [
                     "Open System Settings ▸ General ▸ Login Items & Extensions.",
-                    "Under Allow in the Background, allow Retreat.",
+                    "Under \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)), "
+                        + "allow Retreat.",
                     "Come back here — Retreat notices on its own.",
                 ]
             }
@@ -156,8 +194,8 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
         case .registrationNotFound:
             [
                 "Open System Settings ▸ General ▸ Login Items & Extensions.",
-                "Under Allow in the Background, look for Retreat — or an older entry from this "
-                    + "developer — and switch it on.",
+                "Under \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)), look for "
+                    + "Retreat — or an older entry from this developer — and switch it on.",
                 "Press Try again — Retreat asks macOS to register once more.",
             ]
         case .restartRequired:
@@ -200,7 +238,9 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
     var tryAgainTitle: String { "Try again" }
 
     var everyLine: [String] {
-        [heading, body, stepsHeading, tryAgainTitle] + steps + [openTitle].compactMap { $0 }
+        [heading, body, stepsHeading, tryAgainTitle]
+            + SystemSettingsVocabulary.sampleMajorVersions.flatMap { steps(onMacOS: $0) }
+            + [openTitle].compactMap { $0 }
     }
 }
 

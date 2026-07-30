@@ -84,7 +84,7 @@ struct OnboardingApprovalsView: View {
                 )
             } else {
                 OnboardingNote {
-                    Text(OnboardingCopy.approvalHelpWaiting)
+                    Text(OnboardingCopy.approvalHelpWaiting())
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -112,6 +112,16 @@ struct PrivilegedComponentRowView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                // The where-to-look, on the waiting row itself: the first
+                // recorded walkthrough never opened "Approval not appearing?"
+                // and spent its time scrolling System Settings instead.
+                if let hint = row.locationHint() {
+                    Text(hint)
+                        .font(.callout)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 1)
+                }
             }
 
             Spacer(minLength: 8)

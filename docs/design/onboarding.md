@@ -163,10 +163,28 @@ the product's floor — both approvals live in one pane:
 |---|---|
 | General ▸ Login Items & Extensions | `x-apple.systempreferences:com.apple.LoginItems-Settings.extension` |
 
-The daemon is under "Allow in the Background"; the filter is behind the ⓘ next to
-"Network Extensions". System extensions left Privacy & Security in Sequoia
-([Apple, HT120363](https://support.apple.com/en-us/120363)), and the copy on every
-row and every recovery panel names that one pane and the row within it.
+The daemon is under the pane's per-app background section; the filter is behind
+the ⓘ next to "Network Extensions". System extensions left Privacy & Security in
+Sequoia ([Apple, HT120363](https://support.apple.com/en-us/120363)), and the copy
+on every row and every recovery panel names that one pane and the row within it.
+
+**The background section's name is macOS-version-dependent.** macOS 15 calls it
+"Allow in the Background"; macOS 26 renamed it "App Background Activity" (Apple's
+Login Items & Extensions guide, mtusr003, in its 15 and 26 editions — the pane
+name, the deep-link identifier, and the Network Extensions ⓘ all survived the
+rename). `SystemSettingsVocabulary` is the one place that knows this: every
+sentence that names the section asks it for the running macOS's words, and the
+copy sweeps read both vocabularies through its `sampleMajorVersions` so a rename
+cannot hide in the version the tests didn't run on. This is issue #55's drift —
+copy naming a pane that moved — one rename later.
+
+**The where-to-look also sits on the waiting row itself**, as a hint line under
+"Waiting for approval…" (the website-blocking hint also says macOS will ask for
+a password, so the prompt reads as expected rather than as an escalation). It
+first lived only behind "Approval not appearing?", and the first recorded
+fresh-install walkthrough never opened that disclosure — the person spent the
+System Settings trip scrolling instead. The disclosure keeps the fuller
+sentence; the row carries the short form.
 
 **What that pane contains is itself state-dependent, and the copy has to respect
 it.** macOS lists a "Network Extensions" section in Login Items & Extensions only
