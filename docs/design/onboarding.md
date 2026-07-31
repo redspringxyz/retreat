@@ -305,7 +305,7 @@ is a way past the check.
 ## Step 4 · Done
 
 Confirms readiness, repeats the pre-Commitment network caveat, and offers
-launch-at-login: off by default, framed as visibility only, reading and writing
+launch-at-login: off by default, reading and writing
 the same preference Settings does (`LaunchAtLoginPreference`, satisfied by
 `SettingsModel`) so the two surfaces cannot disagree. There is no "start your
 first Commitment" shortcut — activation is four deliberate beats reached from

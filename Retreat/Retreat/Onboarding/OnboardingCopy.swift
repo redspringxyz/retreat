@@ -123,9 +123,6 @@ enum OnboardingCopy {
 
     static var openAtLogin: String { SettingsCopy.launchAtLogin }
 
-    /// The one caveat the preference needs, stated where the checkbox is.
-    static let openAtLoginNote = "Blocking never depends on this — it only affects what you see."
-
     /// The failure state's one plain sentence. The cause and any fix live
     /// behind the details disclosure.
     static let testDidNotPassTitle = "Retreat couldn’t confirm blocking works yet."
@@ -224,7 +221,7 @@ enum OnboardingCopy {
             filterAlertNote, approvalHelp, allApproved, testTitle,
             consentLabel, consentNotYetAsked, consentWaiting, consentGranted,
             consentHelp, consentAskAgain,
-            testBody, readyTitle, readyBody, readyDone, openAtLogin, openAtLoginNote,
+            testBody, readyTitle, readyBody, readyDone, openAtLogin,
             testDidNotPassTitle, runTestAgain, reviewApprovals, detailsHandle, fixStepsHeading,
         ]
         // Both vocabularies, not just the running Mac's — a rejected term could

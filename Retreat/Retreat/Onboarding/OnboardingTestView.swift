@@ -80,11 +80,6 @@ struct OnboardingTestView: View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle(OnboardingCopy.openAtLogin, isOn: $model.launchesAtLogin)
                 .toggleStyle(.checkbox)
-            Text(OnboardingCopy.openAtLoginNote)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 20)
-                .fixedSize(horizontal: false, vertical: true)
 
             if let problem = model.launchAtLoginProblem {
                 Text(problem)
