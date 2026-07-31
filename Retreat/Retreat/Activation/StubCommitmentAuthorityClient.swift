@@ -52,6 +52,14 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     /// flow re-checks rather than remembering.
     private(set) var validationRequests = 0
 
+    /// How many times the filter configuration was asked to come up now, so a
+    /// test can assert onboarding's consent nudge crosses the seam.
+    private(set) var armingRequests = 0
+
+    /// When set, ``armFilterConfiguration()`` throws this — the hook for a
+    /// daemon that is not reachable, or one from before the operation existed.
+    var armingFailure: DaemonError?
+
     /// How many times this process announced itself as a running user
     /// interface, so a test can assert that a reconnecting session announces
     /// again (ticket 0014).
@@ -194,6 +202,15 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     func validateEnforcement() async throws -> DaemonStatus {
         validationRequests += 1
         if let validationFailure { throw validationFailure }
+        return currentStatus
+    }
+
+    /// The stub arms nothing and reports the status it was given: whether the
+    /// configuration reads as enabled stays whatever the test or preview set,
+    /// exactly as the real reply says nothing about the save's outcome.
+    func armFilterConfiguration() async throws -> DaemonStatus {
+        armingRequests += 1
+        if let armingFailure { throw armingFailure }
         return currentStatus
     }
 

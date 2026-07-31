@@ -107,6 +107,12 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         }
     }
 
+    public func armFilterConfiguration() async throws -> DaemonStatus {
+        try await call(within: deadlines.ordinary) { proxy, reply in
+            proxy.armFilterConfiguration(reply: reply)
+        }
+    }
+
     /// Announces this process as a Retreat user interface on the live
     /// connection.
     ///

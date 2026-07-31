@@ -101,6 +101,16 @@ public protocol RetreatDaemonXPCProtocol: NSObjectProtocol {
     /// running Commitment.
     func acknowledgeExpiry(reply: @escaping DaemonReply)
 
+    /// Asks the daemon to bring the content filter configuration up now, and
+    /// replies with the status at that moment.
+    ///
+    /// The reply deliberately does not wait for the configuration to save: the
+    /// first save blocks on macOS's filter-content consent alert, which can sit
+    /// unanswered for as long as a person leaves it. The caller watches
+    /// ``DaemonStatus`` `readiness.filterConfigurationIsEnabled` for the
+    /// outcome. See ``DaemonOperation/armFilterConfiguration``.
+    func armFilterConfiguration(reply: @escaping DaemonReply)
+
     /// Declares that this connection belongs to a Retreat presentation process,
     /// and replies with the status at that moment.
     ///

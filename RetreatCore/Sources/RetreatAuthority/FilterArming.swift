@@ -70,6 +70,18 @@ public enum FilterArmingPolicy: Sendable {
     }
 }
 
+/// The one thing the XPC surface may ask of the arming coordinator: run the
+/// arming decision again, now.
+///
+/// A protocol rather than the coordinator itself so ``DaemonXPCService`` can be
+/// tested against a recorder, and so the wire surface holds exactly this
+/// capability — not the directive publisher, not the probe lender.
+public protocol FilterArmingReapplying: Sendable {
+    /// Re-evaluates ``FilterArmingPolicy`` and applies the answer. Idempotent;
+    /// asserts nothing about the outcome.
+    func reapplyArming() async
+}
+
 /// The filter configuration the daemon arms and disarms.
 ///
 /// A protocol because the concrete implementation talks to `NEFilterManager`,

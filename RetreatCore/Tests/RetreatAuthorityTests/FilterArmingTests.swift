@@ -285,6 +285,53 @@ struct FilterArmingCoordinatorTests {
         #expect(configuration.calls == [.disarmed, .armed])
     }
 
+    /// The onboarding hand-off's shape: the user interface announced itself
+    /// while the system extension was still unapproved, so the arming save
+    /// threw — and nothing about the arming *conditions* changes when the
+    /// approval later lands. `reapplyArming()` is the nudge the app sends at
+    /// that moment (`DaemonOperation.armFilterConfiguration`), so the first
+    /// successful save — and macOS's consent alert with it — happens under
+    /// step 2's checklist rather than inside the enforcement test.
+    @Test("Re-applying arming retries a save that failed against an unapproved extension")
+    func reapplyingRetriesAFailedArm() async {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        // The disarmed no-op start, then the failed arm at announcement.
+        let configuration = RecordingFilterConfiguration(failingFirst: 2)
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore()
+        )
+        await coordinator.start()
+        await coordinator.setUserInterfaceIsRunning(true)
+        #expect(await coordinator.armingState == nil)
+
+        await coordinator.reapplyArming()
+
+        #expect(await coordinator.armingState == .armed)
+        #expect(configuration.calls == [.disarmed, .armed, .armed])
+    }
+
+    /// The same nudge against a filter that is already where the policy wants
+    /// it changes nothing — asking twice is not two saves.
+    @Test("Re-applying arming is a no-op when the applied state already matches")
+    func reapplyingAnUnchangedStateAsksNothing() async {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let configuration = RecordingFilterConfiguration()
+        let coordinator = coordinator(
+            authority: authority,
+            configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore()
+        )
+        await coordinator.start()
+        await coordinator.setUserInterfaceIsRunning(true)
+        #expect(configuration.calls == [.disarmed, .armed])
+
+        await coordinator.reapplyArming()
+
+        #expect(configuration.calls == [.disarmed, .armed])
+    }
+
     @Test("A daemon that restarts mid-Commitment publishes the live Scope, not an idle one")
     func restartRepublishesTheLiveScope() async throws {
         let checkpoints = DurableCommitmentStore.inMemory()

@@ -24,7 +24,8 @@ struct DaemonXPCRoundTripTests {
 
         init(
             clock: @escaping @Sendable () -> Date,
-            presence: UserInterfacePresence? = nil
+            presence: UserInterfacePresence? = nil,
+            filterArming: (any FilterArmingReapplying)? = nil
         ) {
             authority = CommitmentAuthority(clock: clock)
             self.presence = presence
@@ -34,7 +35,8 @@ struct DaemonXPCRoundTripTests {
             service = DaemonXPCService(
                 authority: authority,
                 codeSigningRequirement: nil,
-                userInterfacePresence: presence
+                userInterfacePresence: presence,
+                filterArming: filterArming
             )
             listener = NSXPCListener.anonymous()
             listener.delegate = service
@@ -239,6 +241,33 @@ struct DaemonXPCRoundTripTests {
     /// The whole lifecycle promise, over the real connection: opening Retreat
     /// arms the filter, and the app going away disarms it — without the app
     /// ever saying "disarm", because there is no such word.
+    /// The onboarding nudge crosses the wire: asking to arm reaches the
+    /// coordinator, and the reply is the status *now* — it does not wait on a
+    /// save that may be sitting behind macOS's consent alert.
+    @Test("armFilterConfiguration() reaches the arming coordinator and answers immediately")
+    func armingNudgeCrossesTheWire() async throws {
+        final class RecordingReapplier: FilterArmingReapplying, @unchecked Sendable {
+            private let lock = NSLock()
+            private var count = 0
+            var reapplies: Int { lock.withLock { count } }
+            func reapplyArming() async { lock.withLock { count += 1 } }
+        }
+
+        let reapplier = RecordingReapplier()
+        let harness = Harness(clock: { self.activation }, filterArming: reapplier)
+        defer { harness.tearDown() }
+
+        let status = try await harness.client.armFilterConfiguration()
+
+        #expect(status.observedAt == activation)
+        // The reapply is kicked off rather than awaited by the reply, so give
+        // it a beat to land.
+        for _ in 0..<200 where reapplier.reapplies == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(reapplier.reapplies == 1)
+    }
+
     @Test("Announcing a user interface arms the filter, and losing the connection disarms it")
     func announcingArmsAndLosingTheConnectionDisarms() async throws {
         let reporter = RecordingPresenceReporter()

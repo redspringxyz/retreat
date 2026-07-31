@@ -53,6 +53,23 @@ public enum DaemonOperation: String, CaseIterable, Hashable, Sendable {
     /// screen), because the app-side dismissal was in-memory only.
     case acknowledgeExpiry
 
+    /// Ask the daemon to bring the content filter configuration up *now*,
+    /// rather than at the next arming-condition change.
+    ///
+    /// Exists for one moment in onboarding: the system-extension approval
+    /// lands partway through step 2, and the daemon's last arming attempt —
+    /// made when the user interface announced itself — failed against the
+    /// unapproved extension and has nothing left to retry it. Without this
+    /// nudge the first successful `saveToPreferences`, and with it macOS's
+    /// filter-content consent alert, waits for the enforcement test — which
+    /// then fails with the alert still on screen.
+    ///
+    /// Strengthen-direction by construction: it re-runs ``FilterArmingPolicy``
+    /// over the same three conditions, and with the calling user interface's
+    /// connection announced the answer is armed. It asserts nothing — whether
+    /// the configuration took is read back from macOS, never from the request.
+    case armFilterConfiguration
+
     /// Declare that this connection belongs to a Retreat presentation process,
     /// so the daemon arms the filter while a user interface is running
     /// (ADR 0014, stories 53–54).

@@ -38,6 +38,10 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
     /// connection ending — that one has gone (ticket 0014).
     private let presence: UserInterfacePresence?
 
+    /// Who re-runs the arming decision when a client asks for it now
+    /// (``DaemonOperation/armFilterConfiguration``).
+    private let filterArming: (any FilterArmingReapplying)?
+
     private let lock = NSLock()
     private var subscriptions: [ObjectIdentifier: UUID] = [:]
 
@@ -58,16 +62,22 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
     ///     reported. `nil` means this daemon never arms the filter for a
     ///     running user interface — the conservative direction, since an active
     ///     Commitment arms it regardless.
+    ///   - filterArming: who re-runs the arming decision on request. `nil`
+    ///     makes `armFilterConfiguration` a plain status read — the
+    ///     conservative direction again: nothing is armed that the ordinary
+    ///     conditions would not arm on their own.
     public init(
         authority: CommitmentAuthority,
         codeSigningRequirement: CodeSigningRequirement?,
         validator: (any EnforcementValidating)? = nil,
-        userInterfacePresence: UserInterfacePresence? = nil
+        userInterfacePresence: UserInterfacePresence? = nil,
+        filterArming: (any FilterArmingReapplying)? = nil
     ) {
         self.authority = authority
         self.requirement = codeSigningRequirement
         self.validator = validator
         self.presence = userInterfacePresence
+        self.filterArming = filterArming
         super.init()
     }
 
@@ -180,6 +190,23 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
 
     public func acknowledgeExpiry(reply: @escaping DaemonReply) {
         perform(reply: reply) { [authority] in await authority.acknowledgeExpiry() }
+    }
+
+    /// Re-runs the arming decision now, and replies with the status at this
+    /// moment (``DaemonOperation/armFilterConfiguration``).
+    ///
+    /// Kicked off, never awaited: the first successful save blocks on macOS's
+    /// filter-content consent alert, which waits on a person, and a reply
+    /// deadline must not turn their deliberation into a transport failure. The
+    /// caller watches `readiness.filterConfigurationIsEnabled` in later
+    /// statuses for the outcome.
+    public func armFilterConfiguration(reply: @escaping DaemonReply) {
+        perform(reply: reply) { [authority, filterArming] in
+            if let filterArming {
+                Task { await filterArming.reapplyArming() }
+            }
+            return await authority.status()
+        }
     }
 
     /// Records this connection as a running Retreat user interface (ADR 0014).

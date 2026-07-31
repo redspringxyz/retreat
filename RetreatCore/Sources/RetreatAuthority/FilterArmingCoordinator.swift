@@ -150,6 +150,26 @@ public actor FilterArmingCoordinator {
     /// before the first apply.
     public var armingState: FilterArmingState? { appliedState }
 
+    /// Re-evaluates arming now, against the same three conditions as always.
+    ///
+    /// The retry an arming failure otherwise has to wait for. An apply that
+    /// throws forgets ``appliedState`` so the *next condition change* retries —
+    /// but during onboarding there is no next change: the user interface is
+    /// already announced, and the thing that made the apply fail (an unapproved
+    /// system extension) clears without any condition moving. The app observes
+    /// that approval land and asks for this over XPC
+    /// (`DaemonOperation.armFilterConfiguration`), so the first successful
+    /// `saveToPreferences` — and macOS's filter-content consent alert with it —
+    /// happens while step 2's checklist is on screen rather than inside the
+    /// enforcement test.
+    ///
+    /// Nothing here can weaken a Commitment: an active Commitment makes the
+    /// desired state armed regardless of the caller, and with no Commitment the
+    /// policy answers exactly as it would have at the next change anyway.
+    public func reapplyArming() async {
+        await applyArming()
+    }
+
     // MARK: - Plumbing
 
     /// Writes the directive for `status`, synchronously and without touching
@@ -334,6 +354,8 @@ public actor FilterArmingCoordinator {
 }
 
 // MARK: - Ticket 0007's seams
+
+extension FilterArmingCoordinator: FilterArmingReapplying {}
 
 extension FilterArmingCoordinator: ValidationProbeLending, FilterPathReporting {
     /// Puts an ephemeral validation probe in front of the provider, alongside

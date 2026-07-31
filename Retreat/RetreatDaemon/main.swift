@@ -336,6 +336,11 @@ let service = DaemonXPCService(
     authority: authority,
     codeSigningRequirement: clientRequirement,
     validator: validator,
-    userInterfacePresence: userInterfacePresence
+    userInterfacePresence: userInterfacePresence,
+    // The onboarding nudge: the app observes the system-extension approval
+    // land and asks for arming right then, so the first save — and macOS's
+    // filter-content consent alert with it — happens under step 2's checklist
+    // rather than inside the enforcement test.
+    filterArming: filterCoordinator
 )
 service.listenForever()

@@ -44,6 +44,17 @@ public protocol CommitmentAuthorityClient: Sendable {
     /// never touch a running Commitment.
     func acknowledgeExpiry() async throws -> DaemonStatus
 
+    /// Asks the daemon to bring the content filter configuration up now —
+    /// onboarding's nudge for the moment the system-extension approval lands,
+    /// so macOS's filter-content consent alert arrives while step 2's checklist
+    /// is still explaining it (``DaemonOperation/armFilterConfiguration``).
+    ///
+    /// Returns the status at the moment of the request. Whether the
+    /// configuration took is read from later statuses, never from this reply:
+    /// the save blocks on the consent alert, and the daemon does not hold the
+    /// call open on a person.
+    func armFilterConfiguration() async throws -> DaemonStatus
+
     /// Declares that this process is a Retreat user interface, so the daemon
     /// arms the filter while it is running (ADR 0014, story 53).
     ///
