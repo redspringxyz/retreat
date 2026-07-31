@@ -314,9 +314,11 @@ irreversible decision.
 
 ## Manual verification checklist
 
-**Nothing below has been observed yet. This is the checklist, not a record.**
-Every row is an expectation derived from the code and its automated tests.
-Replace the Expected column with dated observations once someone has run it.
+**Most rows below are expectations, not records.** Every row without a
+dated observation is derived from the code and its automated tests; replace
+its Expected column with a dated observation once someone has run it. Rows
+observed so far carry an **Observed** note inline, and the walkthrough notes
+after the table record what the runs turned up beyond the rows themselves.
 
 Cases 1–6 need the signed, un-sandboxed build: a system extension cannot be
 installed and `SMAppService` cannot register without it. `Scripts/release.sh`
@@ -327,7 +329,7 @@ machine" is case 1 and cannot be closed until that build exists.**
 
 | # | Case | Steps | Expected |
 |---|---|---|---|
-| 1 | Live detection | On a fresh Mac, open Retreat from `/Applications`, reach step 2, and approve the extension in System Settings **without touching Retreat** | The row flips to "Approved" within a second; when both components are approved the third row goes to "Waiting for you to choose Allow…" and the consent alert appears **on this step**; Allow flips it to "Allowed" and the step advances to the test on its own |
+| 1 | Live detection | On a fresh Mac, open Retreat from `/Applications`, reach step 2, and approve the extension in System Settings **without touching Retreat** | The row flips to "Approved" within a second; when both components are approved the third row goes to "Waiting for you to choose Allow…" and the consent alert appears **on this step**; Allow flips it to "Allowed" and the step advances to the test on its own. **Observed 2026-07-31** (macOS 15.7.7, build 1.0): rows flipped live with no press in Retreat, and the third row went to waiting the moment the second approval landed |
 | 2 | Denied recovery | At the macOS approval prompt, let it time out or press Don't Allow | Step 2 replaces the checklist with the amber recovery panel naming the Allow button and MDM as causes; detection keeps running behind it |
 | 3 | Recovery clears itself | With the recovery panel showing, grant the approval in System Settings | The panel disappears and the row flips, with no press on "Try again" |
 | 4 | Deep links | Press "Open System Settings", then each recovery panel's button, having left System Settings on some *other* pane first | Every one lands on General ▸ Login Items & Extensions — the only pane Retreat names on macOS 15. An identifier macOS no longer knows opens the pane it was last on, which is why the previous pane matters (issue #55) |
@@ -347,12 +349,51 @@ machine" is case 1 and cannot be closed until that build exists.**
 | 18 | Quitting with the sheet open | With onboarding on screen, press ⌘Q; then repeat during an active Commitment | Retreat quits without ceremony; during a Commitment the story 57 confirmation appears over the sheet. See `docs/enforcement/lifecycle.md` cases 13–15 (issue #55, defect 8) |
 | 19 | The not-found extension's steps are followable | Reach the "macOS couldn’t find Retreat’s system extension" panel, then follow its steps in order on that Mac | Step 1 is the restart and it is doable as written; step 2's look at Login Items & Extensions survives the section being **absent**, which is the normal case (issue #58). Nothing in the panel asks for a row that is not on screen |
 | 20 | The beat over a real round trip | With a recovery panel showing, press "Try again" and watch the checklist row as well as the beat | The row may flicker to "watching…" and come back to "Needs a hand" — and the beat stays put through it. A beat that vanishes as the row moves is issue #59 returning |
-| 21 | The consent alert lands on step 2 | On a fresh Mac, sit on step 2 and grant both System Settings approvals | The "Would Like to Filter Network Content" alert appears while the checklist is still on screen — before the step advances, never over the test — with the choose-Allow note and the waiting row visible behind it |
+| 21 | The consent alert lands on step 2 | On a fresh Mac, sit on step 2 and grant both System Settings approvals | The "Would Like to Filter Network Content" alert appears while the checklist is still on screen — before the step advances, never over the test — with the choose-Allow note and the waiting row visible behind it. **Observed 2026-07-31** (macOS 15.7.7, build 1.0): on the second run, after the stale-record detour described in the walkthrough notes; setup completed with no manual Try Again, which also covers case 7's no-consent-alert-over-the-test half |
 | 22 | Don't Allow, then Ask again | At the consent alert, press Don't Allow; open "Approval not appearing?" and press "Ask again" | The third row stays at "Waiting for you to choose Allow…" — nothing pretends the consent happened — and Ask again makes macOS show the alert once more; Allow this time flips the row and the step advances |
 | 23 | Quit while the alert is up | Quit Retreat with the consent alert unanswered — answering it or not — and reopen | Onboarding resumes at step 2 with the first two rows approved and the consent row reflecting what actually happened: "Allowed" after an Allow, waiting again (with a fresh ask) otherwise. Never at step 3 with the alert pending |
 
+### What the 2026-07-31 walkthrough found
+
+The first run of the consent hand-off (macOS 15.7.7, build 1.0, after a full
+uninstall and restart) surfaced two hazards worth knowing before trusting a
+failed run:
+
+- **A Background Task Management record can say enabled while launchd holds
+  no job at all.** The background-protection row read Approved, yet no
+  `RetreatDaemon` ever spawned: XPC answered "Couldn't communicate with a
+  helper application", and the consent row waited forever on a save nobody
+  was alive to attempt. Toggling Retreat off and on in Login Items &
+  Extensions flipped the record without re-bootstrapping the job; only
+  `sfltool resetbtm` plus a restart cleared it. The likely seeding: the
+  previous day's crash reports show the daemon dying at spawn with
+  `SIGKILL (Code Signature Invalid) — Launch Constraint Violation`
+  (`dyld_path_missing`), the shape of an app bundle being replaced under a
+  live registration during development. This is case 17's territory with a
+  different face — the panel never showed, because `SMAppService` honestly
+  reported enabled. The consent path currently has no way to say "the
+  daemon isn't answering"; see Seams left.
+- **A DerivedData debug build can impersonate the install.** With a debug
+  Retreat running, opening `/Applications/Retreat.app` merely fronts the
+  running instance (same bundle identifier) — the walkthrough spent ten
+  minutes on a copy that honestly reported `appNotInApplications` while the
+  tester believed they had launched the install. Before reading any row as
+  a failure, verify the running bundle:
+  `lsappinfo info -only bundlepath Retreat`.
+
 ## Seams left
 
+- **The consent row cannot say "nothing is answering."** The arm request
+  needs the daemon, and a daemon macOS reports enabled but never starts
+  leaves the row at "Waiting for you to choose Allow…" — attributing to the
+  alert what is a background-item failure. Step 3's
+  `daemonApprovedButNotRunning` machinery — the named cause and the
+  evidence-gated re-bootstrap (issue #93) — is unreachable from step 2, so
+  the one surface that used to diagnose this state no longer gets the
+  chance. Observed on the 2026-07-31 walkthrough (notes above). The fix is
+  probably the same evidence gate on the consent path: an arm request that
+  cannot reach the daemon, with the background item reading approved,
+  should try the re-bootstrap once and then say what it found.
 - **The `x-apple.systempreferences:` identifier** is unverified until case 4 is
   walked (see above). One identifier now instead of three, and the last time this
   seam was left open it rotted into issue #55 — Retreat sending people to a pane
