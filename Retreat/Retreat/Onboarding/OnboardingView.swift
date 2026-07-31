@@ -18,7 +18,7 @@ struct OnboardingView: View {
             .frame(width: OnboardingSheet.width)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.content)
-            .task { model.begin() }
+            .task { await model.begin() }
             // Live detection, for as long as setup is on screen: the rows flip
             // because macOS granted an approval, never because someone said so.
             .task { await model.watchApprovals() }
@@ -114,6 +114,7 @@ enum OnboardingPreviewFixtures {
     static func model(
         systemExtension: PrivilegedComponentApproval = .notRequested,
         backgroundItem: PrivilegedComponentApproval = .notRequested,
+        consent: FilterConsentState = .notYetAsked,
         outcome: EnforcementTestOutcome = .passed,
         testDuration: Duration = .zero,
         status: EnforcementStatus = .setupIncomplete,
@@ -123,6 +124,7 @@ enum OnboardingPreviewFixtures {
         OnboardingModel(
             systemExtension: StubSystemExtensionApproval(approval: systemExtension),
             backgroundItem: StubBackgroundItemApproval(approval: backgroundItem),
+            filterConsent: StubFilterConsent(state: consent),
             enforcementTest: StubEnforcementTest(outcome: outcome, duration: testDuration),
             enforcement: StubEnforcementStatusSource(status: status),
             settings: RecordedSystemSettings(),
@@ -174,7 +176,7 @@ enum OnboardingPreviewFixtures {
     )
     OnboardingView(model: model)
         .task {
-            model.begin()
+            await model.begin()
             model.tryApprovalsAgain()
         }
 }
@@ -184,6 +186,7 @@ enum OnboardingPreviewFixtures {
         model: OnboardingPreviewFixtures.model(
             systemExtension: .approved,
             backgroundItem: .approved,
+            consent: .granted,
             testDuration: .seconds(600)
         )
     )
@@ -192,7 +195,8 @@ enum OnboardingPreviewFixtures {
 #Preview("Step 3 — Ready") {
     @Previewable @State var model = OnboardingPreviewFixtures.model(
         systemExtension: .approved,
-        backgroundItem: .approved
+        backgroundItem: .approved,
+        consent: .granted
     )
     OnboardingView(model: model)
 }
@@ -202,6 +206,7 @@ enum OnboardingPreviewFixtures {
         model: OnboardingPreviewFixtures.model(
             systemExtension: .approved,
             backgroundItem: .approved,
+            consent: .granted,
             outcome: .didNotPass(.networkUnavailable)
         )
     )
@@ -212,6 +217,7 @@ enum OnboardingPreviewFixtures {
         model: OnboardingPreviewFixtures.model(
             systemExtension: .approved,
             backgroundItem: .approved,
+            consent: .granted,
             outcome: .didNotPass(.daemonApprovedButNotRunning)
         )
     )

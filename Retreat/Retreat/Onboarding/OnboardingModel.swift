@@ -76,12 +76,23 @@ final class OnboardingModel {
     private(set) var approvals = PrivilegedComponentApprovals()
     private(set) var test: EnforcementTestState = .notRun
 
+    /// Where macOS's filter-content consent stands — the third checklist row.
+    ///
+    /// Tracked beside ``approvals`` rather than inside them because it is not a
+    /// privileged component (see ``FilterConsentState``), but it gates the step
+    /// the same way: the flow does not advance to the test until the daemon's
+    /// configuration save has completed, which is what keeps the consent alert
+    /// on step 2 — under the checklist that explains it — instead of over a
+    /// running test (the fresh-install test failure every walkthrough hit).
+    private(set) var consent: FilterConsentState = .notYetAsked
+
     /// The transient beat "Try again" leaves on the recovery panel, or `nil`
     /// when nothing has been asked lately.
     private(set) var recheck: ApprovalsRecheck?
 
     private let systemExtension: any SystemExtensionApproving
     private let backgroundItem: any BackgroundItemApproving
+    private let filterConsent: any FilterConsentChecking
     private let enforcementTest: any EnforcementTesting
     private let settings: SystemSettingsOpening
 
@@ -134,6 +145,7 @@ final class OnboardingModel {
     init(
         systemExtension: any SystemExtensionApproving,
         backgroundItem: any BackgroundItemApproving,
+        filterConsent: any FilterConsentChecking,
         enforcementTest: any EnforcementTesting,
         enforcement: any EnforcementStatusSource,
         settings: SystemSettingsOpening = WorkspaceSystemSettings(),
@@ -147,6 +159,7 @@ final class OnboardingModel {
         self.approvedBeat = approvedBeat
         self.systemExtension = systemExtension
         self.backgroundItem = backgroundItem
+        self.filterConsent = filterConsent
         self.enforcementTest = enforcementTest
         self.enforcement = enforcement
         self.settings = settings
@@ -174,35 +187,57 @@ final class OnboardingModel {
     /// after a component was turned off in System Settings last week, after a
     /// restart. Nothing about where the user got to last time is stored or
     /// consulted.
-    func begin() {
-        refreshApprovals()
+    ///
+    /// `async` because the consent's first read is a daemon round trip, and it
+    /// is awaited *before* the step is derived: a Mac whose daemon is holding
+    /// the saved configuration must resume at the test, and deriving the step
+    /// from a consent that merely has not been read yet would walk that Mac
+    /// back through approvals it has (the detour the design doc rules out).
+    /// Only asked when both components are approved — before that there is no
+    /// daemon to ask, and the answer could not be granted anyway.
+    func begin() async {
+        applyComponents()
+        if approvals.allAreApproved { await filterConsent.refresh() }
+        consent = filterConsent.state
         step = OnboardingResumption.step(
             approvals: approvals,
+            consentGranted: consent.isGranted,
             hasProvenEnforcement: hasProvenEnforcement
         )
         // A daemon already holding a passing check opens straight onto the
         // ready state — the pass is the daemon's, and re-proving what it
         // already holds would be ceremony.
         if step == .enforcementTest, hasProvenEnforcement { test = .passed }
-        if step == .installAndAuthorize { requestApprovals() }
+        if step == .installAndAuthorize {
+            requestApprovals()
+            requestConsentIfReady()
+        }
         observeSystemExtension()
     }
 
     /// Keeps the checklist live while onboarding is on screen.
     ///
     /// `SMAppService` has no change notification, so the background item is
-    /// polled. This is still live detection in the sense that matters: the row
-    /// flips because macOS granted the approval, not because someone told
-    /// Retreat they had done it.
+    /// polled — and the consent has none either (the save's outcome lives in
+    /// the daemon's readiness), so it is read on the same cadence. This is
+    /// still live detection in the sense that matters: a row flips because
+    /// macOS granted something, not because someone told Retreat they had.
     func watchApprovals(interval: Duration = .seconds(1)) async {
         while !Task.isCancelled {
+            if approvals.allAreApproved { await filterConsent.refresh() }
             refreshApprovals()
             try? await Task.sleep(for: interval)
         }
     }
 
-    /// Re-reads both components and lets the flow react.
+    /// Re-reads all three rows and lets the flow react.
     func refreshApprovals() {
+        applyComponents()
+        applyConsent(filterConsent.state)
+        requestConsentIfReady()
+    }
+
+    private func applyComponents() {
         apply(systemExtension.approval, to: .systemExtension)
         apply(backgroundItem.approval, to: .backgroundItem)
     }
@@ -232,7 +267,11 @@ final class OnboardingModel {
         retireRecheckIfItsPanelIsGone()
 
         if approvals.allAreApproved {
-            if step == .installAndAuthorize { advanceAfterApprovedBeat() }
+            // The moment the second component lands is the moment the daemon
+            // can save the filter configuration — asking now is what puts
+            // macOS's consent alert on this step instead of over the test.
+            requestConsentIfReady()
+            if step == .installAndAuthorize, consent.isGranted { advanceAfterApprovedBeat() }
         } else {
             // An approval going away cancels any advance the beat scheduled.
             advanceGeneration += 1
@@ -245,13 +284,66 @@ final class OnboardingModel {
         }
     }
 
-    /// Whether step 2 is holding its brief "Both approved" beat.
-    var isShowingBothApproved: Bool {
-        step == .installAndAuthorize && approvals.allAreApproved
+    /// Records the consent's state and lets the flow react, by the same rules
+    /// the component rows keep: the last grant landing advances the step, and
+    /// a grant that goes away sends the flow back and discards the pass.
+    ///
+    /// Only a transition *from* granted is a loss. `notYetAsked` moving to
+    /// `waiting` is the flow's own request going out — on a proven Mac resumed
+    /// straight onto the ready state, treating it as a loss would bounce that
+    /// Mac back to step 2 on the first watch tick.
+    private func applyConsent(_ state: FilterConsentState) {
+        guard consent != state else { return }
+        let wasGranted = consent.isGranted
+        consent = state
+
+        if state.isGranted {
+            if step == .installAndAuthorize, approvals.allAreApproved {
+                advanceAfterApprovedBeat()
+            }
+            // The save completing is what a test stuck on "didn't switch on"
+            // was waiting for, so it re-runs itself rather than asking for a
+            // press of Try Again (the fresh-install failure every walkthrough
+            // hit). Only that obstacle: the save's completion is evidence
+            // about arming, and re-running on it for any other cause would be
+            // a retry nothing new justifies.
+            if step == .enforcementTest, test.obstacle == .filterNotArmed {
+                Task { @MainActor [weak self] in await self?.runEnforcementTest() }
+            }
+        } else if wasGranted {
+            advanceGeneration += 1
+            if step > .installAndAuthorize {
+                step = .installAndAuthorize
+                test = .notRun
+                hasRequestedApprovals = false
+                requestApprovals()
+                requestConsentIfReady()
+            }
+        }
     }
 
-    /// Advances to the test after the both-approved beat — long enough to see
-    /// the second row flip, short enough not to read as a stall.
+    /// Asks the daemon to save the filter configuration, once there is a
+    /// daemon to ask and an approved extension to save for.
+    ///
+    /// Idempotent: the source only acts on a consent that has not been asked
+    /// for, so the watch loop and the approval observer can both call this
+    /// without macOS being asked twice.
+    private func requestConsentIfReady() {
+        guard step >= .installAndAuthorize else { return }
+        guard approvals.allAreApproved, !consent.isGranted else { return }
+        filterConsent.requestConsent()
+        // The request moving the source to waiting is part of this same
+        // change, not something the next tick should discover.
+        applyConsent(filterConsent.state)
+    }
+
+    /// Whether step 2 is holding its brief "All approved" beat.
+    var isShowingAllApproved: Bool {
+        step == .installAndAuthorize && approvals.allAreApproved && consent.isGranted
+    }
+
+    /// Advances to the test after the all-approved beat — long enough to see
+    /// the last row flip, short enough not to read as a stall.
     private func advanceAfterApprovedBeat() {
         advanceGeneration += 1
         guard approvedBeat > .zero else {
@@ -263,7 +355,9 @@ final class OnboardingModel {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: beat)
             guard let self, self.advanceGeneration == generation else { return }
-            guard self.step == .installAndAuthorize, self.approvals.allAreApproved else { return }
+            guard self.step == .installAndAuthorize, self.approvals.allAreApproved,
+                self.consent.isGranted
+            else { return }
             self.step = .enforcementTest
         }
     }
@@ -291,6 +385,26 @@ final class OnboardingModel {
 
     var rows: [PrivilegedComponentRow] {
         approvals.all.map { PrivilegedComponentRow(component: $0.component, approval: $0.approval) }
+    }
+
+    /// The third row: where macOS's filter-content consent stands.
+    var consentRow: FilterConsentRow { FilterConsentRow(state: consent) }
+
+    /// Whether the help disclosure offers the consent re-ask — only while the
+    /// consent is the one thing the step is waiting on, which is the only time
+    /// Don't Allow can be what is holding it there.
+    var offersConsentRetry: Bool {
+        step == .installAndAuthorize && approvals.allAreApproved && consent == .waiting
+            && recovery == nil
+    }
+
+    /// Asks macOS to show the filter-content alert again — the way back from
+    /// Don't Allow, which leaves no switch in System Settings to flip. Like
+    /// "Try again", a convenience and never an assertion: nothing here can
+    /// mark the consent granted.
+    func askForFilterConsentAgain() {
+        guard offersConsentRetry else { return }
+        filterConsent.askAgain()
     }
 
     /// The recovery panel to show in place of the checklist body, or `nil` when

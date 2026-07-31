@@ -74,6 +74,50 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
     }
 }
 
+/// The third checklist row: macOS's filter-content consent, watched the same
+/// way the component rows are watched.
+///
+/// Rendered with the component rows and living by the same rule — it flips
+/// because macOS holds the saved configuration, never because someone said so.
+/// It is not a ``PrivilegedComponentRow`` because nothing is installed here:
+/// the consent is one alert, its evidence is the daemon's readiness report,
+/// and none of the component recovery vocabulary applies to it.
+struct FilterConsentRow: Hashable, Sendable {
+    let state: FilterConsentState
+
+    var label: String { OnboardingCopy.consentLabel }
+
+    var detail: String {
+        switch state {
+        case .notYetAsked: OnboardingCopy.consentNotYetAsked
+        case .waiting: OnboardingCopy.consentWaiting
+        case .granted: OnboardingCopy.consentGranted
+        }
+    }
+
+    /// How the row draws its mark and border — the shared checklist states,
+    /// so the three rows read as one list.
+    var mark: PrivilegedComponentApproval {
+        switch state {
+        case .notYetAsked: .notRequested
+        case .waiting: .waiting
+        case .granted: .approved
+        }
+    }
+
+    /// Spoken as one sentence, like the component rows.
+    var accessibilityLabel: String { "\(label). \(detail)" }
+
+    var everyLine: [String] { [label, detail, accessibilityLabel] }
+}
+
+#if DEBUG
+    extension FilterConsentState {
+        /// Every state the consent row can render, for the copy sweeps.
+        static let allSampleStates: [FilterConsentState] = [.notYetAsked, .waiting, .granted]
+    }
+#endif
+
 /// The denied/stuck recovery panel (Hard States wireframe A2, App Map decision
 /// #4: "a distinct recovery panel names the likely cause and how to fix it").
 ///

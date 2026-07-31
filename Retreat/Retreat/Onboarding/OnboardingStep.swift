@@ -52,15 +52,26 @@ enum OnboardingResumption {
     ///
     /// - Parameters:
     ///   - approvals: what macOS says about each privileged component.
+    ///   - consentGranted: whether macOS holds the enabled filter
+    ///     configuration — the observable trace of the filter-content consent
+    ///     (``FilterConsentState``). Without it the test cannot pass, and
+    ///     worse, running it is what used to spring the consent alert over a
+    ///     failing check — so a Mac that has the components but not the
+    ///     consent resumes at the checklist, where the alert is explained.
     ///   - hasProvenEnforcement: whether the daemon is currently holding a
     ///     passing, fresh end-to-end validation (``EnforcementReadinessReport``).
     ///     With one, the test step opens straight onto the ready state rather
-    ///     than proving again what the daemon already holds.
+    ///     than proving again what the daemon already holds — and a passing
+    ///     check through the real filter path is itself proof the consent was
+    ///     granted, so the consent flag is not also required.
     static func step(
         approvals: PrivilegedComponentApprovals,
+        consentGranted: Bool,
         hasProvenEnforcement: Bool
     ) -> OnboardingStep {
-        if approvals.allAreApproved { return .enforcementTest }
+        if approvals.allAreApproved, consentGranted || hasProvenEnforcement {
+            return .enforcementTest
+        }
         // Anything other than a Mac that has never been asked means someone is
         // already partway through the hand-off; sending them back to the
         // welcome copy they have read would be the flow forgetting itself.

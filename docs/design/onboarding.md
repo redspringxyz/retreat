@@ -31,8 +31,20 @@ over what is true on this Mac right now:
 |---|---|
 | Nothing has been asked of macOS yet | 1 · Welcome |
 | Something asked for, not both approved | 2 · Install & authorize |
-| Both approved, nothing proven | 3 · End-to-end test |
+| Both approved, filter-content consent not granted | 2 · Install & authorize |
+| Both approved and consent granted, nothing proven | 3 · End-to-end test |
 | Both approved **and** the daemon holds a passing check | 4 · Done |
+
+"Consent granted" is read from the daemon's
+`readiness.filterConfigurationIsEnabled` — macOS holding the enabled filter
+configuration is the observable trace of the "Would Like to Filter Network
+Content" alert being answered Allow (macOS offers no direct API for it). A
+passing end-to-end check outranks it: the check went through the real filter
+path, which is proof enough, so a fully proven Mac never waits on the flag.
+`begin()` awaits one consent read (only when both components are already
+approved, so a fresh Mac asks nothing) before deriving the step, which is what
+keeps the daemon-restart relaunch landing on step 3 rather than detouring
+through the checklist.
 
 The same function answers the App Map's "re-entered only if privileged
 components are lost": there is no state in which a component that is no longer
@@ -49,12 +61,46 @@ step, runs it, and passes — nobody is walked back through the approvals.
 
 ## Step 2 · The approval hand-off
 
-Two rows, because there are two approvals and they move independently:
+Three rows, because macOS asks for three things and they move independently:
 
 | Row | Mechanism | Seam |
 |---|---|---|
 | System extension | `OSSystemExtensionRequest` (ticket 0005) | `SystemExtensionApproving` → `SystemExtensionActivator.observe(_:)` |
 | Background item | `SMAppService` daemon registration (ticket 0003) | `BackgroundItemApproving` → `DaemonRegistration.state` |
+| Filter-content consent | The daemon's first `NEFilterManager` save, over `DaemonOperation.armFilterConfiguration` | `FilterConsentChecking` → `readiness.filterConfigurationIsEnabled` |
+
+### The consent alert belongs to this step
+
+macOS's "Would Like to Filter Network Content" alert fires on the daemon's
+first successful `saveToPreferences`, and that save used to happen wherever
+the next arming attempt fell — in practice inside step 3's enforcement test,
+which then failed with the alert still on screen (default button: Don't
+Allow) and cost every fresh install one manual Try Again.
+
+The save is now asked for the moment it *can* succeed: when the second
+component approval lands, `OnboardingModel` calls the daemon's
+`armFilterConfiguration` (a nudge to `FilterArmingCoordinator.reapplyArming()`
+— a failed arm forgets its applied state, but nothing retried it until the
+next condition change, and the extension approval landing is not a condition
+change). So the alert arrives while the checklist, its choose-Allow note
+(issue #93), and the third row's "Waiting for you to choose Allow…" are what
+is behind it. The step advances only when the save completes, so the test
+never runs against a consent still pending — and if a test is somehow on
+screen stuck on `filterNotArmed` when the save lands, it re-runs itself
+rather than waiting for Try Again.
+
+The daemon replies to the nudge immediately with its current status rather
+than holding the call open on the person's answer (the save can sit behind
+the alert for minutes; the XPC deadline must not turn deliberation into a
+transport failure). The app watches `filterConfigurationIsEnabled` on the
+step's one-second cadence for the outcome.
+
+**Don't Allow has no System Settings switch behind it.** The only way back is
+another save attempt, which makes macOS show the alert again — so the help
+disclosure offers "Ask again" while the consent is the one thing the step is
+waiting on. Never on a timer: an automatic re-save cadence would be alert
+spam. Like every control on this step, neither the row nor the button can
+assert anything — only macOS holding the saved configuration flips the row.
 
 The extension has a real observer, so its row flips the instant macOS answers.
 `SMAppService` has no change notification, so the background item is polled
@@ -281,13 +327,13 @@ machine" is case 1 and cannot be closed until that build exists.**
 
 | # | Case | Steps | Expected |
 |---|---|---|---|
-| 1 | Live detection | On a fresh Mac, open Retreat from `/Applications`, reach step 2, and approve the extension in System Settings **without touching Retreat** | The row flips to "Approved" within a second; when both are approved the step advances to the test on its own |
+| 1 | Live detection | On a fresh Mac, open Retreat from `/Applications`, reach step 2, and approve the extension in System Settings **without touching Retreat** | The row flips to "Approved" within a second; when both components are approved the third row goes to "Waiting for you to choose Allow…" and the consent alert appears **on this step**; Allow flips it to "Allowed" and the step advances to the test on its own |
 | 2 | Denied recovery | At the macOS approval prompt, let it time out or press Don't Allow | Step 2 replaces the checklist with the amber recovery panel naming the Allow button and MDM as causes; detection keeps running behind it |
 | 3 | Recovery clears itself | With the recovery panel showing, grant the approval in System Settings | The panel disappears and the row flips, with no press on "Try again" |
 | 4 | Deep links | Press "Open System Settings", then each recovery panel's button, having left System Settings on some *other* pane first | Every one lands on General ▸ Login Items & Extensions — the only pane Retreat names on macOS 15. An identifier macOS no longer knows opens the pane it was last on, which is why the previous pane matters (issue #55) |
 | 5 | Not in `/Applications` | Run Retreat from `~/Downloads` and reach step 2 | The "needs to be in your Applications folder" panel, **no System Settings button anywhere on the step — including the persistent footer** — and no approval prompt from macOS |
 | 6 | Restart-required | Install over an older approved extension so macOS reports `willCompleteAfterReboot` | The restart panel, and the flow does not advance to the test |
-| 7 | Test passes | With both approvals granted and the daemon loaded, reach step 3 | Running state with the two log lines, then "Enforcement works."; the setup gate on the main window behind it is gone |
+| 7 | Test passes | With both approvals granted, the consent alert answered Allow, and the daemon loaded, reach step 3 | Running state with the two log lines, then "Enforcement works." **on the first run — no consent alert over the test and no manual Try Again**; the setup gate on the main window behind it is gone |
 | 8 | Offline is named | Disable networking, then reach step 3 (or press Run test again) | Did-not-pass, cause names being offline, retry offered, no way forward |
 | 9 | VPN routes around it | With a VPN that bypasses the filter, run the test | Did-not-pass with the `connectionNotDropped` cause naming a VPN or proxy |
 | 10 | Resume mid-flow | Quit at step 2, reopen | Onboarding resumes at step 2 with the rows in the state macOS is actually in — never at the welcome, never at Done |
@@ -301,6 +347,9 @@ machine" is case 1 and cannot be closed until that build exists.**
 | 18 | Quitting with the sheet open | With onboarding on screen, press ⌘Q; then repeat during an active Commitment | Retreat quits without ceremony; during a Commitment the story 57 confirmation appears over the sheet. See `docs/enforcement/lifecycle.md` cases 13–15 (issue #55, defect 8) |
 | 19 | The not-found extension's steps are followable | Reach the "macOS couldn’t find Retreat’s system extension" panel, then follow its steps in order on that Mac | Step 1 is the restart and it is doable as written; step 2's look at Login Items & Extensions survives the section being **absent**, which is the normal case (issue #58). Nothing in the panel asks for a row that is not on screen |
 | 20 | The beat over a real round trip | With a recovery panel showing, press "Try again" and watch the checklist row as well as the beat | The row may flicker to "watching…" and come back to "Needs a hand" — and the beat stays put through it. A beat that vanishes as the row moves is issue #59 returning |
+| 21 | The consent alert lands on step 2 | On a fresh Mac, sit on step 2 and grant both System Settings approvals | The "Would Like to Filter Network Content" alert appears while the checklist is still on screen — before the step advances, never over the test — with the choose-Allow note and the waiting row visible behind it |
+| 22 | Don't Allow, then Ask again | At the consent alert, press Don't Allow; open "Approval not appearing?" and press "Ask again" | The third row stays at "Waiting for you to choose Allow…" — nothing pretends the consent happened — and Ask again makes macOS show the alert once more; Allow this time flips the row and the step advances |
+| 23 | Quit while the alert is up | Quit Retreat with the consent alert unanswered — answering it or not — and reopen | Onboarding resumes at step 2 with the first two rows approved and the consent row reflecting what actually happened: "Allowed" after an Allow, waiting again (with a fresh ask) otherwise. Never at step 3 with the alert pending |
 
 ## Seams left
 

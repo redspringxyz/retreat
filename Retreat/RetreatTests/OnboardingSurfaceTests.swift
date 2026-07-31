@@ -208,6 +208,41 @@ struct OnboardingSurfaceTests {
         }
     }
 
+    // MARK: - The filter-content consent row
+
+    @Test("Every consent state says what it is and where it stands")
+    func everyConsentStateSaysSomething() {
+        for state in FilterConsentState.allSampleStates {
+            let row = FilterConsentRow(state: state)
+
+            #expect(row.label == "Network filtering")
+            #expect(!row.detail.isEmpty)
+            #expect(row.accessibilityLabel.contains(row.label))
+            #expect(row.accessibilityLabel.contains(row.detail))
+        }
+    }
+
+    /// The row's whole job is to be matched to macOS's alert, so the waiting
+    /// state names the button the alert offers — and the states draw with the
+    /// same marks the component rows use, so the checklist reads as one list.
+    @Test("The waiting consent names the Allow button, and the marks are the shared ones")
+    func theConsentRowSpeaksTheAlertsLanguage() {
+        #expect(FilterConsentRow(state: .waiting).detail.contains("Allow"))
+        #expect(OnboardingCopy.consentHelp.contains("Don’t Allow"))
+
+        #expect(FilterConsentRow(state: .notYetAsked).mark == .notRequested)
+        #expect(FilterConsentRow(state: .waiting).mark == .waiting)
+        #expect(FilterConsentRow(state: .granted).mark == .approved)
+    }
+
+    /// Three things are asked for now, and the copy counts them the same way
+    /// everywhere a count appears.
+    @Test("The subtitle and the welcome agree on how many approvals setup takes")
+    func theApprovalCountsAgree() {
+        #expect(OnboardingCopy.approvalsSubtitle.contains("three"))
+        #expect(OnboardingCopy.welcomeFooter.contains("three"))
+    }
+
     // MARK: - Recovery panels
 
     @Test("Every obstacle names a cause and a numbered fix")
@@ -681,6 +716,10 @@ enum OnboardingCorpus {
                     ).everyLine
                 )
             }
+        }
+
+        for state in FilterConsentState.allSampleStates {
+            lines.append(contentsOf: FilterConsentRow(state: state).everyLine)
         }
 
         lines.append(contentsOf: ApprovalsRecheck.allCases.flatMap(\.everyLine))

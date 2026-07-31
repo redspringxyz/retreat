@@ -341,6 +341,7 @@ struct RetreatApp: App {
         OnboardingModel(
             systemExtension: SystemExtensionApprovalSource(activator: systemExtension),
             backgroundItem: BackgroundItemApprovalSource(),
+            filterConsent: DaemonFilterConsentSource(authority: authority),
             enforcementTest: DaemonEnforcementTest(authority: authority),
             enforcement: active,
             launchAtLogin: settings,

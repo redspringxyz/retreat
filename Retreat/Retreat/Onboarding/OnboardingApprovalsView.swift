@@ -31,12 +31,16 @@ struct OnboardingApprovalsView: View {
                     ForEach(model.rows) { row in
                         PrivilegedComponentRowView(row: row)
                     }
+                    // The filter-content consent, as the row it always was in
+                    // practice: the third thing macOS asks, watched like the
+                    // other two and last in the order it can arrive in.
+                    FilterConsentRowView(row: model.consentRow)
                 }
 
-                if model.isShowingBothApproved {
+                if model.isShowingAllApproved {
                     // The brief beat before advancing, so the step doesn't
                     // vanish while someone is still in System Settings.
-                    Label(OnboardingCopy.bothApproved, systemImage: "checkmark")
+                    Label(OnboardingCopy.allApproved, systemImage: "checkmark")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(Palette.active)
                 } else {
@@ -82,6 +86,21 @@ struct OnboardingApprovalsView: View {
                     onOpenSettings: model.openSystemSettings,
                     onTryAgain: model.tryApprovalsAgain
                 )
+            } else if model.offersConsentRetry {
+                // The one wait with no System Settings switch behind it: a
+                // Don't Allow leaves the row waiting on an alert that is gone,
+                // and asking macOS to show it again is the whole fix.
+                OnboardingNote {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(OnboardingCopy.consentHelp)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(OnboardingCopy.consentAskAgain) {
+                            model.askForFilterConsentAgain()
+                        }
+                    }
+                }
             } else {
                 OnboardingNote {
                     Text(OnboardingCopy.approvalHelpWaiting())
@@ -94,28 +113,67 @@ struct OnboardingApprovalsView: View {
     }
 }
 
-/// One checklist row: a state mark, what the component does, and where its
-/// approval currently stands.
+/// The consent row, drawn with the same marks and surfaces as the component
+/// rows so the checklist reads as one list.
+struct FilterConsentRowView: View {
+    let row: FilterConsentRow
+
+    var body: some View {
+        OnboardingChecklistRowSurface(
+            mark: row.mark,
+            label: row.label,
+            detail: row.detail,
+            hint: nil,
+            accessibilityLabel: row.accessibilityLabel
+        )
+    }
+}
+
+/// One component row, rendered on the shared checklist surface.
 struct PrivilegedComponentRowView: View {
     let row: PrivilegedComponentRow
 
     var body: some View {
+        OnboardingChecklistRowSurface(
+            mark: row.approval,
+            label: row.label,
+            detail: row.detail,
+            // The where-to-look, on the waiting row itself: the first
+            // recorded walkthrough never opened "Approval not appearing?"
+            // and spent its time scrolling System Settings instead.
+            hint: row.locationHint(),
+            accessibilityLabel: row.accessibilityLabel
+        )
+    }
+}
+
+/// One checklist row's chrome: a state mark, what the row is about, and where
+/// it currently stands. Shared by the component rows and the consent row so
+/// the three read as one list.
+struct OnboardingChecklistRowSurface: View {
+    /// Which of the shared checklist states the row is in — drives the mark
+    /// and the border, so a third kind of row cannot invent a fourth look.
+    let mark: PrivilegedComponentApproval
+
+    let label: String
+    let detail: String
+    let hint: String?
+    let accessibilityLabel: String
+
+    var body: some View {
         HStack(spacing: 12) {
-            mark
+            markView
                 .frame(width: 20, height: 20)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.label)
+                Text(label)
                     .fontWeight(.semibold)
-                Text(row.detail)
+                Text(detail)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                // The where-to-look, on the waiting row itself: the first
-                // recorded walkthrough never opened "Approval not appearing?"
-                // and spent its time scrolling System Settings instead.
-                if let hint = row.locationHint() {
+                if let hint {
                     Text(hint)
                         .font(.callout)
                         .foregroundStyle(.tertiary)
@@ -133,19 +191,19 @@ struct PrivilegedComponentRowView: View {
             // same emphasis the screens give the approval in flight.
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(
-                    row.approval == .waiting ? Palette.accent : Palette.line,
+                    mark == .waiting ? Palette.accent : Palette.line,
                     lineWidth: 1
                 )
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.accessibilityLabel)
+        .accessibilityLabel(accessibilityLabel)
     }
 
     /// Shape as well as colour, so the states are legible without it — the
     /// same rule the Degraded treatment keeps.
     @ViewBuilder
-    private var mark: some View {
-        switch row.approval {
+    private var markView: some View {
+        switch mark {
         case .approved:
             Image(systemName: "checkmark.circle.fill")
                 .font(.title3)

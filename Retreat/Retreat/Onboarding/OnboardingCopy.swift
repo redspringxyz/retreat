@@ -37,23 +37,54 @@ enum OnboardingCopy {
         "It holds through normal use of your Mac — but not through erasing macOS or "
         + "Recovery\u{00A0}Mode."
 
-    static let welcomeFooter = "Setup takes two approvals and a quick test."
+    static let welcomeFooter = "Setup takes three approvals and a quick test."
 
     // MARK: - Step 2 · Approvals
 
     static let approvalsTitle = "Allow Retreat in System Settings"
 
     /// The one reassurance about auto-detection. Nothing else repeats it.
-    static let approvalsSubtitle = "macOS asks you to approve two things. This list updates by itself."
+    /// Three things: the two components in System Settings, and the
+    /// filter-content consent alert the third row waits on.
+    static let approvalsSubtitle =
+        "macOS asks you to approve three things. This list updates by itself."
 
     static let openSystemSettings = "Open System Settings"
 
     /// The filter-content consent alert is macOS's, arrives on its own
     /// schedule, and nothing on screen would otherwise say to expect it
-    /// (issue #93).
+    /// (issue #93). The third checklist row shows where that consent *stands*;
+    /// this note is the standing instruction that survives the alert floating
+    /// over the window.
     static let filterAlertNote =
         "macOS will also ask about filtering network content — choose Allow. That’s how "
         + "blocking works."
+
+    // MARK: - Step 2 · The filter-content consent row
+
+    /// Named the way the alert itself talks — "filter network content" is
+    /// macOS's phrase, and this row exists to be matched to that alert.
+    static let consentLabel = "Network filtering"
+
+    /// Before the consent can be asked for: the save that triggers macOS's
+    /// alert needs both components approved first.
+    static let consentNotYetAsked = "macOS asks about this once the approvals above are in."
+
+    /// While macOS's alert is (or should be) on screen. The row watches; only
+    /// the configuration actually saving flips it.
+    static let consentWaiting = "Waiting for you to choose Allow…"
+
+    /// macOS's own word for what its Allow button granted.
+    static let consentGranted = "Allowed"
+
+    /// The way back from Don’t Allow, offered behind the same help disclosure
+    /// as the component recoveries. There is no switch in System Settings for
+    /// this one — asking macOS to show the alert again is the whole fix.
+    static let consentHelp =
+        "If you chose Don’t Allow — or no alert appeared — Retreat can ask macOS to show "
+        + "it again."
+
+    static let consentAskAgain = "Ask again"
 
     /// The progressive-disclosure handle in front of the recovery help. The
     /// fixes live behind it rather than as always-on panels.
@@ -71,9 +102,10 @@ enum OnboardingCopy {
             + "moment after switching one on."
     }
 
-    /// The brief beat after the second approval lands, so the step doesn't
-    /// vanish while someone is still looking at System Settings.
-    static let bothApproved = "Both approved"
+    /// The brief beat after the last approval lands, so the step doesn't
+    /// vanish while someone is still looking at System Settings or the
+    /// consent alert.
+    static let allApproved = "All approved"
 
     // MARK: - Step 3 · Test, then ready
 
@@ -189,7 +221,9 @@ enum OnboardingCopy {
         var lines = [
             windowTitle, continueTitle, welcomeTitle, chooseFact, oneWayFact,
             boundaryFact, welcomeFooter, approvalsTitle, approvalsSubtitle, openSystemSettings,
-            filterAlertNote, approvalHelp, bothApproved, testTitle,
+            filterAlertNote, approvalHelp, allApproved, testTitle,
+            consentLabel, consentNotYetAsked, consentWaiting, consentGranted,
+            consentHelp, consentAskAgain,
             testBody, readyTitle, readyBody, readyDone, openAtLogin, openAtLoginNote,
             testDidNotPassTitle, runTestAgain, reviewApprovals, detailsHandle, fixStepsHeading,
         ]
