@@ -5,7 +5,7 @@ import RetreatCore
 /// network stack, so the content filter sees it exactly as it sees a browser's.
 ///
 /// **Nothing here is covered by `swift test`.** Reaching
-/// `blocktest.redspring.dev` needs a network CI does not guarantee, and
+/// `blocktest.retreat.computer` needs a network CI does not guarantee, and
 /// observing a *drop* needs a signed, human-approved system extension that no
 /// test process has. What is covered is ``outcome(forStatusCode:body:expecting:)``
 /// — the rule that decides whether the controlled host really answered — and

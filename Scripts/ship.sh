@@ -48,7 +48,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PBXPROJ="$ROOT/Retreat/Retreat.xcodeproj/project.pbxproj"
-FEED_URL="https://updates.retreat.redspring.xyz/appcast.xml"
+FEED_URL="https://updates.retreat.computer/appcast.xml"
 
 BUMP=""
 DRY_RUN=0

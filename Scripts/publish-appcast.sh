@@ -2,7 +2,7 @@
 #
 # Publishes the appcast: merges dist/appcast-item.xml into the hosted feed and
 # uploads the result to the R2 bucket behind
-# https://updates.retreat.redspring.xyz/appcast.xml.
+# https://updates.retreat.computer/appcast.xml.
 #
 #   ./Scripts/publish-appcast.sh            # show what will ship, then ask
 #   ./Scripts/publish-appcast.sh --yes      # no prompt (CI or a sure hand)
@@ -38,7 +38,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-FEED_URL="https://updates.retreat.redspring.xyz/appcast.xml"
+FEED_URL="https://updates.retreat.computer/appcast.xml"
 BUCKET="${RETREAT_APPCAST_BUCKET:-retreat-updates}"
 # The Redspring account. wrangler can see several accounts from one login, so
 # the one that owns the bucket is stated rather than guessed at a prompt.
@@ -97,7 +97,7 @@ DOWNLOAD_URL="$(sed -E -n 's/.*url="([^"]*)".*/\1/p' "$ITEM")"
 # that names a missing download turns every installed Retreat's next check
 # into a download error dialog.
 DOWNLOAD_FILE=""
-if [[ "$DOWNLOAD_URL" == "https://updates.retreat.redspring.xyz/"* ]]; then
+if [[ "$DOWNLOAD_URL" == "https://updates.retreat.computer/"* ]]; then
 	DOWNLOAD_FILE="$ROOT/dist/$(basename "$DOWNLOAD_URL")"
 	[[ -f "$DOWNLOAD_FILE" ]] || fail "the item names $DOWNLOAD_URL
        but there is no $(basename "$DOWNLOAD_FILE") in dist/ to upload. Build the
@@ -131,7 +131,7 @@ else
 		<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
 		    <channel>
 		        <title>Retreat</title>
-		        <link>https://updates.retreat.redspring.xyz/appcast.xml</link>
+		        <link>https://updates.retreat.computer/appcast.xml</link>
 		        <description>Updates for Retreat.</description>
 		        <language>en</language>
 		    </channel>

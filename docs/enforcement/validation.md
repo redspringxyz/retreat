@@ -20,10 +20,10 @@ Websites cannot determine pass or fail."
 
 | Hostname | Role |
 |---|---|
-| `blocktest.redspring.dev` | apex of the test tree |
-| `old.blocktest.redspring.dev` | **the probed name** — lent to the provider, expected to be dropped |
-| `new.blocktest.redspring.dev` | **the control** — never lent, expected to answer |
-| `deep.old.blocktest.redspring.dev` | nested under the probed name; belongs to the fuller matrix in issues #10–#13 |
+| `blocktest.retreat.computer` | apex of the test tree |
+| `old.blocktest.retreat.computer` | **the probed name** — lent to the provider, expected to be dropped |
+| `new.blocktest.retreat.computer` | **the control** — never lent, expected to answer |
+| `deep.old.blocktest.retreat.computer` | nested under the probed name; belongs to the fuller matrix in issues #10–#13 |
 
 All four answer HTTP 200 over HTTPS with the body `ok <hostname>`, verified live
 while writing this.
@@ -53,8 +53,8 @@ names the host that answered.
 names when a single certificate covers both — which would mean the second probe
 never becomes a new flow and the filter never gets to judge it. Two things
 prevent it. Cloudflare mints a dedicated certificate per custom domain, and
-neither covers the other name (`old.`'s SANs are `redspring.dev`,
-`old.blocktest.redspring.dev`, `*.old.blocktest.redspring.dev`). And
+neither covers the other name (`old.`'s SANs are `retreat.computer`,
+`old.blocktest.retreat.computer`, `*.old.blocktest.retreat.computer`). And
 `URLSessionDiagnosticConnector` uses a fresh ephemeral `URLSession` per probe and
 invalidates it, so there is no pool to reuse. If the zone is ever reissued under
 one certificate, the second mitigation is what still holds.
@@ -161,7 +161,7 @@ present the refusal accordingly.
 `swift test` covers the verdict table, every typed result, the network-down
 vs. filter-working distinction, the lending and withdrawal of the probe, its
 expiry, the activation gate, and the response-identity rule — all against an
-injected connection layer. **CI never reaches `blocktest.redspring.dev`**, and
+injected connection layer. **CI never reaches `blocktest.retreat.computer`**, and
 nothing in the suite requires it.
 
 What no test process can establish: that a `NEFilterNewFlowVerdict.drop()`
@@ -185,7 +185,7 @@ this one.
 1. **Unapproved extension is named.** Before approving the extension, run
    `./Scripts/dev-daemon.sh validate`. Expect `extensionNotApproved` and exit
    code 2. Confirm with `nettop`/`tcpdump` that **no** connection to
-   `blocktest.redspring.dev` was attempted — the pre-flight must be offline.
+   `blocktest.retreat.computer` was attempted — the pre-flight must be offline.
 2. **The check arms an idle filter, passes, and puts it back.** Approve the
    extension. With no Commitment running, confirm System Settings ▸ Network
    Extensions shows Retreat's filter **off**. Run `validate`: expect
@@ -202,11 +202,11 @@ this one.
 4. **The probe never persists.** Immediately after step 3, inspect
    `/Library/Application Support/Retreat/enforcement-directive.json`. It must
    contain the Commitment's Scope and **no** `validation` field. Then confirm
-   `curl -v https://old.blocktest.redspring.dev/` succeeds again — the probe is
+   `curl -v https://old.blocktest.retreat.computer/` succeeds again — the probe is
    gone, not merely unlisted.
 5. **The probe expires on its own.** With a Commitment active, run `validate`
    and `kill -9` the daemon inside the window. Confirm the directive on disk
-   still names the probe, and that `curl https://old.blocktest.redspring.dev/`
+   still names the probe, and that `curl https://old.blocktest.retreat.computer/`
    succeeds once 20 seconds have passed — the provider stopped honouring it with
    no daemon to tell it to.
 6. **The check fails when the filter genuinely cannot enforce.** Issue #23's
@@ -226,13 +226,13 @@ this one.
    This is the single most important line in the checklist: it is the failure
    mode that would let Retreat claim proof from an unplugged cable.
 8. **A working filter is distinguished from a dead network.** With the filter
-   armed and the network up, confirm `curl https://new.blocktest.redspring.dev/`
+   armed and the network up, confirm `curl https://new.blocktest.retreat.computer/`
    succeeds while the check reports `passed`.
 9. **The Commitment is untouched throughout.** After every run above, confirm
    `./Scripts/dev-daemon.sh status` reports the same Scope, the same generation,
    and remaining duration that only decreased by elapsed time.
 10. **Degraded, not weakened.** With a Commitment active, block
-    `blocktest.redspring.dev` at the router and force a network-path change (turn
+    `blocktest.retreat.computer` at the router and force a network-path change (turn
     a VPN on). Confirm the Commitment goes Degraded with reason `pathUnverified`,
     that its Scope is still enforced (`curl` to a scoped Website still fails),
     and that exactly one notification-worthy transition was emitted.

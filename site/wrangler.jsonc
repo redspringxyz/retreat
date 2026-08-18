@@ -16,5 +16,9 @@
   "assets": {
     "directory": "./dist"
   },
-  "routes": [{ "pattern": "retreat.redspring.xyz", "custom_domain": true }]
+  "routes": [
+    { "pattern": "retreat.computer", "custom_domain": true },
+    // The original hostname, kept attached so old links keep answering.
+    { "pattern": "retreat.redspring.xyz", "custom_domain": true }
+  ]
 }

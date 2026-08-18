@@ -37,7 +37,7 @@ BUILD_NUMBER="${3:?usage: appcast-entry.sh <dmg> <version> <build>}"
 # installed Sparkle makes. GitHub Releases stays the tag-and-notes record,
 # and becomes a working mirror if the repository goes public — recorded in
 # docs/distribution.md § Update feed hosting.
-DOWNLOAD_BASE="${RETREAT_DOWNLOAD_BASE:-https://updates.retreat.redspring.xyz}"
+DOWNLOAD_BASE="${RETREAT_DOWNLOAD_BASE:-https://updates.retreat.computer}"
 
 LENGTH="$(stat -f%z "$DMG")"
 PUBLISHED="$(date -u '+%a, %d %b %Y %H:%M:%S +0000')"

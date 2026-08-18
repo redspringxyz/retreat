@@ -120,7 +120,7 @@ at the moment the new app starts:
 **Status:** the code half is done. The Sparkle 2 package is linked and
 embedded; `SparkleUpdater` composes into release builds
 (`RetreatApp.makeUpdater()`); `UpdaterConfiguration.feedURL` is the real feed
-(`https://updates.retreat.redspring.xyz/appcast.xml`, provisioned — an R2
+(`https://updates.retreat.computer/appcast.xml`, provisioned — an R2
 bucket behind the custom domain, see `docs/distribution.md` § "Update feed
 hosting"); and `Scripts/release.sh` refuses to build a release without
 `RETREAT_SPARKLE_PUBLIC_KEY`, writes `SUPublicEDKey` and

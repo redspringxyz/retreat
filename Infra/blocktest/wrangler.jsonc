@@ -4,14 +4,18 @@
 // One Worker answering HTTP 200 on four hostnames, shaped so the DomainMatcher's
 // subdomain/sibling behaviour is observable from curl:
 //
-//   blocktest.redspring.dev            the test domain (apex of the test tree)
-//   old.blocktest.redspring.dev        a narrow subdomain to put in Scope
-//   new.blocktest.redspring.dev        its sibling — must stay reachable
-//   deep.old.blocktest.redspring.dev   nested under the narrow subdomain — must fail
+//   blocktest.retreat.computer            the test domain (apex of the test tree)
+//   old.blocktest.retreat.computer        a narrow subdomain to put in Scope
+//   new.blocktest.retreat.computer        its sibling — must stay reachable
+//   deep.old.blocktest.retreat.computer   nested under the narrow subdomain — must fail
 //
 // Custom Domains (not routes) on purpose: Cloudflare creates the DNS records
 // and mints per-hostname certificates, which the free universal cert cannot do
 // for multi-level names like deep.old.*.
+//
+// The blocktest.redspring.dev tree stays attached: EnforcementValidator in
+// builds through 1.1 (2) probes those names, and an installed Retreat whose
+// probe pair stopped answering would read every validation as a dead network.
 //
 // Deploy: npx wrangler deploy  (from this directory; needs the Redspring
 // Cloudflare account — wrangler login as loren@redspring.xyz)
@@ -20,6 +24,10 @@
   "main": "worker.js",
   "compatibility_date": "2026-07-01",
   "routes": [
+    { "pattern": "blocktest.retreat.computer", "custom_domain": true },
+    { "pattern": "old.blocktest.retreat.computer", "custom_domain": true },
+    { "pattern": "new.blocktest.retreat.computer", "custom_domain": true },
+    { "pattern": "deep.old.blocktest.retreat.computer", "custom_domain": true },
     { "pattern": "blocktest.redspring.dev", "custom_domain": true },
     { "pattern": "old.blocktest.redspring.dev", "custom_domain": true },
     { "pattern": "new.blocktest.redspring.dev", "custom_domain": true },

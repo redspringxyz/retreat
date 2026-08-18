@@ -48,10 +48,10 @@ struct ValidationProbeLendingTests {
         let coordinator = coordinator(authority: authority, directives: directives)
         await coordinator.start()
 
-        #expect(await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev")))
+        #expect(await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer")))
 
         let published = try #require(try directives.load())
-        #expect(published.validation?.domain.name == "old.blocktest.redspring.dev")
+        #expect(published.validation?.domain.name == "old.blocktest.retreat.computer")
         #expect(published.isEnforcing(at: activation))
     }
 
@@ -64,7 +64,7 @@ struct ValidationProbeLendingTests {
         _ = try await authority.activate(try request("reddit.com"))
 
         let before = try #require(try directives.load())
-        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
         await coordinator.withdrawValidationProbe()
 
         let after = try #require(try directives.load())
@@ -81,7 +81,7 @@ struct ValidationProbeLendingTests {
         await coordinator.start()
         _ = try await authority.activate(try request("reddit.com"))
 
-        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
 
         // Both the published Scope and the Scope every surface renders stay
         // exactly what the user committed to (ADR 0005, ui-spec §9).
@@ -108,7 +108,7 @@ struct ValidationProbeLendingTests {
         let coordinator = coordinator(authority: authority, directives: directives)
         await coordinator.start()
         _ = try await authority.activate(try request("reddit.com"))
-        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
 
         _ = try await authority.strengthen(
             .websites([try #require(Domain("youtube.com"))]))
@@ -116,7 +116,7 @@ struct ValidationProbeLendingTests {
         let published = try #require(try directives.load())
         #expect(published.generation == 2)
         #expect(published.scope?.domains.count == 2)
-        #expect(published.validation?.domain.name == "old.blocktest.redspring.dev")
+        #expect(published.validation?.domain.name == "old.blocktest.retreat.computer")
     }
 
     @Test("Withdrawing when nothing is lent changes nothing")
@@ -147,7 +147,7 @@ struct ValidationProbeLendingTests {
         )
 
         let lent = await coordinator.lendValidationProbe(
-            ValidationProbe(domain: Domain("old.blocktest.redspring.dev")!, lentAt: activation)
+            ValidationProbe(domain: Domain("old.blocktest.retreat.computer")!, lentAt: activation)
         )
         #expect(!lent)
     }
@@ -164,7 +164,7 @@ struct ValidationProbeLendingTests {
         await coordinator.start()
         #expect(await coordinator.armingState == .disarmed)
 
-        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
 
         #expect(await coordinator.armingState == .armed)
         #expect(await coordinator.filterPathReadiness().filterConfigurationIsEnabled)
@@ -177,7 +177,7 @@ struct ValidationProbeLendingTests {
             authority: authority, directives: InMemoryEnforcementDirectiveStore())
         await coordinator.start()
 
-        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
         await coordinator.withdrawValidationProbe()
 
         // Nothing else asked for the filter, so it goes back down (story 54).
@@ -193,7 +193,7 @@ struct ValidationProbeLendingTests {
         _ = try await authority.activate(try request("reddit.com"))
         while await coordinator.armingState != .armed { await Task.yield() }
 
-        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
         await coordinator.withdrawValidationProbe()
 
         #expect(await coordinator.armingState == .armed)
@@ -206,10 +206,10 @@ struct ValidationProbeLendingTests {
         let coordinator = coordinator(authority: authority, directives: directives)
         await coordinator.start()
 
-        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.redspring.dev"))
-        _ = await coordinator.lendValidationProbe(try probe("deep.old.blocktest.redspring.dev"))
+        _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
+        _ = await coordinator.lendValidationProbe(try probe("deep.old.blocktest.retreat.computer"))
         let published = try #require(try directives.load())
-        #expect(published.validation?.domain.name == "deep.old.blocktest.redspring.dev")
+        #expect(published.validation?.domain.name == "deep.old.blocktest.retreat.computer")
 
         // One withdrawal clears whatever is lent: there is no depth counter to
         // get wrong, because there is never more than one check in flight.

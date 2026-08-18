@@ -7,7 +7,7 @@ import Testing
 /// The one decidable part of the real connection layer: whether a response
 /// actually came from the controlled host.
 ///
-/// Nothing here touches the network. Reaching `blocktest.redspring.dev` needs a
+/// Nothing here touches the network. Reaching `blocktest.retreat.computer` needs a
 /// network CI does not guarantee, and observing a drop needs a signed,
 /// human-approved system extension no test process has — both belong to the
 /// manual checklist, not to `swift test`.
@@ -18,7 +18,7 @@ struct URLSessionDiagnosticConnectorTests {
 
     @Test("The controlled host answering as itself is the only 'answered'")
     func theControlledHostAnsweringAsItself() {
-        let body = Data("ok new.blocktest.redspring.dev".utf8)
+        let body = Data("ok new.blocktest.retreat.computer".utf8)
         #expect(
             URLSessionDiagnosticConnector.outcome(forStatusCode: 200, body: body, expecting: control)
                 == .answered)
@@ -26,7 +26,7 @@ struct URLSessionDiagnosticConnectorTests {
 
     @Test("Trailing whitespace does not change the answer")
     func trailingWhitespaceIsTolerated() {
-        let body = Data("ok new.blocktest.redspring.dev\n".utf8)
+        let body = Data("ok new.blocktest.retreat.computer\n".utf8)
         #expect(
             URLSessionDiagnosticConnector.outcome(forStatusCode: 200, body: body, expecting: control)
                 == .answered)
@@ -48,7 +48,7 @@ struct URLSessionDiagnosticConnectorTests {
         // Both names are one origin on shared addresses, so a coalesced or
         // misrouted connection could answer for the wrong one. The body names
         // the host, so that is caught rather than counted as a pass.
-        let body = Data("ok new.blocktest.redspring.dev".utf8)
+        let body = Data("ok new.blocktest.retreat.computer".utf8)
         #expect(
             URLSessionDiagnosticConnector.outcome(forStatusCode: 200, body: body, expecting: probed)
                 == .answeredByAnotherHost)
@@ -60,7 +60,7 @@ struct URLSessionDiagnosticConnectorTests {
             #expect(
                 URLSessionDiagnosticConnector.outcome(
                     forStatusCode: status,
-                    body: Data("ok new.blocktest.redspring.dev".utf8),
+                    body: Data("ok new.blocktest.retreat.computer".utf8),
                     expecting: control
                 ) == .answeredByAnotherHost)
         }

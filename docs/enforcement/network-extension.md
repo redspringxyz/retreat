@@ -69,7 +69,7 @@ Two signing facts for whoever builds the distributable (tickets 0012/0016):
    `Retreat/Entitlements/DeveloperID/`, re-signs inside-out, notarizes and
    staples. It has not been *run* — it needs the certificate and the profiles,
    and its checklist is in `docs/distribution.md`.
-3. ~~The project-controlled test domain.~~ **Done** — `blocktest.redspring.dev`
+3. ~~The project-controlled test domain.~~ **Done** — `blocktest.retreat.computer`
    with `old.`, `new.` and `deep.old.` subdomains, all answering
    `ok <hostname>` over HTTPS. See `docs/enforcement/validation.md`.
 

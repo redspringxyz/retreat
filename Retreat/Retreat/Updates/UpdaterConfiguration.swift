@@ -54,5 +54,5 @@ struct UpdaterConfiguration: Hashable, Sendable {
     /// the old URL. A path with no query, so the request carries nothing but
     /// "which feed".
     static let feedURL = URL(
-        string: "https://updates.retreat.redspring.xyz/appcast.xml")!
+        string: "https://updates.retreat.computer/appcast.xml")!
 }

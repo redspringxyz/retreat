@@ -23,7 +23,7 @@ struct ValidationProbeTests {
         let directive = EnforcementDirective(
             scope: nil,
             validation: ValidationProbe(
-                domain: try domain("old.blocktest.redspring.dev"),
+                domain: try domain("old.blocktest.retreat.computer"),
                 expiresAt: now.addingTimeInterval(20)
             ),
             publishedAt: now
@@ -31,7 +31,7 @@ struct ValidationProbeTests {
         let classifier = FlowClassifier(directive: directive, now: now)
 
         let probed = classifier.classifyNewFlow(
-            FlowEvidence(remoteHostname: "old.blocktest.redspring.dev"), now: now)
+            FlowEvidence(remoteHostname: "old.blocktest.retreat.computer"), now: now)
         #expect(probed.attribution == .scoped)
         #expect(probed.disposition == .drop)
     }
@@ -41,7 +41,7 @@ struct ValidationProbeTests {
         let directive = EnforcementDirective(
             scope: nil,
             validation: ValidationProbe(
-                domain: try domain("old.blocktest.redspring.dev"),
+                domain: try domain("old.blocktest.retreat.computer"),
                 expiresAt: now.addingTimeInterval(20)
             ),
             publishedAt: now
@@ -49,7 +49,7 @@ struct ValidationProbeTests {
         let classifier = FlowClassifier(directive: directive, now: now)
 
         let control = classifier.classifyNewFlow(
-            FlowEvidence(remoteHostname: "new.blocktest.redspring.dev"), now: now)
+            FlowEvidence(remoteHostname: "new.blocktest.retreat.computer"), now: now)
         #expect(control.attribution == .unscoped)
         #expect(control.disposition == .allowAndRelease)
     }
@@ -60,7 +60,7 @@ struct ValidationProbeTests {
         let directive = EnforcementDirective(
             scope: scope,
             validation: ValidationProbe(
-                domain: try domain("old.blocktest.redspring.dev"),
+                domain: try domain("old.blocktest.retreat.computer"),
                 expiresAt: now.addingTimeInterval(20)
             ),
             publishedAt: now
@@ -70,13 +70,13 @@ struct ValidationProbeTests {
         // surface renders (ui-spec §9) — is exactly what the user committed to.
         #expect(directive.scope == scope)
         #expect(directive.generation == 4)
-        #expect(!directive.scope!.domains.contains(try domain("old.blocktest.redspring.dev")))
+        #expect(!directive.scope!.domains.contains(try domain("old.blocktest.retreat.computer")))
 
         // Both are enforced, because proving the path means really dropping the
         // probed domain.
         #expect(
             directive.enforcedDomains(at: now)
-                == [try domain("reddit.com"), try domain("old.blocktest.redspring.dev")])
+                == [try domain("reddit.com"), try domain("old.blocktest.retreat.computer")])
     }
 
     @Test("An expired entry stops being enforced without anyone republishing")
@@ -84,7 +84,7 @@ struct ValidationProbeTests {
         let directive = EnforcementDirective(
             scope: nil,
             validation: ValidationProbe(
-                domain: try domain("old.blocktest.redspring.dev"),
+                domain: try domain("old.blocktest.retreat.computer"),
                 expiresAt: now.addingTimeInterval(20)
             ),
             publishedAt: now
@@ -97,14 +97,14 @@ struct ValidationProbeTests {
         let after = now.addingTimeInterval(21)
         #expect(!directive.isEnforcing(at: after))
         let late = classifier.classifyNewFlow(
-            FlowEvidence(remoteHostname: "old.blocktest.redspring.dev"), now: after)
+            FlowEvidence(remoteHostname: "old.blocktest.retreat.computer"), now: after)
         #expect(late.disposition == .allowAndRelease)
     }
 
     @Test("A probe cannot be lent for longer than the validation window")
     func theWindowIsBounded() throws {
         let probe = ValidationProbe(
-            domain: try domain("old.blocktest.redspring.dev"),
+            domain: try domain("old.blocktest.retreat.computer"),
             lentAt: now,
             duration: 60 * 60
         )

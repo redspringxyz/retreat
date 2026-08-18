@@ -29,11 +29,11 @@ public struct ValidationDomains: Hashable, Sendable {
     }
 
     /// The live zone, provisioned on issue #23. All four names under
-    /// `blocktest.redspring.dev` answer HTTP 200 over HTTPS with `ok <hostname>`;
+    /// `blocktest.retreat.computer` answer HTTP 200 over HTTPS with `ok <hostname>`;
     /// `deep.old.` and the apex belong to the fuller matrix in issues #10–#13.
     public static let blocktest = ValidationDomains(
-        probed: Domain("old.blocktest.redspring.dev")!,
-        control: Domain("new.blocktest.redspring.dev")!
+        probed: Domain("old.blocktest.retreat.computer")!,
+        control: Domain("new.blocktest.retreat.computer")!
     )
 }
 
@@ -56,7 +56,7 @@ public enum DiagnosticConnectionOutcome: Hashable, Sendable {
 ///
 /// A protocol so every verdict below is reachable in `swift test`. CI has no
 /// network guarantees, and a check whose behaviour could only be established by
-/// really reaching `blocktest.redspring.dev` would be a check nobody could
+/// really reaching `blocktest.retreat.computer` would be a check nobody could
 /// regression-test.
 public protocol DiagnosticConnecting: Sendable {
     /// Attempts one real connection to `domain` through the ordinary network
@@ -140,8 +140,8 @@ public protocol EnforcementValidating: Sendable {
 /// ticket 0006's revalidation after a network-path change.
 ///
 /// **The shape of the proof.** Lend the provider an ephemeral validation probe for
-/// `old.blocktest.redspring.dev`, connect to it through the ordinary network
-/// stack, and then connect to its sibling `new.blocktest.redspring.dev`, which
+/// `old.blocktest.retreat.computer`, connect to it through the ordinary network
+/// stack, and then connect to its sibling `new.blocktest.retreat.computer`, which
 /// was never lent. Both names are the same origin on the same shared addresses,
 /// so the only difference between the two connections is the hostname the
 /// filter attributed the flow to. The pair is what makes the verdict evidence

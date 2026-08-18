@@ -11,7 +11,7 @@ import Testing
 ///
 /// The whole point of the seam: CI has no network guarantees, and a check whose
 /// verdicts could only be established by really reaching
-/// `blocktest.redspring.dev` would be a check nobody could regression-test.
+/// `blocktest.retreat.computer` would be a check nobody could regression-test.
 final class ScriptedConnector: DiagnosticConnecting, @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [Domain: DiagnosticConnectionOutcome]
@@ -358,14 +358,14 @@ struct EnforcementValidatorTests {
     @Test("The controlled domains are the project's own, and are siblings")
     func theControlledDomainsAreTheProjectsOwn() throws {
         let controlled = ValidationDomains.blocktest
-        #expect(controlled.probed.name == "old.blocktest.redspring.dev")
-        #expect(controlled.control.name == "new.blocktest.redspring.dev")
+        #expect(controlled.probed.name == "old.blocktest.retreat.computer")
+        #expect(controlled.control.name == "new.blocktest.retreat.computer")
 
         // Siblings under one apex on purpose: they are the same origin on the
         // same shared anycast addresses, so the *only* variable between the two
         // connections is the hostname the filter attributed the flow to. No
         // assertion anywhere treats those addresses as unique to Retreat.
-        let apex = try #require(Domain("blocktest.redspring.dev"))
+        let apex = try #require(Domain("blocktest.retreat.computer"))
         #expect(controlled.probed.isWithin(apex))
         #expect(controlled.control.isWithin(apex))
 

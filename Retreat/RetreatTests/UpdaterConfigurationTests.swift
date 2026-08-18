@@ -61,7 +61,7 @@ struct UpdaterConfigurationTests {
     /// bucket behind this exact URL, and the two must not drift apart.
     @Test("The feed URL is the hosted appcast")
     func theFeedURLIsTheHostedAppcast() {
-        #expect(configuration.feedURL.host() == "updates.retreat.redspring.xyz")
+        #expect(configuration.feedURL.host() == "updates.retreat.computer")
         #expect(configuration.feedURL.path() == "/appcast.xml")
     }
 

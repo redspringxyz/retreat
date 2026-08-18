@@ -375,13 +375,13 @@ running app.
 
 ### Update feed hosting
 
-- **The appcast** is `https://updates.retreat.redspring.xyz/appcast.xml`: a
+- **The appcast** is `https://updates.retreat.computer/appcast.xml`: a
   static file in the `retreat-updates` R2 bucket on the Redspring Cloudflare
   account, served through the custom domain bound to it (TLS 1.2 minimum,
   which also satisfies ATS). `UpdaterConfiguration.feedURL` is that URL, and
   `SparkleUpdater` answers it to Sparkle from code.
 - **The disk image** lives beside it in the same bucket:
-  `https://updates.retreat.redspring.xyz/Retreat-<version>.dmg`, plus a
+  `https://updates.retreat.computer/Retreat-<version>.dmg`, plus a
   stable alias `…/Retreat.dmg` that `publish-appcast.sh` re-points at every
   published release. The marketing site links the alias, so shipping never
   needs a site edit; the feed's enclosures keep the versioned names, because
@@ -398,7 +398,9 @@ feed before any install could be pointed at it. R2 serves both files with no
 egress charge; the GitHub release remains the tag-and-notes record, and
 becomes a working mirror if the repository goes public (ADR 0019 intends it
 to). What this hosting costs is honest to state — a Cloudflare account and
-the `redspring.xyz` domain have to stay alive — and ADR 0017 already requires
+the `retreat.computer` domain have to stay alive (and `updates.retreat.redspring.xyz`
+stays bound to the same bucket: builds through 1.1 (2) baked that feed URL in,
+and it is what carries them onto the new domain) — and ADR 0017 already requires
 that a feed nobody can reach never weakens an active Commitment.
 
 Publishing is a human step with a script: `Scripts/appcast-entry.sh` writes
@@ -794,7 +796,7 @@ exists:
 | Document | What it checks |
 |---|---|
 | `docs/enforcement/network-extension.md` § Manual verification | activation, the `curl` transcript, the no-history sweep, recovery from a damaged record |
-| `docs/enforcement/validation.md` | the end-to-end enforcement check against `blocktest.redspring.dev` |
+| `docs/enforcement/validation.md` | the end-to-end enforcement check against `blocktest.retreat.computer` |
 | `docs/enforcement/lifecycle.md` § Manual verification | the 12-case arm/disarm matrix — cases 11 and 12 need this build |
 | `docs/design/updates.md` § Checks that still need a human | staged-update behaviour, the packet capture, the blocked-feed case |
 | `docs/design/menu-bar.md` | the menu bar's live states on a real Mac |
@@ -846,7 +848,7 @@ criterion 2.** Record what actually happened beside each step.
    and the background item. Confirm with `systemextensionsctl list` that the
    extension is `[activated enabled]`.
 3. **Prove it.** Onboarding's end-to-end test passes against
-   `blocktest.redspring.dev` (`docs/enforcement/validation.md`).
+   `blocktest.retreat.computer` (`docs/enforcement/validation.md`).
 4. **Commit.** Start a short Commitment — 10 minutes — whose Scope contains the
    test domain. Confirm `curl` to it fails at connect and an unrelated domain
    still works.
