@@ -33,6 +33,15 @@ final class StagedPresentation<Value> {
     /// without the surrounding type having to be main-actor-isolated first.
     nonisolated init() {}
 
+    /// Explicit and left unoptimized because Swift 6.2.4's release-mode
+    /// optimizer crashes on this class's deinit — a stack overflow recursing in
+    /// `isCallerAndCalleeLayoutConstraintsCompatible` during the
+    /// EarlyPerfInliner pass — whatever shape the class takes. Excluding the
+    /// deinit from optimization sidesteps the pass; nothing here needs
+    /// optimizing.
+    @_optimize(none)
+    deinit {}
+
     /// Records `current` when it is staged and reports what a presentation
     /// should render: the staged value, or the last one through the teardown
     /// window.
