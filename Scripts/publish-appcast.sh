@@ -26,9 +26,10 @@
 #     feed offers a version whose bytes are not up yet.
 #
 # What it needs: `wrangler` logged in to the Cloudflare account that owns the
-# retreat-updates bucket (the Redspring account), and `xmllint` (ships with
-# macOS). CLOUDFLARE_ACCOUNT_ID overrides the account, RETREAT_APPCAST_BUCKET
-# the bucket.
+# retreat-updates bucket, CLOUDFLARE_ACCOUNT_ID set to that account (wrangler
+# can see several accounts from one login, so the owner is stated rather than
+# guessed at a prompt), and `xmllint` (ships with macOS).
+# RETREAT_APPCAST_BUCKET overrides the bucket.
 
 # The pipefail rule, same as release.sh: every check consumes all of its input
 # — `grep … >/dev/null`, `sed -n '1p'` — never `grep -q` or `head`, which stop
@@ -40,9 +41,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 FEED_URL="https://updates.retreat.computer/appcast.xml"
 BUCKET="${RETREAT_APPCAST_BUCKET:-retreat-updates}"
-# The Redspring account. wrangler can see several accounts from one login, so
-# the one that owns the bucket is stated rather than guessed at a prompt.
-ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-REDACTED_CLOUDFLARE_ACCOUNT_ID}"
+ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-}"
 
 ITEM="$ROOT/dist/appcast-item.xml"
 ASSUME_YES=0
@@ -50,7 +49,7 @@ for argument in "$@"; do
 	case "$argument" in
 	--yes) ASSUME_YES=1 ;;
 	-h | --help)
-		sed -n '3,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+		sed -n '3,37p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 		exit 64
 		;;
 	*)
@@ -67,6 +66,7 @@ fail() {
 
 command -v wrangler >/dev/null || fail "wrangler is not installed (npm install -g wrangler), or not on PATH."
 command -v xmllint >/dev/null || fail "xmllint is not available."
+[[ -n "$ACCOUNT_ID" ]] || fail "CLOUDFLARE_ACCOUNT_ID is not set (the account that owns the $BUCKET bucket)."
 [[ -f "$ITEM" ]] || fail "no appcast item at $ITEM.
        Scripts/release.sh writes it (via Scripts/appcast-entry.sh) when a
        release is built. Nothing here invents one."
