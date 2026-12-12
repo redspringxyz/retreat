@@ -47,6 +47,14 @@ struct MainWindowGeometryTests {
 
     // MARK: - The rule
 
+    @Test("Launch reconciliation keeps the intended window visible", arguments: StatusState.allCases)
+    func launchPreservesCollection(_ state: StatusState) async {
+        let content = window(for: state)
+        await content.setup.reconcileOnLaunch()
+        #expect(!content.setup.isPresented)
+        #expect(content.showsRecovery == (state == .degradedWithoutCommitment))
+    }
+
     @Test(
         "No status state gives the window a minimum height it could not be resized to",
         arguments: StatusState.allCases
@@ -136,7 +144,8 @@ struct MainWindowGeometryTests {
 
     /// Hosts the composed window and runs a real layout pass over it.
     private func size(of state: StatusState, proposing proposal: CGSize) -> CGSize {
-        let host = NSHostingController(rootView: window(for: state))
+        let content = window(for: state)
+        let host = NSHostingController(rootView: content)
         let frame = CGRect(x: 0, y: 0, width: 900, height: 700)
         let window = NSWindow(
             contentRect: frame,
@@ -148,7 +157,9 @@ struct MainWindowGeometryTests {
         host.view.frame = frame
         host.view.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
-        return host.sizeThatFits(in: proposal)
+        let size = host.sizeThatFits(in: proposal)
+        #expect(!content.setup.isPresented, "Expected the collection while measuring \(state.rawValue)")
+        return size
     }
 
     @Test func recoveryIsAvailableAfterExpiryWithInvalidatedReadiness() {
@@ -167,13 +178,23 @@ struct MainWindowGeometryTests {
     private func window(for state: StatusState) -> MainWindow {
         let store = SampleCollection.populatedStore()
         let active = model(for: state, store: store)
+        // SwiftUI can run MainWindow's launch task during the layout pass.
+        // A first-run preview fixture would replace every header with Welcome.
+        let setup = OnboardingModel(
+            systemExtension: StubSystemExtensionApproval(approval: .approved),
+            backgroundItem: StubBackgroundItemApproval(approval: .approved),
+            filterConsent: StubFilterConsent(state: .granted),
+            enforcementTest: StubEnforcementTest(outcome: .passed),
+            enforcement: active,
+            currentStatus: { active.daemonStatus }
+        )
         return MainWindow(
             viewModel: CollectionViewModel(store: store, enforcement: active),
             active: active,
             authority: StubCommitmentAuthorityClient(),
             readinessChecker: StubEnforcementReadinessChecker(),
             router: MenuBarRouter(),
-            setup: OnboardingPreviewFixtures.model()
+            setup: setup
         )
     }
 
@@ -189,7 +210,8 @@ struct MainWindowGeometryTests {
                     observedAt: .now,
                     commitment: .idle,
                     enforcement: .healthy,
-                    readiness: SampleCollection.validatedReadiness()
+                    readiness: SampleCollection.validatedReadiness(),
+                    compatibility: DaemonCompatibility()
                 ),
                 store: store
             )
@@ -197,7 +219,13 @@ struct MainWindowGeometryTests {
             // The state the walkthrough Mac reached: a daemon reporting
             // `degraded(pathUnverified)` with nothing running (ADR 0018).
             return seeded(
-                SampleCollection.unverifiedStatus(reason: .pathUnverified),
+                DaemonStatus(
+                    observedAt: .now,
+                    commitment: .idle,
+                    enforcement: .degraded(.pathUnverified),
+                    readiness: SampleCollection.validatedReadiness(),
+                    compatibility: DaemonCompatibility()
+                ),
                 store: store
             )
         }

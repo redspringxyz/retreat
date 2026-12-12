@@ -47,10 +47,18 @@ jobs:
             -project Retreat/Retreat.xcodeproj \
             -scheme Retreat \
             -destination 'platform=macOS' \
+            -resultBundlePath "$RUNNER_TEMP/RetreatTests.xcresult" \
             -skip-testing:RetreatUITests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             test | tee xcodebuild.log | grep -vE '^$' | tail -200
+
+      - name: Report failed assertions and measured values
+        if: failure()
+        run: |
+          if [[ -d "$RUNNER_TEMP/RetreatTests.xcresult" ]]; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/RetreatTests.xcresult"
+          fi
 
       - name: Swift package tests
         run: swift test --package-path RetreatCore
