@@ -9,8 +9,14 @@ enum IDNA {
     /// `nil` when the host cannot be IDNA-encoded. ASCII hosts pass through
     /// unchanged. `host` must not carry a scheme, port, path, or userinfo.
     static func asciiForm(of host: String) -> String? {
-        // The scheme and slash are scaffolding to reach the host parser,
-        // which rejects hosts containing characters invalid in a hostname.
-        URL(string: "http://\(host)/")?.host()
+        // URL.host() can return UTF-8 percent escapes on macOS 26. Those
+        // cannot match DNS names or survive Domain's decoding checks.
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        guard let ascii = components.encodedHost, ascii.utf8.allSatisfy({ $0 < 128 }),
+            let domain = Domain(ascii)
+        else { return nil }
+        return domain.name
     }
 }

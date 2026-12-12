@@ -78,13 +78,13 @@ struct CodeSigningRequirementTests {
         signedBinaryIsPresent
     )
     func theShapeMatchesTheSignatureItDescribes() throws {
-        let signature = try realSignature(atPath: appleSignedBinaryPath)
+        let signature = try signatureWithTeamClause()
         let requirement = CodeSigningRequirement.retreatComponent(
             teamIdentifier: signature.leafOrganizationalUnit,
             identifiers: ["com.example.absent.decoy", signature.identifier]
         )
 
-        #expect(try evaluate(requirement, against: appleSignedBinaryPath))
+        #expect(try evaluate(requirement, against: signature.path))
     }
 
     /// The other half: the identifier clause has to *constrain*. Same real team,
@@ -94,13 +94,13 @@ struct CodeSigningRequirementTests {
         signedBinaryIsPresent
     )
     func theIdentifierClauseConstrains() throws {
-        let signature = try realSignature(atPath: appleSignedBinaryPath)
+        let signature = try signatureWithTeamClause()
         let requirement = CodeSigningRequirement.retreatComponent(
             teamIdentifier: signature.leafOrganizationalUnit,
             identifiers: ["com.example.absent.decoy"]
         )
 
-        #expect(try !evaluate(requirement, against: appleSignedBinaryPath))
+        #expect(try !evaluate(requirement, against: signature.path))
     }
 
     /// Retreat's own requirement names Retreat's team. Apple's own code is
@@ -114,11 +114,7 @@ struct CodeSigningRequirementTests {
     }
 }
 
-/// A binary that is signed on every macOS install, used as the real signature
-/// these tests evaluate against. It is Apple's, not Retreat's, which is exactly
-/// why it serves both roles: the negative case for ``CodeSigningRequirement/official``,
-/// and — with its own team and identifier substituted — the positive case for the
-/// requirement's construction.
+/// A platform binary suitable for the negative test even without a subject OU.
 private let appleSignedBinaryPath = "/bin/ls"
 
 /// Skips — with a stated reason rather than a silent pass — when that binary is
@@ -131,8 +127,27 @@ private let signedBinaryIsPresent: ConditionTrait = .enabled(
 
 /// The facts a requirement is built from, read back off a real signature.
 private struct RealSignature {
+    var path: String
     var identifier: String
     var leafOrganizationalUnit: String
+}
+
+/// Some platform certificates omit the OU. A compiler from the selected
+/// developer tools can provide a signed fixture in that case. Require a
+/// real match for the team clause before testing the identifier clause.
+private func signatureWithTeamClause() throws -> RealSignature {
+    let developer = ProcessInfo.processInfo.environment["DEVELOPER_DIR"]
+        ?? "/Applications/Xcode.app/Contents/Developer"
+    let tools = developer + "/Toolchains/XcodeDefault.xctoolchain/usr/bin"
+    let paths = [appleSignedBinaryPath, tools + "/swift-frontend", tools + "/clang", developer + "/usr/bin/xcodebuild"]
+    for path in paths where FileManager.default.fileExists(atPath: path) {
+        if let signature = try realSignature(atPath: path) { return signature }
+    }
+    throw FixtureError.noSigningCertificateWithOrganizationalUnit
+}
+
+private enum FixtureError: Error {
+    case noSigningCertificateWithOrganizationalUnit
 }
 
 private func staticCode(atPath path: String) throws -> SecStaticCode {
@@ -144,7 +159,7 @@ private func staticCode(atPath path: String) throws -> SecStaticCode {
 
 /// Reads the signing identifier and the leaf certificate's organisational unit
 /// (which is where the team identifier lives) off signed code on disk.
-private func realSignature(atPath path: String) throws -> RealSignature {
+private func realSignature(atPath path: String) throws -> RealSignature? {
     let code = try staticCode(atPath: path)
     var information: CFDictionary?
     let status = SecCodeCopySigningInformation(
@@ -161,16 +176,19 @@ private func realSignature(atPath path: String) throws -> RealSignature {
     )
     let leaf = try #require(certificates.first)
 
-    return RealSignature(
-        identifier: identifier,
-        leafOrganizationalUnit: try organizationalUnit(of: leaf)
-    )
+    let units = try subjectValues(of: leaf)
+    for unit in units where !unit.contains("\"") && !unit.contains("\\") {
+        let team = CodeSigningRequirement(text: #"anchor apple generic and certificate leaf[subject.OU] = "\#(unit)""#)
+        if try evaluate(team, against: path) {
+            return RealSignature(path: path, identifier: identifier, leafOrganizationalUnit: unit)
+        }
+    }
+    return nil
 }
 
-/// Pulls OU (X.500 attribute `2.5.4.11`) out of a certificate's subject name,
-/// the field `certificate leaf[subject.OU]` in a requirement refers to.
-private func organizationalUnit(of certificate: SecCertificate) throws -> String {
-    let organizationalUnitOID = "2.5.4.11"
+/// Security's display labels vary. Ask the requirement evaluator which
+/// subject value is the OU instead of relying on a localized label.
+private func subjectValues(of certificate: SecCertificate) throws -> [String] {
     let values = SecCertificateCopyValues(
         certificate,
         [kSecOIDX509V1SubjectName] as CFArray,
@@ -181,11 +199,7 @@ private func organizationalUnit(of certificate: SecCertificate) throws -> String
         "certificate has no subject name"
     )
     let attributes = try #require(subject["value"] as? [[String: Any]])
-    let unit = attributes.first { $0["label"] as? String == organizationalUnitOID }
-    return try #require(
-        unit?["value"] as? String,
-        "certificate subject has no organisational unit"
-    )
+    return attributes.compactMap { $0["value"] as? String }
 }
 
 /// Asks the system — not the parser — whether signed code on disk satisfies a

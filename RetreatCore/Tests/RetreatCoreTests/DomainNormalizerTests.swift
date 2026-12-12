@@ -149,6 +149,16 @@ struct DomainNormalizerTests {
 
     // MARK: Internationalized domains — IDNA canonicalization
 
+    @Test("Internationalized websites survive collection encoding without URL escapes")
+    func idnRoundTrip() throws {
+        for name in ["bücher.de", "КИНО.рф", "example.公司.香港"] {
+            let domain = try normalizer.normalize(name).registrableDomain
+            #expect(!domain.name.contains("%"))
+            let data = try JSONEncoder().encode(domain)
+            #expect(try JSONDecoder().decode(Domain.self, from: data) == domain)
+        }
+    }
+
     @Test("Unicode IDN input is visibly canonicalized to its punycode wire form")
     func idnCanonicalization() throws {
         #expect(
