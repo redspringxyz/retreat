@@ -1,6 +1,14 @@
 import Foundation
 import RetreatCore
 
+/// Observed preference failure. An absent value keeps older responses
+/// readable and means no specific cause was reported.
+public enum FilterConfigurationFailure: String, Hashable, Sendable, Codable {
+    case permissionDenied
+    case unavailable
+    case disabled
+}
+
 /// The daemon's answer to "could a Commitment be started right now?" — what
 /// macOS holds for the filter configuration, plus the last end-to-end
 /// validation verdict and when it was established (ADR 0014, stories 25–28).
@@ -9,9 +17,7 @@ import RetreatCore
 /// that has never proven anything is a filter Retreat has not seen work; a
 /// passing check from an hour ago describes a network path that may have been
 /// replaced twice since. Activation is irreversible, so it rests on evidence
-/// gathered *recently* through the path in front of the Mac *now* — which is
-/// why ``permitsActivation(asOf:)`` reads the verdict and never the
-/// configuration flag.
+/// gathered *recently* and a configuration that is still enabled.
 public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
     /// How long a verdict counts as current.
     ///
@@ -39,6 +45,7 @@ public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
     /// which puts a real connection through the real path — and it is the half
     /// every activation decision rests on.
     public let filterConfigurationIsEnabled: Bool
+    public let configurationFailure: FilterConfigurationFailure?
 
     /// The last end-to-end validation verdict, or `nil` when none has ever run.
     public let validation: EnforcementValidation?
@@ -49,9 +56,11 @@ public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
     public init(
         filterConfigurationIsEnabled: Bool = false,
         validation: EnforcementValidation? = nil,
-        validatedAt: Date? = nil
+        validatedAt: Date? = nil,
+        configurationFailure: FilterConfigurationFailure? = nil
     ) {
-        self.filterConfigurationIsEnabled = filterConfigurationIsEnabled
+        self.filterConfigurationIsEnabled = filterConfigurationIsEnabled && configurationFailure == nil
+        self.configurationFailure = configurationFailure
         self.validation = validation
         self.validatedAt = validatedAt
     }
@@ -85,6 +94,7 @@ public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
         case .failed(let failure):
             return .validationFailed(failure)
         case .passed:
+            guard filterConfigurationIsEnabled, configurationFailure == nil else { return .validationFailed(.filterNotArmed) }
             guard let validatedAt else { return .neverValidated }
             guard isFresh(asOf: now) else { return .validationStale(validatedAt: validatedAt) }
             return nil

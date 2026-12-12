@@ -140,15 +140,15 @@ enum OnboardingCopy {
             "Website blocking isn’t approved in System Settings yet, so macOS isn’t letting "
                 + "Retreat block anything."
         case .filterNotArmed:
-            "Website blocking is approved, but it didn’t switch on when Retreat asked. A macOS "
-                + "update part-way through installing can leave it like this."
+            "Network filtering is off. Check Retreat under System Settings ▸ Network ▸ VPN & Filters, then try again."
+        case .filterPermissionDenied:
+            "macOS didn’t allow network filtering. Choose Ask again, then Allow when macOS asks."
+        case .filterUnavailable:
+            "Retreat couldn’t read the network filtering settings. Try again in a moment."
         case .connectionNotDropped:
-            "This Mac reached the test page anyway. Something is carrying traffic around "
-                + "Retreat — a VPN or a proxy is the usual reason."
+            "This Mac reached the test page. Check whether a VPN or proxy is in use and try again."
         case .networkUnavailable:
-            "This Mac couldn’t reach the internet, so “nothing got through” is equally explained "
-                + "by blocking that works and a Mac that is offline. Retreat won’t count that as "
-                + "proof."
+            "Retreat couldn’t reach its test pages. This Mac may be offline. Check your connection and try again."
         case .inconclusive:
             "Something answered in the test page’s place — a captive portal or a proxy — or "
                 + "the check couldn’t finish. Retreat can’t tell what happened, so it won’t claim "
@@ -161,23 +161,17 @@ enum OnboardingCopy {
                 + "also when this copy of Retreat is missing part of itself. Running the check "
                 + "again is the first thing to try."
         case .daemonApprovedButNotRunning:
-            // What is true, what Retreat already tried on its own (issue #93's
-            // automatic re-bootstrap), the usual reason, and where the fix
-            // starts. The hedge stays load-bearing — the app cannot read
-            // macOS's record of the registration.
-            "Nothing answered, and there is nothing here to approve: macOS reports background "
-                + "protection as approved, and Retreat’s own copy of it is in place. Retreat "
-                + "tried re-registering it and asked again — nothing answered then either. "
-                + "Usually that means macOS’s record needs a fresh start. Retreat can’t read "
-                + "that record to be certain — the steps below start with the lightest way to "
-                + "give it one."
+            "macOS reports background protection as approved and its program is present. "
+                + "Retreat couldn’t reach it. Leave it enabled while Retreat reconnects."
+        case .incompatibleDaemon:
+            "Retreat and its background protection are different versions. After any "
+                + "Commitment ends, restart your Mac and open the latest Retreat in Applications."
         case .daemonNotAuthorized:
             "Retreat couldn’t confirm it was talking to its own background protection, so it "
                 + "didn’t trust the answer."
         case .daemonDidNotAnswer:
-            "Background protection took the request and never answered. macOS can have it "
-                + "approved and still be unable to start it; restarting this Mac is the usual "
-                + "repair."
+            "Background protection never answered. Wait a moment and try again. "
+                + "If it still doesn’t respond, copy diagnostics for support."
         }
     }
 
@@ -192,17 +186,14 @@ enum OnboardingCopy {
         switch obstacle {
         case .daemonApprovedButNotRunning:
             [
-                "In System Settings ▸ General ▸ Login Items & Extensions, switch Retreat off "
-                    + "and back on. If macOS asks about filtering network content, choose Allow. "
-                    + "Then run this test again.",
-                "If nothing changes: in Retreat, open Settings ▸ About and choose Uninstall "
-                    + "Retreat… Run it to the end, including the Terminal command it hands you.",
-                "Quit Retreat, drag it to the Trash, and empty the Trash.",
-                "Restart this Mac — the restart is what makes macOS let go of its old record.",
-                "Install Retreat again and open it from your Applications folder. This test "
-                    + "runs again on its own.",
+                "Check that Retreat is enabled in System Settings ▸ General ▸ Login Items & Extensions.",
+                "Wait a moment and try again. If it still doesn’t respond, copy diagnostics "
+                    + "for support. Keep Retreat installed and enabled.",
             ]
-        case .extensionNotApproved, .filterNotArmed, .connectionNotDropped, .networkUnavailable,
+        case .incompatibleDaemon:
+            []
+        case .extensionNotApproved, .filterNotArmed, .filterPermissionDenied, .filterUnavailable,
+            .connectionNotDropped, .networkUnavailable,
             .inconclusive, .daemonUnavailable, .daemonNotAuthorized, .daemonDidNotAnswer:
             []
         }

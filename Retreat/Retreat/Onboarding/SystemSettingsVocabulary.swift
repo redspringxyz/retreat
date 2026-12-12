@@ -24,11 +24,15 @@ enum SystemSettingsVocabulary {
 
     /// One major version per vocabulary the copy can speak, so a corpus sweep
     /// covers each of them rather than only the machine the tests ran on.
-    nonisolated static var sampleMajorVersions: [Int] { [15, 26] }
+    nonisolated static var sampleMajorVersions: [Int] { [15, 26, 27] }
 
     /// The Login Items & Extensions section holding the per-app background
     /// switch — where background protection is approved.
     nonisolated static func backgroundSection(onMacOS major: Int = currentMajorVersion) -> String {
-        major >= 26 ? "App Background Activity" : "Allow in the Background"
+        switch major {
+        case 15: "Allow in the Background"
+        case 26: "App Background Activity"
+        default: "background items"
+        }
     }
 }

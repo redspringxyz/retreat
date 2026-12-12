@@ -55,15 +55,10 @@ public struct EnforcementHealthMachine: Sendable {
 
     /// What surfaces are told.
     ///
-    /// `restoring` reads as ``DegradedReason/recoveringFromCorruption``: from
-    /// outside, "Retreat is recovering its Commitment state" is exactly what is
-    /// happening, whether the cause was a damaged record or an ordinary
-    /// restart. In practice no client sees it — the daemon does not answer XPC
-    /// until restoration has settled — but a status composed during it can
-    /// never say healthy, which is the property that matters.
+    /// A restored Scope is unverified until a challenge succeeds.
     public var status: EnforcementHealthStatus {
         switch phase {
-        case .restoring: .degraded(.recoveringFromCorruption)
+        case .restoring: .degraded(.pathUnverified)
         case .healthy: .healthy
         case .degraded(let reason): .degraded(reason)
         }
@@ -128,7 +123,7 @@ public struct EnforcementHealthMachine: Sendable {
 
 /// The verdict of an end-to-end enforcement check.
 public enum EnforcementVerification: Hashable, Sendable {
-    /// The full Scope was confirmed enforced through the current network path.
+    /// The current publication passed the synthetic path challenge.
     case verified
     /// It was not, for a reason Retreat can state.
     case unverified(DegradedReason)

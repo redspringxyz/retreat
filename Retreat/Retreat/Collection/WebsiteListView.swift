@@ -82,7 +82,8 @@ struct WebsiteListView: View {
                 // still gets its confirmation.
                 viewModel.removeSelectedWebsites(undoManager: undoManager)
             }
-            .task {
+            .task(id: viewModel.loadsWebsiteIcons) {
+                guard viewModel.loadsWebsiteIcons else { return }
                 // Removed Websites leave no icon behind on disk; and a fresh
                 // look at the list is a natural moment to retry favicons that
                 // missed earlier (a Commitment blocks those very fetches).
@@ -91,7 +92,7 @@ struct WebsiteListView: View {
             }
             .onChange(of: viewModel.status.activeCommitment == nil) { _, isIdle in
                 // The block that failed those fetches just ended — ask again.
-                if isIdle { FaviconStore.shared.retryMisses() }
+                if isIdle && viewModel.loadsWebsiteIcons { FaviconStore.shared.retryMisses() }
             }
             .overlay {
                 if viewModel.visibleWebsites.isEmpty {
@@ -146,7 +147,7 @@ private struct WebsiteRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Favicon(domain: website.domain, isInverted: isInverted)
+            Favicon(domain: website.domain, enabled: viewModel.loadsWebsiteIcons, isInverted: isInverted)
 
             // Explicit colors, not the default foreground: the row draws its
             // own selection fill, so it states its own ink — the palette's,
@@ -225,6 +226,7 @@ private struct RowSelectionBackground: View {
 /// then — and forever, for a site that has none.
 private struct Favicon: View {
     let domain: Domain
+    let enabled: Bool
 
     /// On the forest selection fill, where the accent-on-accent square would
     /// disappear. Passed by the row, never read from the environment.
@@ -234,7 +236,7 @@ private struct Favicon: View {
 
     var body: some View {
         ZStack {
-            if let icon = store.image(for: domain) {
+            if enabled, let icon = store.image(for: domain) {
                 Image(nsImage: icon)
                     .resizable()
                     .interpolation(.high)
@@ -256,7 +258,8 @@ private struct Favicon: View {
         )
         // Rows are lazy, so only visible Websites ever fetch. The generation
         // in the key re-runs the ask after ``FaviconStore/retryMisses()``.
-        .task(id: LoadKey(domain: domain, generation: store.generation)) {
+        .task(id: LoadKey(domain: domain, generation: store.generation, enabled: enabled)) {
+            guard enabled else { return }
             await store.prepare(domain)
         }
     }
@@ -264,6 +267,7 @@ private struct Favicon: View {
     private struct LoadKey: Hashable {
         let domain: Domain
         let generation: Int
+        let enabled: Bool
     }
 }
 

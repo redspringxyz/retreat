@@ -133,8 +133,7 @@ struct EnforcementHealthCoordinatorTests {
     }
 
     /// A daemon that ran a Commitment, was strengthened, and then went away —
-    /// with the current record and the last-known-good copy holding different
-    /// Scope generations, so a test can tell which one came back.
+    /// with both records mirroring the most recent acknowledged generation.
     func daemonWithHistory() async throws -> (
         DurableCommitmentStore, FaultInjectingCheckpointStore, FaultInjectingCheckpointStore
     ) {
@@ -143,7 +142,7 @@ struct EnforcementHealthCoordinatorTests {
         let store = DurableCommitmentStore(current: current, lastKnownGood: lastKnownGood)
 
         let first = CommitmentAuthority(durableState: store, clock: { self.activation })
-        _ = try await first.activate(try request("reddit.com"))
+        _ = try await first.activateForTesting(try request("reddit.com"))
         _ = try await first.strengthen(.websites([try domain("youtube.com")]))
         return (store, current, lastKnownGood)
     }
@@ -194,8 +193,8 @@ struct EnforcementHealthCoordinatorTests {
             Issue.record("Expected the Commitment to survive on the last-known-good copy")
             return
         }
-        #expect(commitment.scope == [try domain("reddit.com")])
-        #expect(commitment.scopeGeneration == 1)
+        #expect(commitment.scope == [try domain("reddit.com"), try domain("youtube.com")])
+        #expect(commitment.scopeGeneration == 2)
 
         // And it says so: Degraded, with the reason, and exactly one transition.
         #expect(status.enforcement == .degraded(.recoveringFromCorruption))
@@ -205,8 +204,9 @@ struct EnforcementHealthCoordinatorTests {
         // Repair rewrites the current record from what is in force.
         current.heal()
         #expect(await health.attemptRecovery() == false)  // repaired, not yet verified
-        #expect(current.storedCheckpoint?.state.activeCommitment?.scope.domains
-            == [try domain("reddit.com")])
+        #expect(
+            current.storedCheckpoint?.state.activeCommitment?.scope.domains
+                == [try domain("reddit.com"), try domain("youtube.com")])
     }
 
     // MARK: - Corrupt both
@@ -257,9 +257,10 @@ struct EnforcementHealthCoordinatorTests {
         #expect(await health.attemptRecovery() == true)
         #expect(await restarted.status().enforcement == .healthy)
         #expect(await restarted.status().commitment.activeHealth == .healthy)
-        #expect(events.events == [
-            .enteredDegraded(.recoveringFromCorruption), .returnedToHealthy,
-        ])
+        #expect(
+            events.events == [
+                .enteredDegraded(.recoveringFromCorruption), .returnedToHealthy,
+            ])
     }
 
     @Test("Verification is asked about the Scope actually in force")
@@ -275,7 +276,10 @@ struct EnforcementHealthCoordinatorTests {
 
         _ = await health.attemptRecovery()
 
-        #expect(verifier.scopesVerified.first??.domains == [try domain("reddit.com")])
+        #expect(
+            verifier.scopesVerified.first??.domains == [
+                try domain("reddit.com"), try domain("youtube.com"),
+            ])
     }
 
     // MARK: - Exactly one transition
@@ -303,7 +307,8 @@ struct EnforcementHealthCoordinatorTests {
 
     @Test("A fault reported while already Degraded announces nothing")
     func faultsWhileDegradedAreSilent() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
         let events = HealthEventLog()
         let health = coordinator(authority: authority, events: events)
         await health.restoreEnforcement()
@@ -320,7 +325,8 @@ struct EnforcementHealthCoordinatorTests {
 
     @Test("A second crossing, after a genuine recovery, announces again")
     func aSecondCrossingAnnouncesAgain() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
         let events = HealthEventLog()
         let health = coordinator(
             authority: authority,
@@ -333,18 +339,20 @@ struct EnforcementHealthCoordinatorTests {
         #expect(await health.attemptRecovery() == true)
         await health.reportEnforcementFault(.pathUnverified)
 
-        #expect(events.events == [
-            .enteredDegraded(.failedOpen), .returnedToHealthy,
-            .enteredDegraded(.pathUnverified),
-        ])
+        #expect(
+            events.events == [
+                .enteredDegraded(.failedOpen), .returnedToHealthy,
+                .enteredDegraded(.pathUnverified),
+            ])
     }
 
     // MARK: - Retrying to the End Time
 
     @Test("Recovery keeps retrying on the backoff schedule until it succeeds (story 72)")
     func recoveryRetriesWithBackoff() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
-        _ = try await authority.activate(try request("reddit.com"))
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         let naps = NapLog()
         let events = HealthEventLog()
         let health = EnforcementHealthCoordinator(
@@ -368,8 +376,9 @@ struct EnforcementHealthCoordinatorTests {
 
     @Test("A material path change revalidates and enters Degraded when it fails (story 76)")
     func failedRevalidationDegrades() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
-        _ = try await authority.activate(try request("reddit.com"))
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         let events = HealthEventLog()
         let verifier = ScriptedEnforcementVerifier(answers: [.unverified(.pathUnverified)])
         let health = coordinator(authority: authority, verifier: verifier, events: events)
@@ -389,8 +398,9 @@ struct EnforcementHealthCoordinatorTests {
     /// VPN that Retreat can still enforce through is a non-event.
     @Test("A path change that revalidates cleanly tells nobody anything (story 77)")
     func successfulRevalidationIsSilent() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
-        _ = try await authority.activate(try request("reddit.com"))
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         let events = HealthEventLog()
         let verifier = ScriptedEnforcementVerifier(answers: [.verified])
         let health = coordinator(authority: authority, verifier: verifier, events: events)
@@ -408,8 +418,9 @@ struct EnforcementHealthCoordinatorTests {
 
     @Test("An immaterial path repeat does not probe the network")
     func immaterialPathChangeDoesNotProbe() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
-        _ = try await authority.activate(try request("reddit.com"))
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         let verifier = ScriptedEnforcementVerifier(answers: [.verified])
         let health = coordinator(
             authority: authority, verifier: verifier, events: HealthEventLog())
@@ -423,7 +434,8 @@ struct EnforcementHealthCoordinatorTests {
 
     @Test("Path changes with no Commitment running are not probed")
     func idlePathChangesAreNotProbed() async {
-        let authority = CommitmentAuthority(clock: { self.activation })
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
         let verifier = ScriptedEnforcementVerifier(answers: [.verified])
         let health = coordinator(
             authority: authority, verifier: verifier, events: HealthEventLog())
@@ -439,8 +451,9 @@ struct EnforcementHealthCoordinatorTests {
 
     @Test("Path updates from the observer reach revalidation")
     func observedPathsAreDelivered() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
-        _ = try await authority.activate(try request("reddit.com"))
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         let paths = ManualNetworkPathObserver()
         let health = EnforcementHealthCoordinator(
             authority: authority,
@@ -468,7 +481,7 @@ struct EnforcementHealthCoordinatorTests {
     func restartRestoresEnforcementBeforeClaimingHealth() async throws {
         let store = DurableCommitmentStore.inMemory()
         let first = CommitmentAuthority(durableState: store, clock: { self.activation })
-        _ = try await first.activate(try request("reddit.com"))
+        _ = try await first.activateForTesting(try request("reddit.com"))
 
         let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
 
@@ -491,14 +504,15 @@ struct EnforcementHealthCoordinatorTests {
         await health.restoreEnforcement()
 
         #expect(try directives.load().map { $0.isEnforcing(at: $0.publishedAt) } == true)
-        #expect(await restarted.status().enforcement == .healthy)
+        #expect(await restarted.status().enforcement == .degraded(.pathUnverified))
+        #expect(await restarted.status().readiness.validation == nil)
     }
 
     @Test("A clean restart notifies nobody — a restart is not a failure")
     func cleanRestartIsSilent() async throws {
         let store = DurableCommitmentStore.inMemory()
         let first = CommitmentAuthority(durableState: store, clock: { self.activation })
-        _ = try await first.activate(try request("reddit.com"))
+        _ = try await first.activateForTesting(try request("reddit.com"))
 
         let restarted = CommitmentAuthority(durableState: store, clock: { self.activation })
         let events = HealthEventLog()
@@ -506,14 +520,15 @@ struct EnforcementHealthCoordinatorTests {
         await health.restoreEnforcement()
 
         #expect(events.events.isEmpty)
-        #expect(await health.health == .healthy)
+        #expect(await health.health == .degraded(.pathUnverified))
     }
 
     // MARK: - Faults from the enforcement path
 
     @Test("A Scope that could not be delivered degrades rather than looking delivered")
     func undeliverableScopeDegrades() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
         let events = HealthEventLog()
         let health = coordinator(authority: authority, events: events)
         await health.restoreEnforcement()
@@ -534,7 +549,8 @@ struct EnforcementHealthCoordinatorTests {
 
     @Test("A filter that will not arm is reported as failing open")
     func unarmableFilterFailsOpen() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
         let events = HealthEventLog()
         let health = coordinator(authority: authority, events: events)
         await health.restoreEnforcement()
@@ -546,6 +562,7 @@ struct EnforcementHealthCoordinatorTests {
             clock: { self.activation },
             faults: health
         )
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         await filter.publishCurrentScope()
         await filter.setUserInterfaceIsRunning(true)
 
@@ -613,6 +630,7 @@ struct EnforcementHealthCoordinatorTests {
         lastKnownGood.heal()
         _ = await health.attemptRecovery()
 
+        await waitUntil { (try? directives.load())?.generation == 2 }
         #expect(try directives.load().map { $0.isEnforcing(at: $0.publishedAt) } == true)
         #expect(try directives.load()?.generation == 2)
     }
@@ -633,17 +651,20 @@ struct EnforcementHealthCoordinatorTests {
         let health = coordinator(authority: authority, events: events)
         await health.restoreEnforcement()
         await authority.setFaultReporter(health)
-        _ = try await authority.activate(try request("reddit.com"))
-        #expect(await authority.status().enforcement == .healthy)
+        _ = try await authority.activateForTesting(try request("reddit.com"))
+        #expect(await authority.status().enforcement == .degraded(.pathUnverified))
 
         current.inject(.unwritable)
-        _ = try await authority.strengthen(.websites([try domain("youtube.com")]))
+        await #expect(throws: DaemonError.self) {
+            try await authority.strengthen(.websites([try domain("youtube.com")]))
+        }
 
         // The request still succeeded — refusing it would be the one outcome
         // that weakens the Commitment — and the strengthened Scope is in force.
-        #expect(await authority.status().commitment.activeGeneration == 2)
+        #expect(await authority.status().commitment.activeGeneration == 1)
         await waitUntil {
             await authority.status().enforcement == .degraded(.recoveringFromCorruption)
+                && events.degradedTransitions == 1
         }
         #expect(events.degradedTransitions == 1)
     }
@@ -671,10 +692,12 @@ struct EnforcementHealthCoordinatorTests {
         )
         await health.restoreEnforcement()
         await authority.setFaultReporter(health)
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
 
         current.inject(.unwritable)
-        _ = try await authority.strengthen(.websites([try domain("youtube.com")]))
+        await #expect(throws: DaemonError.self) {
+            try await authority.strengthen(.websites([try domain("youtube.com")]))
+        }
         await waitUntil { await health.health == .degraded(.recoveringFromCorruption) }
 
         // The record in the slot still reads back perfectly — and it is the
@@ -694,8 +717,9 @@ struct EnforcementHealthCoordinatorTests {
     /// has left. Letting it land would claim health on stale evidence.
     @Test("A verification that passes after a newer fault does not claim health")
     func staleVerificationDoesNotOverwriteANewerFault() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
-        _ = try await authority.activate(try request("reddit.com"))
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         let events = HealthEventLog()
         let verifier = BreakingEnforcementVerifier()
         // The retry loop is parked for the duration, so the only probe that
@@ -725,8 +749,9 @@ struct EnforcementHealthCoordinatorTests {
 
     @Test("Degraded changes nothing about the Commitment itself")
     func degradedIsNotALever() async throws {
-        let authority = CommitmentAuthority(clock: { self.activation })
-        _ = try await authority.activate(try request("reddit.com", duration: 4))
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
+        _ = try await authority.activateForTesting(try request("reddit.com", duration: 4))
         let before = await authority.status()
 
         let health = coordinator(authority: authority, events: HealthEventLog())
@@ -757,5 +782,56 @@ extension CommitmentStatus {
     var activeGeneration: Int? {
         guard case .active(let commitment) = self else { return nil }
         return commitment.scopeGeneration
+    }
+}
+
+extension EnforcementHealthCoordinatorTests {
+    @Test("A failed idle check retries on reconnection while the filter is still enabled")
+    func reconnectWhileIdle() async {
+        let authority = CommitmentAuthority()
+        await authority.recordFilterConfigurationIsEnabled(true)
+        await authority.recordValidation(.failed(.networkUnavailable), at: .now)
+        let verifier = ScriptedEnforcementVerifier(answers: [.verified])
+        let health = coordinator(authority: authority, verifier: verifier, events: HealthEventLog())
+        await health.restoreEnforcement()
+        await health.observe(.init(isSatisfied: false, usesVPN: false, interfaces: []))
+        await health.observe(.init(isSatisfied: true, usesVPN: false, interfaces: ["en0"]))
+        #expect(verifier.verificationCount == 1)
+        await health.stop()
+    }
+}
+
+extension EnforcementHealthCoordinatorTests {
+    @Test("A new active publication requires its own successful challenge before recovery")
+    func activePublicationCheck() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        let directives = InMemoryEnforcementDirectiveStore()
+        let filter = FilterArmingCoordinator(
+            authority: authority, configuration: RecordingFilterConfiguration(),
+            directives: directives, clock: { self.activation })
+        let validator = EnforcementValidator(
+            lender: filter, path: filter,
+            connector: ScriptedConnector([
+                ValidationDomains.blocktest.probed: .connectionRejected,
+                ValidationDomains.blocktest.control: .answered,
+            ]), recorder: authority, clock: { self.activation })
+        let health = EnforcementHealthCoordinator(authority: authority, verifier: validator)
+        await filter.setFaultReporter(health)
+        await health.restoreEnforcement()
+        await filter.start()
+        await filter.setUserInterfaceIsRunning(true)
+        #expect(await health.validate() == .passed)
+        let saved = try await authority.activate(try request("example.com"))
+        #expect(!saved.enforcement.isHealthy)
+        await waitUntil { await authority.status().enforcement.isHealthy }
+        #expect(try directives.load()?.scope?.generation == 1)
+        let strengthened = try await authority.strengthen(.websites([Domain("example.org")!]))
+        #expect(!strengthened.enforcement.isHealthy)
+        await waitUntil { await authority.status().enforcement.isHealthy }
+        #expect(try directives.load()?.scope?.generation == 2)
+        #expect(try directives.load()?.validation == nil)
+        #expect(directives.publishedDirectives.compactMap(\.validation).count == 3)
+        await filter.stop()
+        await health.stop()
     }
 }

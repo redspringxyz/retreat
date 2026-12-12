@@ -48,7 +48,9 @@ struct ObservedCommitment: Hashable, Sendable {
     var activatedAt: Date { status.activatedAt }
 
     /// Whether Retreat can currently verify that the full Scope is enforced.
-    var health: CommitmentHealth { status.health }
+    var health: CommitmentHealth {
+        enforcement?.health == .degraded ? .degraded : status.health
+    }
 
     /// Why enforcement is unverified, or `nil` when it is verified.
     var degradedReason: DegradedReason? {
@@ -69,7 +71,10 @@ struct ObservedCommitment: Hashable, Sendable {
 
     /// The fixed 24-hour boundary, anchored to the original activation.
     var boundary: ActivationBoundary {
-        ActivationBoundary(activatedAt: status.activatedAt)
+        // Use the authority's projected cap. Powered-off time and wall-clock
+        // changes shift the projection without changing the elapsed budget.
+        ActivationBoundary(activatedAt: latestPermittedEndTime.addingTimeInterval(
+            -CommitmentDuration.maximumSeconds))
     }
 
     /// The latest End Time any extension may reach.
@@ -80,6 +85,11 @@ struct ObservedCommitment: Hashable, Sendable {
     /// **This is the firm number** — the End Time is only its calendar
     /// rendering (ADR 0015).
     func remainingDuration(asOf now: Date) -> TimeInterval {
+        if let bootID = status.bootID, bootID == BootClock.bootID,
+            let deadline = status.expiryContinuousSeconds
+        {
+            return max(0, min(status.remainingDuration, deadline - BootClock.continuousSeconds))
+        }
         let elapsed = max(0, now.timeIntervalSince(observedAt))
         return max(0, status.remainingDuration - elapsed)
     }
@@ -127,8 +137,8 @@ struct ObservedCommitment: Hashable, Sendable {
         tolerance: TimeInterval = 120
     ) -> Bool {
         guard status.remainingDuration <= previous.status.remainingDuration else { return false }
-        let previousEndTime = previous.projectedEndTime(asOf: previous.observedAt).date
-        let currentEndTime = projectedEndTime(asOf: observedAt).date
+        let previousEndTime = previous.status.projectedEndTime.date
+        let currentEndTime = status.projectedEndTime.date
         return currentEndTime.timeIntervalSince(previousEndTime) > tolerance
     }
 }

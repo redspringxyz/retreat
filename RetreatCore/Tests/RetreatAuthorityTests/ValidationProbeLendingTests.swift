@@ -61,7 +61,8 @@ struct ValidationProbeLendingTests {
         let directives = InMemoryEnforcementDirectiveStore()
         let coordinator = coordinator(authority: authority, directives: directives)
         await coordinator.start()
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
+        await waitUntil { (try? directives.load())?.generation == 1 }
 
         let before = try #require(try directives.load())
         _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
@@ -79,7 +80,8 @@ struct ValidationProbeLendingTests {
         let directives = InMemoryEnforcementDirectiveStore()
         let coordinator = coordinator(authority: authority, directives: directives)
         await coordinator.start()
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
+        await waitUntil { (try? directives.load())?.generation == 1 }
 
         _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
 
@@ -107,12 +109,14 @@ struct ValidationProbeLendingTests {
         let directives = InMemoryEnforcementDirectiveStore()
         let coordinator = coordinator(authority: authority, directives: directives)
         await coordinator.start()
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
+        await waitUntil { (try? directives.load())?.generation == 1 }
         _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))
 
         _ = try await authority.strengthen(
             .websites([try #require(Domain("youtube.com"))]))
 
+        await waitUntil { (try? directives.load())?.generation == 2 }
         let published = try #require(try directives.load())
         #expect(published.generation == 2)
         #expect(published.scope?.domains.count == 2)
@@ -125,7 +129,8 @@ struct ValidationProbeLendingTests {
         let directives = InMemoryEnforcementDirectiveStore()
         let coordinator = coordinator(authority: authority, directives: directives)
         await coordinator.start()
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
+        await waitUntil { (try? directives.load())?.generation == 1 }
 
         let published = directives.publishedDirectives.count
         await coordinator.withdrawValidationProbe()
@@ -190,7 +195,7 @@ struct ValidationProbeLendingTests {
         let coordinator = coordinator(
             authority: authority, directives: InMemoryEnforcementDirectiveStore())
         await coordinator.start()
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         while await coordinator.armingState != .armed { await Task.yield() }
 
         _ = await coordinator.lendValidationProbe(try probe("old.blocktest.retreat.computer"))

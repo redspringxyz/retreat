@@ -1,4 +1,5 @@
 import SwiftUI
+import RetreatIPC
 
 /// Setup, as the main screen of the application on a Mac that isn't set up
 /// (ux-overhaul wireframes: the welcome is the window, not a sheet over one).
@@ -18,10 +19,10 @@ struct OnboardingView: View {
             .frame(width: OnboardingSheet.width)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.content)
-            .task { await model.begin() }
-            // Live detection, for as long as setup is on screen: the rows flip
-            // because macOS granted an approval, never because someone said so.
-            .task { await model.watchApprovals() }
+            .task {
+                await model.begin()
+                await model.watchApprovals()
+            }
             // Runs on arriving at the test step, and again if the flow is sent
             // back to step 2 and returns — the identity is the step, so a
             // re-entry is a fresh run rather than a remembered verdict.
@@ -32,7 +33,11 @@ struct OnboardingView: View {
     private var content: some View {
         switch model.step {
         case .welcome:
-            OnboardingWelcomeView(model: model)
+            if model.isResuming {
+                ProgressView("Checking setup…")
+            } else {
+                OnboardingWelcomeView(model: model)
+            }
         case .installAndAuthorize:
             OnboardingApprovalsView(model: model)
         case .enforcementTest:
@@ -121,15 +126,25 @@ enum OnboardingPreviewFixtures {
         offersLaunchAtLogin: Bool = true,
         recheckLinger: Duration = .seconds(6)
     ) -> OnboardingModel {
-        OnboardingModel(
+        let enforcement = StubEnforcementStatusSource(status: status)
+        let source = StubFilterConsent(state: consent)
+        return OnboardingModel(
             systemExtension: StubSystemExtensionApproval(approval: systemExtension),
             backgroundItem: StubBackgroundItemApproval(approval: backgroundItem),
-            filterConsent: StubFilterConsent(state: consent),
+            filterConsent: source,
             enforcementTest: StubEnforcementTest(outcome: outcome, duration: testDuration),
-            enforcement: StubEnforcementStatusSource(status: status),
+            enforcement: enforcement,
             settings: RecordedSystemSettings(),
             launchAtLogin: offersLaunchAtLogin ? StubLaunchAtLogin() : nil,
-            recheckLinger: recheckLinger
+            recheckLinger: recheckLinger,
+            currentStatus: { source.latest },
+            refreshEnforcement: {
+                source.latest = DaemonStatus(
+                    observedAt: .now, commitment: .idle, readiness: SampleCollection.validatedReadiness(),
+                    compatibility: DaemonCompatibility()
+                )
+                enforcement.status = .idle
+            }
         )
     }
 }

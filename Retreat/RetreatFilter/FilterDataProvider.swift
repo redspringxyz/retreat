@@ -18,7 +18,9 @@ import os
 ///
 /// The provider holds **no** Commitment authority. It enforces what the daemon
 /// publishes and has no way to shorten, weaken, or end a Commitment (ADR 0013).
-final class FilterDataProvider: NEFilterDataProvider {
+/// The classifier and watcher synchronize internally. The only mutable
+/// provider property is the watcher reference, guarded by `lock`.
+final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private let classifier = FlowClassifier()
     private let log = Logger(subsystem: "com.redspring.Retreat.filter", category: "enforcement")
 
@@ -27,7 +29,7 @@ final class FilterDataProvider: NEFilterDataProvider {
 
     // MARK: - Lifecycle
 
-    override func startFilter(completionHandler: @escaping (Error?) -> Void) {
+    override func startFilter(completionHandler: @escaping @Sendable (Error?) -> Void) {
         // The Swift signature accepts `nil` settings, but macOS validates the
         // object on the receiving side and rejects nil ("Settings parameter is
         // not a NEFilterSettings object"), tearing the session down — so the
@@ -52,10 +54,16 @@ final class FilterDataProvider: NEFilterDataProvider {
                 classifier.adopt(directive)
                 // Counters and a generation number. Never a domain, an
                 // address, or a flow (ADR 0011, stories 81 and 85).
-                log.notice("adopted directive \(classifier.diagnosticCounters.description)")
+                let revision = directive.publication?.revision ?? 0
+                log.notice(
+                    "adopted directive \(revision, privacy: .public) \(classifier.diagnosticCounters.description)"
+                )
             }
-            self.lock.withLock { self.watcher = watcher }
-            watcher.start()
+            self.lock.withLock {
+                self.watcher?.stop()
+                self.watcher = watcher
+                watcher.start()
+            }
             completionHandler(nil)
         }
     }
@@ -106,7 +114,7 @@ final class FilterDataProvider: NEFilterDataProvider {
         readBytesStartOffset offset: Int,
         readBytes: Data
     ) -> NEFilterDataVerdict {
-        verdict(for: flow, bytesInspected: offset + readBytes.count)
+        verdict(for: flow, bytesInspected: offset + readBytes.count, passing: readBytes.count)
     }
 
     override func handleInboundData(
@@ -114,7 +122,7 @@ final class FilterDataProvider: NEFilterDataProvider {
         readBytesStartOffset offset: Int,
         readBytes: Data
     ) -> NEFilterDataVerdict {
-        verdict(for: flow, bytesInspected: offset + readBytes.count)
+        verdict(for: flow, bytesInspected: offset + readBytes.count, passing: readBytes.count)
     }
 
     /// The flow's data is finished in one direction. Judged, not waved
@@ -145,7 +153,9 @@ final class FilterDataProvider: NEFilterDataProvider {
     /// is a flow already released from inspection; macOS offers no way to
     /// reclaim one, and that residual gap is flagged for the physical-Mac
     /// enforcement proofs in issues #10–#13.
-    private func verdict(for flow: NEFilterFlow, bytesInspected: Int) -> NEFilterDataVerdict {
+    private func verdict(for flow: NEFilterFlow, bytesInspected: Int, passing: Int = 0)
+        -> NEFilterDataVerdict
+    {
         let classification = classifier.classifyInspectedFlow(
             FlowEvidence(flow: flow),
             bytesInspected: bytesInspected
@@ -156,7 +166,10 @@ final class FilterDataProvider: NEFilterDataProvider {
         case .allowAndRelease:
             return .allow()
         case .allowUnderInspection(let peekBytes):
-            return NEFilterDataVerdict(passBytes: bytesInspected, peekBytes: peekBytes)
+            // The offset counts earlier callbacks. Only this buffer remains
+            // to pass and only the unspent portion of the budget to peek.
+            return NEFilterDataVerdict(
+                passBytes: passing, peekBytes: max(0, peekBytes - bytesInspected))
         }
     }
 }

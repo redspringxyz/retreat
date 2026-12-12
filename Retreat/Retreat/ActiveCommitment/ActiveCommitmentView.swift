@@ -68,6 +68,7 @@ struct ActiveCommitmentView: View {
                     Button(verb.title) { model.present(verb) }
                         .buttonStyle(.palette)
                         .accessibilityHint(verb.subtitle)
+                        .disabled(model.isDisconnected)
                 }
             }
             .accessibilityElement(children: .combine)

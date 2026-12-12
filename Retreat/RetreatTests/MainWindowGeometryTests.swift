@@ -151,6 +151,14 @@ struct MainWindowGeometryTests {
         return host.sizeThatFits(in: proposal)
     }
 
+    @Test func recoveryIsAvailableAfterExpiryWithInvalidatedReadiness() {
+        let window = window(for: .idle)
+        window.active.apply(DaemonStatus(observedAt: .now, commitment: .expired(endedAt: .now)))
+        #expect(!window.showsRecovery)
+        window.active.acknowledgeExpiry()
+        #expect(window.showsRecovery)
+    }
+
     // MARK: - The window, in a state
 
     /// The composed window, built the way the scene builds it: one
@@ -165,7 +173,7 @@ struct MainWindowGeometryTests {
             authority: StubCommitmentAuthorityClient(),
             readinessChecker: StubEnforcementReadinessChecker(),
             router: MenuBarRouter(),
-            makeOnboarding: { _ in OnboardingPreviewFixtures.model() }
+            setup: OnboardingPreviewFixtures.model()
         )
     }
 

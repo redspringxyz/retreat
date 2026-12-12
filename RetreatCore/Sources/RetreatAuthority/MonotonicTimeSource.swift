@@ -1,4 +1,4 @@
-import Darwin
+import RetreatCore
 import Foundation
 
 /// The only kind of time that may consume a Commitment's remaining duration.
@@ -47,20 +47,7 @@ public protocol MonotonicTimeSource: Sendable {
 /// powered-off time uncountable — and why restart recovery reads the durable
 /// checkpoint instead (see ``CommitmentClock``).
 public struct ContinuousMonotonicTimeSource: MonotonicTimeSource {
-    /// Seconds per `mach_continuous_time()` tick on this machine.
-    private static let secondsPerTick: Double = {
-        var timebase = mach_timebase_info()
-        guard mach_timebase_info(&timebase) == KERN_SUCCESS, timebase.denom != 0 else {
-            // Apple Silicon and Intel both report a usable timebase; if the
-            // kernel ever refuses, nanoseconds is the documented default ratio.
-            return 1e-9
-        }
-        return Double(timebase.numer) / Double(timebase.denom) / 1e9
-    }()
-
     public init() {}
 
-    public var secondsSinceOrigin: TimeInterval {
-        Double(mach_continuous_time()) * Self.secondsPerTick
-    }
+    public var secondsSinceOrigin: TimeInterval { BootClock.continuousSeconds }
 }

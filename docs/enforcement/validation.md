@@ -1,275 +1,127 @@
 # End-to-end enforcement validation
 
-Ticket 0007 (issue #23). The one component that proves Retreat's *real* filter
-path drops a controlled domain — not a simulation, not a self-report from a
-component about itself.
+Retreat checks that a fresh connection to a controlled hostname fails during a
+short challenge and succeeds before and after it. A successful challenge is
+evidence about those requests. It cannot identify a running provider instance,
+prove adoption of an exact revision, or guarantee coverage of other hosts,
+browsers, cached pages or connections that were already open.
 
-It answers the same question in three places:
+## What runs
 
-| Where | Caller | Ticket |
-|---|---|---|
-| Onboarding's end-to-end test step | `validateEnforcement()` over XPC | 0012 |
-| The pre-activation readiness check | `DaemonEnforcementReadinessChecker` → `validateEnforcement()` | 0009 |
-| Revalidation after a network-path change, and each recovery retry | `EnforcementVerifying` inside the daemon | 0006 |
+Onboarding, Review, active Scope changes, restoration and recovery use the
+same daemon validator. Simultaneous callers share one task. A later environment
+waits for the previous owner to withdraw its probe. The authority rejects a
+result if the Scope, configuration or network path changed during the check.
 
-## The controlled test domain
+The [diagnostic Worker](../../Infra/blocktest/worker.js) returns HTTP 200 and
+`ok <hostname>` over HTTPS. The test uses `old.blocktest.retreat.computer` as
+its challenge and `new.blocktest.retreat.computer` as the control. The apex
+and `deep.old.blocktest.retreat.computer` are available for manual coverage
+checks. The names can share addresses with unrelated sites. No address is
+assumed to belong exclusively to Retreat.
 
-A project-owned Cloudflare Worker with per-hostname custom domains. Issue #15's
-testing decisions require a project-controlled zone: "localhost and public
-Websites cannot determine pass or fail."
+1. Inspect macOS preferences and confirm the expected socket filter is enabled.
+   Initial consent waits for the app's explicit arming request after extension
+   approval. The daemon can inspect which provider is named in preferences.
+   The app separately checks system extension properties.
+2. If either diagnostic name falls within the active Scope, return
+   `inconclusive`. Never exempt a selected Website or send the person's list
+   over the network.
+3. Establish reachability and verify response identities for both names in
+   parallel. Each request uses a fresh ephemeral session, rejects redirects,
+   ignores cookies and caches, and reads at most 512 bytes of response body.
+4. Publish a new revision containing the unchanged Scope and a short-lived
+   `ValidationProbe`. Read it back and confirm configuration again. The probe
+   expires after at most 20 seconds independently of normal withdrawal.
+5. Require a connection rejection for the challenge host, the expected response
+   from the control, and a second rejection for the challenge. Recheck the
+   directive while the probe is still live.
+6. Withdraw the probe on every exit after lending. A pass also requires the
+   expected response from the challenge host after withdrawal, another
+   preference check and the current publication without the probe.
+7. Record the verdict only if the environment is still current. Return to the
+   ordinary arming policy. A disarmed idle Mac cannot use a previous pass to
+   start a Commitment.
 
-| Hostname | Role |
+A request has a three-second timeout. After a publication, a result consistent
+with the previous state permits one repeat after 300 ms. At most seven
+sequential request rounds and two waits consume 21.6 seconds of the 30-second
+XPC deadline. A slow preference operation can still outlive the caller's
+deadline. A timeout supplies no evidence of enforcement.
+
+## Interpreting failures
+
+| Observation | Result |
 |---|---|
-| `blocktest.retreat.computer` | apex of the test tree |
-| `old.blocktest.retreat.computer` | **the probed name** — lent to the provider, expected to be dropped |
-| `new.blocktest.retreat.computer` | **the control** — never lent, expected to answer |
-| `deep.old.blocktest.retreat.computer` | nested under the probed name; belongs to the fuller matrix in issues #10–#13 |
+| Missing provider configuration | `extensionNotApproved` (an inference from preferences) |
+| Filter disabled after arming | `filterNotArmed` |
+| Both test hosts unreachable | `networkUnavailable` |
+| Challenge host still answers during the probe | `connectionNotDropped` |
+| Collision with Scope, one unreachable host, unexpected response, cancellation, stale publication or other uncertainty | `inconclusive` or discarded as obsolete |
 
-All four answer HTTP 200 over HTTPS with the body `ok <hostname>`, verified live
-while writing this.
+A candidate rejection means Foundation's
+[`cannotConnectToHost`](https://developer.apple.com/documentation/foundation/urlerror/code/cannotconnecttohost)
+or [`networkConnectionLost`](https://developer.apple.com/library/archive/qa/qa1941/_index.html)
+before the HTTP response. A signed test on macOS 15.7.7 showed the network
+filter terminating the connection before TLS and URLSession reporting -1005.
+An interrupted response body never counts. An unavailable server can produce
+the same errors, so a single rejection never
+passes the check. DNS failures, TLS errors, cancellations, timeouts and other
+errors cannot count as rejections. Other software could mimic the observed
+sequence and an OS version could expose a real drop differently. Verify the
+signed build on each supported OS before relying on this mapping.
 
-**The deployment config is not in the repo yet.** Issue #23's comment describes
-it as living at `Infra/blocktest/` (`wrangler.jsonc` + `worker.js`, redeployed
-with `npx wrangler deploy`, Cloudflare login `loren@redspring.xyz`), but nothing
-matching that path is committed on `main`. The zone is therefore live but not
-reproducible from a checkout. Nothing in this ticket depends on those files —
-only on the live hostnames — but committing them is worth doing before anyone
-needs to change the zone.
+A new Commitment requires an enabled configuration and a passing result no
+older than 120 seconds at the authority. Readiness does not survive restart.
+During a Commitment, losing the diagnostic service changes health to Degraded
+and starts retrying with backoff. The provider continues matching the saved
+Scope locally until expiry. Material path changes invalidate evidence. On
+reconnection an idle Mac with an enabled filter can retry a needed check.
 
-**Why two siblings rather than a domain plus some third-party control.** Both
-names are the same origin on the same shared Cloudflare anycast addresses. That
-makes the hostname the *only* variable between the two connections: if the
-control answers and the probed name does not, the difference cannot be the
-network, the route, the origin, or the certificate — it is the filter
-attributing a flow to a name and dropping it.
+## Signed acceptance checks
 
-**The addresses are not Retreat's.** They are anycast addresses shared with
-unrelated properties — precisely the shared-infrastructure ambiguity
-`EvidenceBoundedPolicy` is written for. No assertion anywhere treats them as
-unique to the test domain: every check here is name-based, and the response body
-names the host that answered.
+Use a disposable test Mac or clean VM snapshot with the distribution build,
+then repeat sleep and network changes on hardware. Keep logs limited to
+versions, revisions, aggregate counts, timing and synthetic outcomes.
 
-**Connection coalescing.** HTTP/2 lets a client reuse one connection for two
-names when a single certificate covers both — which would mean the second probe
-never becomes a new flow and the filter never gets to judge it. Two things
-prevent it. Cloudflare mints a dedicated certificate per custom domain, and
-neither covers the other name (`old.`'s SANs are `retreat.computer`,
-`old.blocktest.retreat.computer`, `*.old.blocktest.retreat.computer`). And
-`URLSessionDiagnosticConnector` uses a fresh ephemeral `URLSession` per probe and
-invalidates it, so there is no pool to reuse. If the zone is ever reissued under
-one certificate, the second mitigation is what still holds.
+- Deny extension and filter consent separately. Confirm there is no unsolicited
+  repeat prompt. Grant each permission and retry without relaunching. Revoke
+  the configuration during Review and confirm activation is refused.
+- Run setup and Review concurrently. Confirm one challenge and one withdrawal.
+  Check the provider's local adoption logs against the directive revisions.
+  Confirm the actual Foundation outcome on a new flow when the provider
+  returns a drop. Check successful baseline and release, and an allowed sibling.
+- With a working control, inject a DNS failure, TLS failure, timeout and
+  persistent connection refusal for the challenge host. None should pass.
+  Repeat offline and reconnect with the app open. Check that recovery runs.
+- Start with an unrelated test site, then strengthen during a challenge.
+  Confirm the old result cannot mark the new Scope healthy. With the test
+  apex selected, expect an inconclusive check and both names still blocked.
+- Restart the daemon and provider independently. Interrupt a publication and
+  replace the delivery directory. Confirm convergence to the latest Scope.
+  A saved active Commitment must remain unverified until checked again.
+- Stop the daemon during a probe in an isolated fixture, suppressing restart
+  only in the fixture. Verify independent probe expiry, then Scope expiry
+  across sleep on the same boot. Verify restoration separately after reboot.
+- Compare cold and reused connections across browsers and native clients,
+  IPv4 and IPv6, VPNs, encrypted DNS, shared addresses and HTTP/3. Record
+  missed and unrelated drops separately. Confirm that diagnostics contain
+  no real domains, flow addresses or browsing history.
 
-## The check
+Swift package tests use injected clocks, local temporary files and synthetic
+network outcomes. They do not install an extension or exercise real drops.
 
-1. **Pre-flight, offline.** Read the filter configuration. Not approved →
-   `extensionNotApproved`. No network needed, which matters for ADR 0017 and
-   means the user gets a cause they can act on rather than a mysterious
-   connection failure.
-2. **Lend the validation probe.** `FilterArmingCoordinator` — the only writer of
-   the enforcement directive and the only caller of `FilterConfiguring` —
-   publishes a directive carrying a `ValidationProbe` for the probed name
-   *alongside* the Commitment's Scope, **and arms the filter**. If the write
-   fails, the check reports `inconclusive` and stops: probing a hostname the
-   provider was never told about proves nothing.
-3. **Confirm the filter came up.** Still not armed → `filterNotArmed`.
+## Recording fresh connections
 
-   Checked *after* lending, not before, and this ordering is load-bearing.
-   Arming today happens only for an active Commitment (ADR 0014's
-   user-interface half is ticket 0014's), so a check that read the arming state
-   first would report `filterNotArmed` on every idle Mac, refuse every
-   activation, and deadlock the product: a Commitment needs a passing check, a
-   passing check needs an armed filter, and only a Commitment arms it. ADR 0014
-   puts "arms *and* validates" in one sentence precisely because they go
-   together, so asking for the filter is part of running the check. Reaching
-   step 3 disarmed now means something real: Retreat asked and the filter did
-   not come up.
-4. **Two connections**, probed name first, then the control, each through the
-   ordinary network stack.
-5. **Withdraw the probe**, on every path out. The ordinary arming rule then
-   decides again — so an idle Mac disarms, and a Commitment stays armed.
-6. **Verdict:**
+Run `bash Scripts/check-filter.sh baseline` in an isolated signed test session
+to collect a CSV sample from the four fixed diagnostic hosts. Use `narrow`
+after selecting the old subdomain, `apex` after adding its parent and
+`released` after expiry. These arguments only label expected outcomes.
+The script makes four HTTPS requests and never changes a Commitment.
+Selecting the challenge host intentionally makes the app's own check
+inconclusive. Record that collision as a separate case.
 
-| probed | control | verdict |
-|---|---|---|
-| did not complete | answered | **passed** |
-| did not complete | did not complete | `networkUnavailable` |
-| did not complete | answered by something else | `inconclusive` |
-| answered | anything | `connectionNotDropped` |
-| answered by something else | anything | `inconclusive` |
-
-"Answered by something else" is a 200 whose body is not `ok <hostname>` — a
-captive portal or interception proxy. Without that check, a portal answering 200
-for everything would read as a healthy network and turn an intercepted probe
-into a pass.
-
-## The validation probe is not a Scope
-
-A **Scope** is the set of Websites a Commitment makes unavailable: resolved at
-activation, inspectable in the UI, additive-only. A diagnostic hostname is none
-of those. So `ValidationProbe` is a separate field on the enforcement directive
-that:
-
-- never joins `Scope.domains` and never appears in `DaemonStatus`;
-- never mints a Scope generation;
-- carries its own `expiresAt` (≤ 20 seconds), which the provider honours without
-  being told — so a daemon killed mid-check cannot leave a domain blocked;
-- is carried forward by a mid-check strengthening rather than erased by it, and
-  removed by exactly one withdrawal.
-
-## Refusing activation
-
-`EnforcementReadinessReport.activationRefusal(asOf:)` is the rule, and both ends
-read it: the daemon refuses `activate` over XPC, and the activation flow refuses
-before it will show a confirmable preview. A verdict is current for 120 seconds
-— the same window ticket 0009's flow re-checks on, so the daemon can never
-refuse a confirm the user was shown as permitted.
-
-A *failed* verdict is reported as the failure even once it has aged out;
-replacing a named cause with "your check is old" would swap a real explanation
-for a procedural one.
-
-Readiness is deliberately **not durable**. A restarted daemon has validated
-nothing and refuses activation until it runs the check again.
-
-## What losing the diagnostic service can and cannot do
-
-For a Commitment that is **already running**, ADR 0017 holds exactly: losing the
-diagnostic service may change what Retreat *says*, never what it *enforces*. A
-failing check produces `unverified`, which ADR 0018's machine turns into
-Degraded — a state that keeps enforcing and keeps retrying until the End Time.
-The validator holds nothing that could shorten a Commitment, shrink a Scope,
-disarm a filter, or stop publishing a directive; strengthening and extension are
-not gated on it at all.
-
-### Settled: an offline Mac cannot *start* a Commitment (ADR 0017, amended)
-
-This was an open tension when ticket 0007 landed: ADR 0017's original wording
-included *starting* a Commitment among the things that must work offline, while
-issue #15 and ui-spec §8 require a failed current-path validation to refuse
-activation — and the check needs the network by construction.
-
-**Settled on 2026-07-25 (issue #23): ADR 0017 was amended to carve out the
-pre-activation check.** An offline Mac is refused activation with the cause
-named (`networkUnavailable`), rather than permitted to start a Commitment on
-unproven enforcement. A Commitment that is already *running* keeps the full
-offline guarantee: losing the diagnostic service only affects health reporting
-(Degraded, ADR 0018), never enforcement. Onboarding copy (ticket 0012) should
-present the refusal accordingly.
-
-## What automated tests cover, and what they cannot
-
-`swift test` covers the verdict table, every typed result, the network-down
-vs. filter-working distinction, the lending and withdrawal of the probe, its
-expiry, the activation gate, and the response-identity rule — all against an
-injected connection layer. **CI never reaches `blocktest.retreat.computer`**, and
-nothing in the suite requires it.
-
-What no test process can establish: that a `NEFilterNewFlowVerdict.drop()`
-actually prevents a `URLSession` request from completing. That needs a signed,
-human-approved system extension. Below is the checklist for it.
-
-## Manual verification
-
-**Blocked on the signed build** (issue #21): the system extension has never been
-activated on any machine, so `filterPathReadiness()` reports not approved and
-every run returns `extensionNotApproved`. That is the honest answer, and it is
-what the check is *supposed* to say in that state. Run the rest once the signed
-build exists; record the transcript on issue #23.
-
-Prerequisites: steps 1–5 of the manual verification in
-`docs/enforcement/network-extension.md` (signed build, approved extension,
-loaded daemon). The signed build comes from `Scripts/release.sh` — see
-`docs/distribution.md` § Release checklist, which is the step that unblocks
-this one.
-
-1. **Unapproved extension is named.** Before approving the extension, run
-   `./Scripts/dev-daemon.sh validate`. Expect `extensionNotApproved` and exit
-   code 2. Confirm with `nettop`/`tcpdump` that **no** connection to
-   `blocktest.retreat.computer` was attempted — the pre-flight must be offline.
-2. **The check arms an idle filter, passes, and puts it back.** Approve the
-   extension. With no Commitment running, confirm System Settings ▸ Network
-   Extensions shows Retreat's filter **off**. Run `validate`: expect
-   `"validation": "passed"` and exit code 0. Confirm the filter is **off**
-   again afterwards.
-
-   This is the deadlock case from step 3 of "The check" above. If it reports
-   `filterNotArmed`, the arming-inside-lending path has regressed and no
-   Commitment can be started on any Mac.
-3. **The check passes during a Commitment without disturbing it.** Start a
-   Commitment over any Website. Run `validate`: expect `passed`. Confirm the
-   filter stays **on** throughout, and that a `curl` to a scoped Website keeps
-   failing before, during and after.
-4. **The probe never persists.** Immediately after step 3, inspect
-   `/Library/Application Support/Retreat/enforcement-directive.json`. It must
-   contain the Commitment's Scope and **no** `validation` field. Then confirm
-   `curl -v https://old.blocktest.retreat.computer/` succeeds again — the probe is
-   gone, not merely unlisted.
-5. **The probe expires on its own.** With a Commitment active, run `validate`
-   and `kill -9` the daemon inside the window. Confirm the directive on disk
-   still names the probe, and that `curl https://old.blocktest.retreat.computer/`
-   succeeds once 20 seconds have passed — the provider stopped honouring it with
-   no daemon to tell it to.
-6. **The check fails when the filter genuinely cannot enforce.** Issue #23's
-   acceptance criterion asks for "fails with it disarmed". Since asking for the
-   check now asks for the filter, a merely-idle filter is no longer a failure
-   case — it is step 2, and it passes. The two reachable ways for the filter to
-   really not be there are these; run both:
-   - Turn the extension off in System Settings ▸ Network Extensions (or
-     `systemextensionsctl uninstall`), then run `validate`. Expect
-     `extensionNotApproved`.
-   - With the extension approved, deny the filter configuration (toggle Retreat
-     off while `validate` runs, or revoke the daemon's Network Extension
-     entitlement in a scratch build). Expect `filterNotArmed` — which now means
-     "Retreat asked and it did not come up" rather than "nobody asked".
-7. **Network down is not a pass.** With the filter armed, disable networking
-   entirely and run `validate`. Expect `networkUnavailable`, **not** `passed`.
-   This is the single most important line in the checklist: it is the failure
-   mode that would let Retreat claim proof from an unplugged cable.
-8. **A working filter is distinguished from a dead network.** With the filter
-   armed and the network up, confirm `curl https://new.blocktest.retreat.computer/`
-   succeeds while the check reports `passed`.
-9. **The Commitment is untouched throughout.** After every run above, confirm
-   `./Scripts/dev-daemon.sh status` reports the same Scope, the same generation,
-   and remaining duration that only decreased by elapsed time.
-10. **Degraded, not weakened.** With a Commitment active, block
-    `blocktest.retreat.computer` at the router and force a network-path change (turn
-    a VPN on). Confirm the Commitment goes Degraded with reason `pathUnverified`,
-    that its Scope is still enforced (`curl` to a scoped Website still fails),
-    and that exactly one notification-worthy transition was emitted.
-11. **No history.** Confirm neither `/Library/Application Support/Retreat/` nor
-    `log show --predicate 'process == "RetreatDaemon"'` records which hostnames
-    were probed, when, or how often, beyond the current verdict (ADR 0011).
-
-## Seams left for later tickets
-
-- **Onboarding's test step (0012)** renders running / success / did-not-pass and
-  the retry — landed; see `docs/design/onboarding.md`. It keeps all five
-  failures distinct rather than collapsing them the way the activation flow's
-  ``ActivationRefusalCause`` does, because "a VPN is routing around the filter"
-  and "this Mac is offline" have different fixes and only onboarding is trying
-  to get one applied.
-- **`extensionIsApproved` is inferred** from macOS holding a filter
-  configuration that names Retreat's provider — a root daemon has no approval
-  API. Conservative in the right direction (a missing configuration reports not
-  approved), but replacing the inference belongs with issue #21's signed-build
-  work and issue #9's health state machine.
-- **The daemon does not validate at start-up.** ADR 0014 ties validation to
-  Retreat being opened, and how the daemon learns a presentation process is
-  running is ticket 0014's decision. Until then the check runs when a surface
-  asks for it and when ADR 0018's revalidation fires.
-- **Arming is currently a side of this check.** Once ticket 0014 wires
-  `setUserInterfaceIsRunning`, an open Retreat will already have armed the
-  filter and step 2 above becomes uneventful. The `enforcementValidationIsRunning`
-  condition stays regardless — it is what lets a daemon with no UI attached
-  (onboarding's hand-off, ADR 0018's revalidation after a restart) still prove
-  the path.
-- **Each recovery retry republishes the directive twice** (lend, withdraw) and,
-  on an idle Mac, toggles the filter configuration with it. At the backoff
-  ceiling that is once every five minutes. Cheap, but worth knowing before
-  anyone tightens the retry schedule.
-- **Mapping onto ADR 0018's three reasons** collapses five validation failures
-  into `failedOpen` and `pathUnverified`. Widening the reason vocabulary is a
-  decision **issue #9** owns.
-- **The fuller matrix** — CNAMEs, multiple addresses, IPv6, HTTP/3, DoH/DoT,
-  ECH, varied TTLs, `deep.old.` and sibling behaviour under a narrow Scope —
-  belongs to the physical-Mac proofs in issues #10–#13.
+A curl connection failure can have other causes. Compare against baseline,
+the allowed sibling, provider observations and the post-expiry sample. Keep
+browser-specific trials separate. Include the OS build, Retreat build and
+selected provider build alongside each sample.

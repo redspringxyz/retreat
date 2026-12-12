@@ -23,6 +23,7 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
     private let wait: @Sendable (Duration) async throws -> Void
     private let lock = NSLock()
     private var liveConnection: NSXPCConnection?
+    private var connectionID: UUID?
     private var subscribers: [UUID: AsyncStream<DaemonStatus>.Continuation] = [:]
 
     /// - Parameters:
@@ -57,6 +58,7 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         let (connection, continuations) = lock.withLock {
             let result = (liveConnection, Array(subscribers.values))
             liveConnection = nil
+            connectionID = nil
             subscribers.removeAll()
             return result
         }
@@ -70,31 +72,67 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         try await call(within: deadlines.ordinary) { proxy, reply in proxy.status(reply: reply) }
     }
 
-    public func activate(_ request: ActivationRequest) async throws -> DaemonStatus {
+    @discardableResult
+    public func maintenance(_ request: MaintenanceRequest) async throws -> DaemonStatus {
+        let current = try await status()
+        guard current.compatibility?.isCompatibleWithClient == true,
+            current.compatibility?.capabilities.contains("maintenance") == true else {
+            throw DaemonError.internalFailure(detail: "The background item needs to be updated.")
+        }
         let payload = try encode(request)
         return try await call(within: deadlines.ordinary) { proxy, reply in
+            proxy.maintenance(request: payload, reply: reply)
+        }
+    }
+
+    public func activate(_ request: ActivationRequest) async throws -> DaemonStatus {
+        try await command(request) { proxy, payload, reply in
             proxy.activate(request: payload, reply: reply)
         }
     }
 
     public func strengthen(_ addition: ScopeAddition) async throws -> DaemonStatus {
-        let payload = try encode(addition)
-        return try await call(within: deadlines.ordinary) { proxy, reply in
+        try await command(addition) { proxy, payload, reply in
             proxy.strengthen(request: payload, reply: reply)
         }
     }
 
     public func extend(to newEndTime: ProjectedEndTime) async throws -> DaemonStatus {
-        let payload = try encode(ExtensionRequest(newEndTime: newEndTime))
-        return try await call(within: deadlines.ordinary) { proxy, reply in
+        try await command(ExtensionRequest(newEndTime: newEndTime)) { proxy, payload, reply in
             proxy.extend(request: payload, reply: reply)
         }
     }
 
-    /// The one call with a longer deadline: ADR 0014's check really does take
-    /// tens of seconds, and cutting it short would turn a working end-to-end
-    /// validation into a no-answer. See
-    /// ``DaemonCallDeadlines/enforcementValidation``.
+    /// Never replay an irreversible operation on a missing reply. Only attribute
+    /// success to this caller if the daemon confirms this particular write.
+    private func command<Payload: Codable & Sendable>(
+        _ request: Payload,
+        send: @escaping @Sendable (any RetreatDaemonXPCProtocol, Data, @escaping DaemonReply) -> Void
+    ) async throws -> DaemonStatus {
+        let current = try await status()
+        guard current.compatibility?.isCompatibleWithClient == true,
+            current.compatibility?.capabilities.contains("commandID") == true
+        else {
+            throw DaemonError.daemonUnavailable(detail: "The background item needs to be updated.")
+        }
+        let id = UUID()
+        let payload = try encode(CommandEnvelope(commandID: id, payload: request))
+        do {
+            return try await call(within: deadlines.ordinary) { proxy, reply in
+                send(proxy, payload, reply)
+            }
+        } catch let error as DaemonError {
+            switch error {
+            case .daemonDidNotAnswer, .daemonUnavailable:
+                if let confirmed = try? await status(), confirmed.lastCommandID == id {
+                    return confirmed
+                }
+            default: break
+            }
+            throw error
+        }
+    }
+
     public func validateEnforcement() async throws -> DaemonStatus {
         try await call(within: deadlines.enforcementValidation) { proxy, reply in
             proxy.validateEnforcement(reply: reply)
@@ -195,17 +233,19 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
                 }
             created.remoteObjectInterface = .retreatDaemon()
             created.exportedInterface = .retreatDaemonClient()
+            let id = UUID()
             created.exportedObject = StatusChangeReceiver { [weak self] status in
-                self?.deliver(status)
+                self?.deliver(status, from: id)
             }
             guard created.applyRetreatCodeSigningRequirement(requirement) else {
                 created.invalidate()
                 throw DaemonError.notAuthorized
             }
-            created.invalidationHandler = { [weak self] in self?.forgetConnection() }
-            created.interruptionHandler = { [weak self] in self?.forgetConnection() }
+            created.invalidationHandler = { [weak self] in self?.forgetConnection(id) }
+            created.interruptionHandler = { [weak self] in self?.forgetConnection(id) }
             created.resume()
             liveConnection = created
+            connectionID = id
             return created
         }
     }
@@ -218,9 +258,11 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
     /// would show stale state — exactly what must not happen when the daemon
     /// restarts (ADR 0013). A consumer that wants to keep watching calls
     /// ``statusChanges()`` again; ticket 0014 owns that reopen behaviour.
-    private func forgetConnection() {
+    private func forgetConnection(_ id: UUID) {
         let continuations = lock.withLock { () -> [AsyncStream<DaemonStatus>.Continuation] in
+            guard connectionID == id else { return [] }
             liveConnection = nil
+            connectionID = nil
             let ending = Array(subscribers.values)
             subscribers.removeAll()
             return ending
@@ -228,8 +270,8 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
         for continuation in continuations { continuation.finish() }
     }
 
-    private func deliver(_ status: DaemonStatus) {
-        let continuations = lock.withLock { Array(subscribers.values) }
+    private func deliver(_ status: DaemonStatus, from id: UUID) {
+        let continuations = lock.withLock { connectionID == id ? Array(subscribers.values) : [] }
         for continuation in continuations { continuation.yield(status) }
     }
 
@@ -296,7 +338,12 @@ public final class XPCCommitmentAuthorityClient: NSObject, CommitmentAuthorityCl
             }
         }
         do {
+            guard lock.withLock({ liveConnection === connection }) else {
+                throw DaemonError.daemonUnavailable(detail: "The connection changed during the request.")
+            }
             return try DaemonWireCoding.decode(DaemonStatus.self, from: data)
+        } catch let error as DaemonError {
+            throw error
         } catch {
             throw DaemonError.internalFailure(detail: "Could not decode the daemon status.")
         }

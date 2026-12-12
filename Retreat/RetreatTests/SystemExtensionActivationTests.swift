@@ -85,6 +85,20 @@ struct SystemExtensionActivationTests {
         }
     }
 
+    @Test("A rejected filter signature leads to replacement guidance without a Settings detour")
+    func signatureRefusal() throws {
+        let blocker = SystemExtensionActivationBlocker.classifying(error(.codeSignatureInvalid))
+        let approval = PrivilegedComponentApproval(systemExtension: .blocked(blocker))
+        let obstacle = try #require(approval.obstacle)
+        #expect(obstacle == .invalidSignature(code: 8))
+        let recovery = PrivilegedComponentRecovery(component: .systemExtension, obstacle: obstacle)
+        #expect(recovery.body.contains("code 8"))
+        #expect(recovery.body.contains("notarization"))
+        #expect(recovery.destination == nil)
+        let foreign = NSError(domain: "com.example.other", code: 8)
+        #expect(SystemExtensionActivationBlocker.classifying(foreign) == .other(code: 8))
+    }
+
     @Test("An unrecognised blocker keeps its code rather than being flattened")
     func unrecognisedBlockerKeepsItsCode() {
         #expect(
@@ -136,24 +150,34 @@ struct SystemExtensionActivationTests {
         #expect(seen.values == [.notRequested, .blocked(.appNotInApplications)])
     }
 
-    /// The whole path, from what macOS handed the delegate to what the checklist
-    /// will read — because the cross-check is only worth anything if the
-    /// activator consults it with the bundle it is actually running from.
-    @Test("A failure is classified against the activator's own bundle")
-    func failureIsClassifiedAgainstTheActivatorsOwnBundle() {
-        let request = OSSystemExtensionRequest.activationRequest(
-            forExtensionWithIdentifier: SystemExtensionActivator.providerBundleIdentifier,
-            queue: .main
-        )
-        let complaint = error(.unsupportedParentBundleLocation)
+    @Test("Multiple generations only approve the enabled, current, installed build")
+    func installedExtensionSelection() {
+        let old = InstalledExtension(build: "1", enabled: true, awaitingApproval: false, uninstalling: true)
+        let pending = InstalledExtension(build: "4", enabled: false, awaitingApproval: true, uninstalling: false)
+        let current = InstalledExtension(build: "4", enabled: true, awaitingApproval: false, uninstalling: false)
+        #expect(InstalledExtension.state(for: [old], expectedBuild: "4") == .notRequested)
+        #expect(InstalledExtension.state(for: [old], expectedBuild: "1") == .installsAfterRestart)
+        #expect(InstalledExtension.state(for: [old, pending], expectedBuild: "4") == .awaitingApproval)
+        #expect(InstalledExtension.state(for: [old, current], expectedBuild: "4") == .installed)
+        #expect(InstalledExtension.state(for: [current], expectedBuild: "5") == .blocked(.differentBuild))
+        #expect(InstalledExtension.state(for: [], expectedBuild: "4") == .notRequested)
+    }
 
-        let installed = SystemExtensionActivator(bundleURL: inApplications)
-        installed.request(request, didFailWithError: complaint)
-        #expect(installed.state != .blocked(.appNotInApplications))
-
-        let downloaded = SystemExtensionActivator(bundleURL: inDownloads)
-        downloaded.request(request, didFailWithError: complaint)
-        #expect(downloaded.state == .blocked(.appNotInApplications))
+    @Test("Duplicate activation and superseded delegate callbacks cannot replace a newer request")
+    func activationIsSingleFlightAndFenced() throws {
+        var requests: [OSSystemExtensionRequest] = []
+        let activator = SystemExtensionActivator(bundleURL: inApplications) { requests.append($0) }
+        #expect(activator.activateIfSupported())
+        let first = try #require(requests.first)
+        activator.requestNeedsUserApproval(first)
+        #expect(!activator.activateIfSupported())
+        #expect(requests.count == 1)
+        activator.request(first, didFailWithError: error(.authorizationRequired))
+        #expect(activator.state == .blocked(.approvalRefused))
+        #expect(activator.activateIfSupported())
+        activator.request(first, didFinishWithResult: .completed)
+        #expect(activator.state == .requesting)
+        #expect(requests.count == 2)
     }
 
     @Test("Only settled states end the wait")

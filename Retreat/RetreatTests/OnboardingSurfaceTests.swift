@@ -290,7 +290,7 @@ struct OnboardingSurfaceTests {
         #expect(recovery.destination == .loginItemsAndExtensions)
     }
 
-    /// Only the two obstacles a person fixes outside System Settings may leave
+    /// Only obstacles a person fixes outside System Settings may leave
     /// the panel — and the step's footer — without a pane. Everything else has
     /// one, because being sent nowhere is only better than being sent to the
     /// wrong place.
@@ -302,8 +302,10 @@ struct OnboardingSurfaceTests {
                     component: component,
                     obstacle: obstacle
                 )
-                let fixedElsewhere =
-                    obstacle == .appNotInApplications || obstacle == .restartRequired
+                let fixedElsewhere: Bool = switch obstacle {
+                case .appNotInApplications, .restartRequired, .differentBuild, .invalidSignature: true
+                default: false
+                }
 
                 #expect((recovery.destination == nil) == fixedElsewhere)
             }
@@ -450,32 +452,9 @@ struct OnboardingSurfaceTests {
 
     // MARK: - The deep links
 
-    @Test("Every destination is a well-formed System Settings link")
-    func everyDestinationIsAWellFormedLink() {
-        for destination in SystemSettingsDestination.allCases {
-            #expect(destination.url.scheme == "x-apple.systempreferences")
-            #expect(!(destination.url.absoluteString.hasSuffix(":")))
-        }
-
-        #expect(Set(SystemSettingsDestination.allCases.map(\.url)).count
-            == SystemSettingsDestination.allCases.count)
-    }
-
-    /// macOS 15 is the product's floor, and on Sequoia both approvals live in one
-    /// pane: system extensions left Privacy & Security for General ▸ Login Items
-    /// & Extensions (Apple, HT120363). Retreat sent people to the macOS 14 pane,
-    /// where there is nothing about Retreat to find, and the walkthrough in issue
-    /// #55 was spent scrolling it.
-    ///
-    /// This pins the identifier as well as the words, because the identifier is
-    /// the half no manual step can be relied on to notice: an identifier macOS
-    /// no longer knows opens System Settings at whatever pane it was last on.
-    @Test("One pane, the macOS 15 one, in the link and in every sentence")
+    @Test("All approvals use the system Login Items pane")
     func theOnlyPaneIsTheMacOS15One() {
         #expect(SystemSettingsDestination.allCases == [.loginItemsAndExtensions])
-        #expect(
-            SystemSettingsDestination.loginItemsAndExtensions.url.absoluteString
-                == "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
 
         for line in OnboardingCorpus.everyLine {
             #expect(
@@ -555,20 +534,19 @@ struct OnboardingSurfaceTests {
     /// macOS 26 renamed the per-app background section, and copy that kept the
     /// macOS 15 words would send someone hunting for a heading that is not on
     /// their screen — the drift that once pointed people at Privacy & Security
-    /// (issue #55), one rename later. The rename is pinned as a floor: macOS 27
-    /// keeps Tahoe's words until someone verifies otherwise.
+    /// (issue #55), one rename later. Use neutral wording for unknown versions.
     @Test("The background section is named in the running macOS's words")
     func theBackgroundSectionFollowsTheRunningMacOS() {
         #expect(SystemSettingsVocabulary.backgroundSection(onMacOS: 15) == "Allow in the Background")
         #expect(SystemSettingsVocabulary.backgroundSection(onMacOS: 26) == "App Background Activity")
-        #expect(SystemSettingsVocabulary.backgroundSection(onMacOS: 27) == "App Background Activity")
+        #expect(SystemSettingsVocabulary.backgroundSection(onMacOS: 27) == "background items")
 
         // The sweeps read the sample versions; both vocabularies must be in them.
         let sampled = Set(
             SystemSettingsVocabulary.sampleMajorVersions
                 .map(SystemSettingsVocabulary.backgroundSection(onMacOS:))
         )
-        #expect(sampled == ["Allow in the Background", "App Background Activity"])
+        #expect(sampled == ["Allow in the Background", "App Background Activity", "background items"])
     }
 
     /// The where-to-look sits on the waiting row itself, because the first

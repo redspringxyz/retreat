@@ -112,17 +112,8 @@ enum ActiveCommitmentCopy {
                 + "Commitment can run."
         case .noActiveCommitment:
             "No Commitment is running now."
-        case .daemonUnavailable:
-            // Deliberately *not* narrowed the way onboarding and the activation
-            // refusal are (issue #79). The recovery that clears a background
-            // item which never starts is the uninstall cycle, and the uninstall
-            // is refused while a Commitment is running (ADR 0001, story 61) —
-            // so naming it here would be pointing at a door Retreat holds shut.
-            "Retreat couldn’t make that change. Your Commitment is unaffected — try again in "
-                + "a moment."
-        case .daemonDidNotAnswer:
-            "Retreat asked and nothing answered. Your Commitment is unaffected — try again "
-                + "in a moment."
+        case .daemonUnavailable, .daemonDidNotAnswer:
+            "Retreat couldn’t confirm the change. Check the websites and end time before trying again."
         default:
             "Retreat couldn’t make that change. Your Commitment is still running as it was — "
                 + "try again in a moment."
@@ -165,7 +156,7 @@ enum RemainingDurationText {
     ///
     /// Rounded *down*, like ``spoken(for:)``, so the menu bar never shows a
     /// minute the Commitment does not have.
-    static func compact(for seconds: TimeInterval) -> String {
+    nonisolated static func compact(for seconds: TimeInterval) -> String {
         let totalMinutes = Int(max(0, seconds).rounded(.down)) / 60
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60

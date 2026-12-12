@@ -29,7 +29,7 @@ enum PrivilegedComponent: String, Hashable, Sendable, CaseIterable, Identifiable
 /// Deliberately not a `Bool`. "Waiting for a human in System Settings" is the
 /// state onboarding exists to guide someone through, and it is neither approved
 /// nor a problem to recover from.
-enum PrivilegedComponentApproval: Hashable, Sendable {
+nonisolated enum PrivilegedComponentApproval: Hashable, Sendable {
     /// Retreat has not asked yet.
     case notRequested
 
@@ -58,7 +58,7 @@ enum PrivilegedComponentApproval: Hashable, Sendable {
 /// What is standing between Retreat and an approved component, named well
 /// enough to tell someone how to clear it (App Map decision #4: "names the
 /// likely cause and how to fix it").
-enum PrivilegedComponentObstacle: Hashable, Sendable {
+nonisolated enum PrivilegedComponentObstacle: Hashable, Sendable {
     /// macOS did not allow it — the Allow button was not pressed inside the
     /// window macOS gives it, or a device-management profile is restricting
     /// extensions. Never presented as something Retreat can retry its way out
@@ -90,6 +90,9 @@ enum PrivilegedComponentObstacle: Hashable, Sendable {
     /// happens there is nothing on the network path and the end-to-end test
     /// would have nothing to prove.
     case restartRequired
+    case invalidSignature(code: Int)
+    case differentBuild
+    case timedOut
 
     /// Something Retreat cannot attribute, kept with its code so a diagnostic
     /// can be specific without this enum enumerating every failure macOS has.
@@ -117,6 +120,12 @@ extension PrivilegedComponentApproval {
             self = .needsRecovery(.restartRequired)
         case .blocked(.superseded):
             self = .waiting
+        case .blocked(.differentBuild):
+            self = .needsRecovery(.differentBuild)
+        case .blocked(.invalidSignature(let code)):
+            self = .needsRecovery(.invalidSignature(code: code))
+        case .blocked(.timedOut):
+            self = .needsRecovery(.timedOut)
         case .blocked(.approvalRefused):
             self = .needsRecovery(.notAllowed)
         case .blocked(.appNotInApplications):
@@ -215,6 +224,8 @@ struct PrivilegedComponentApprovals: Hashable, Sendable {
 /// System Settings — while every rule onboarding keeps about it can and must be.
 @MainActor
 protocol SystemExtensionApproving: AnyObject {
+    func inspect() async
+    var installedBuilds: [String] { get }
     var approval: PrivilegedComponentApproval { get }
 
     /// Live detection: called immediately with the current approval, then on
@@ -242,15 +253,21 @@ protocol BackgroundItemApproving: AnyObject {
 }
 
 /// The real system-extension source: ticket 0005's activator.
+extension SystemExtensionApproving {
+    func inspect() async {}
+    var installedBuilds: [String] { [] }
+}
+
 @MainActor
 final class SystemExtensionApprovalSource: SystemExtensionApproving {
     private let activator: SystemExtensionActivator
 
-    /// `nonisolated` so it can be a default argument, which is evaluated in the
-    /// caller's context and need not be the main actor.
-    nonisolated init(activator: SystemExtensionActivator = SystemExtensionActivator()) {
+    init(activator: SystemExtensionActivator) {
         self.activator = activator
     }
+
+    func inspect() async { await activator.inspect() }
+    var installedBuilds: [String] { activator.installedBuilds }
 
     var approval: PrivilegedComponentApproval {
         PrivilegedComponentApproval(systemExtension: activator.state)
@@ -261,7 +278,17 @@ final class SystemExtensionApprovalSource: SystemExtensionApproving {
     }
 
     func requestApproval() {
-        activator.activateIfSupported()
+        Task {
+            await activator.inspect()
+            // Never submit based on an inconclusive inspection. The
+            // installation can change while someone is in System Settings.
+            switch activator.state {
+            case .notRequested, .blocked(.differentBuild), .blocked(.approvalRefused):
+                activator.activateIfSupported()
+            default:
+                break
+            }
+        }
     }
 }
 
@@ -372,6 +399,7 @@ final class BackgroundItemApprovalSource: BackgroundItemApproving {
     /// call that could create the record, or return a real reason it cannot
     /// (issue #55).
     func requestApproval() {
+        guard AppBundleLocation.isUnderApplications(bundleURL) else { return }
         switch readState() {
         case .enabled, .awaitingApproval:
             return

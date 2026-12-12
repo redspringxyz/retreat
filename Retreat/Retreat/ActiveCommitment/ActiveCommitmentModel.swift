@@ -57,6 +57,12 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// not the same as "idle", so the window says nothing about enforcement
     /// until it has been told something.
     private(set) var daemonStatus: DaemonStatus?
+    private(set) var isDisconnected = false
+    @ObservationIgnored private var sequence = StatusSequence()
+
+    func markDisconnected() {
+        isDisconnected = true
+    }
 
     /// The local ticker. The daemon pushes roughly once a minute (ticket 0004);
     /// this is what moves the countdown in between, always by re-projecting the
@@ -76,6 +82,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     /// The running ticker, held so ``startCountdown(whileActive:otherwise:)``
     /// cannot begin a second one.
+    private var intervals: (active: Duration, idle: Duration) = (.seconds(1), .seconds(15))
     private var countdown: Task<Void, Never>?
 
     /// Why the last command did not go through, in the user's words. A refused
@@ -89,29 +96,20 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// Whether the status card is showing the whole Scope or the first few.
     var isShowingWholeScope = false
 
-    // MARK: - Add Websites draft
+    private var draft = StrengtheningDraft()
 
-    /// Websites picked from the collection.
-    private(set) var chosenCollectionDomains: Set<Domain> = []
-
-    var typedWebsite = ""
-
-    /// The typed Website, normalized and shown before it counts for anything
-    /// (ADR 0002). At most one at a time, so the transformation on screen is
-    /// always the one about to be added.
-    private(set) var typedAddition: PendingWebsiteAddition?
-
-    private(set) var typedWebsiteProblem: String?
-
-    // MARK: - Groups, inside the Add Websites sheet
-
-    /// Groups checked in the sheet's groups section. Union semantics: their
-    /// resolved, not-yet-blocked websites join the staged additions (ADR 0003).
-    private(set) var chosenGroups: Set<Group.ID> = []
-
-    // MARK: - Extend draft
-
-    var chosenExtension: ExtensionOption?
+    var chosenCollectionDomains: Set<Domain> { draft.chosenCollectionDomains }
+    var typedWebsite: String {
+        get { draft.typedWebsite }
+        set { draft.typedWebsite = newValue }
+    }
+    var typedAddition: PendingWebsiteAddition? { draft.typedAddition }
+    var typedWebsiteProblem: String? { draft.typedWebsiteProblem }
+    var chosenGroups: Set<Group.ID> { draft.chosenGroups }
+    var chosenExtension: ExtensionOption? {
+        get { draft.chosenExtension }
+        set { draft.chosenExtension = newValue }
+    }
 
     // MARK: - Init
 
@@ -137,6 +135,15 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// The window's state, derived from the daemon's last word (ADR 0013).
     var status: EnforcementStatus {
         guard let daemonStatus else { return .setupIncomplete }
+        if isDisconnected {
+            guard case .active(let active) = daemonStatus.commitment else {
+                return .enforcementUnverified(.pathUnverified)
+            }
+            return .active(ObservedCommitment(
+                status: active, observedAt: daemonStatus.observedAt,
+                enforcement: .degraded(.pathUnverified)
+            ))
+        }
         let described = EnforcementStatus.describing(daemonStatus, asOf: now)
         // Once the acknowledgment is done the window goes back to whatever the
         // daemon says about a Mac with no Commitment on it — which is not
@@ -182,6 +189,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
         otherwise idleInterval: Duration = .seconds(15)
     ) {
         guard countdown == nil else { return }
+        intervals = (activeInterval, idleInterval)
         countdown = Task { [weak self] in
             await self?.runCountdown(whileActive: activeInterval, otherwise: idleInterval)
         }
@@ -225,7 +233,10 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// preview or a test seeds a state without standing up a daemon, using the
     /// very same path the live subscription takes rather than a second one that
     /// could drift from it.
-    func apply(_ pushed: DaemonStatus) {
+    @discardableResult
+    func apply(_ pushed: DaemonStatus) -> Bool {
+        guard sequence.accepts(pushed) else { return false }
+        isDisconnected = false
         if let previous = commitment, case .active(let incoming) = pushed.commitment {
             let observed = ObservedCommitment(status: incoming, observedAt: pushed.observedAt)
             if observed.projectionMovedLater(than: previous) {
@@ -251,8 +262,14 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
             notifier.post(notification)
         }
 
+        let cadenceChanged = isActive != pushed.isActive
         daemonStatus = pushed
-        advanceClock(to: max(now, pushed.observedAt))
+        if countdown != nil && cadenceChanged {
+            stopCountdown()
+            startCountdown(whileActive: intervals.active, otherwise: intervals.idle)
+        }
+        advanceClock(to: pushed.statusRevision == nil ? max(now, pushed.observedAt) : pushed.observedAt)
+        return true
     }
 
     /// Asked for at first arm rather than at first launch.
@@ -308,9 +325,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     /// The far edge of the 24-hour boundary — the Extend dialog's fact.
     ///
-    /// Also a fact rather than a projection: the boundary is fixed at
-    /// activation and cannot move, whatever happens to the projected end
-    /// inside it (ADR 0004).
+    /// The elapsed-time cap is fixed. Its calendar projection may move.
     var boundaryText: String? {
         commitment.map {
             endTimeFormatter.text(forInstant: $0.latestPermittedEndTime, asOf: now)
@@ -329,7 +344,15 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// The Degraded treatment to render, or `nil` when Retreat can verify what
     /// it is doing. Covers both shapes: a Degraded Commitment, and the fail-open
     /// case where nothing is running and nothing is being blocked (ADR 0018).
-    var degradedPresentation: DegradedPresentation? { status.degradedPresentation }
+    var degradedPresentation: DegradedPresentation? {
+        guard isDisconnected, isActive else { return status.degradedPresentation }
+        return DegradedPresentation(
+            reason: nil, subject: .commitment, label: "Degraded",
+            headline: "Reconnecting to background protection",
+            detail: "Showing the last known Commitment. Retreat can’t verify blocking right now.",
+            hint: nil, claimsEnforcementIsInEffect: false
+        )
+    }
 
     var isDegraded: Bool { status.isDegraded }
 
@@ -358,12 +381,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     }
 
     private func resetDrafts() {
-        chosenCollectionDomains = []
-        typedWebsite = ""
-        typedAddition = nil
-        typedWebsiteProblem = nil
-        chosenGroups = []
-        chosenExtension = nil
+        draft = StrengtheningDraft()
         commandProblem = nil
     }
 
@@ -384,9 +402,9 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     func toggleCollectionWebsite(_ domain: Domain) {
         if chosenCollectionDomains.contains(domain) {
-            chosenCollectionDomains.remove(domain)
+            draft.chosenCollectionDomains.remove(domain)
         } else {
-            chosenCollectionDomains.insert(domain)
+            draft.chosenCollectionDomains.insert(domain)
         }
     }
 
@@ -395,18 +413,18 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// (ADR 0002, stories 5–6).
     func resolveTypedWebsite() {
         let input = typedWebsite.trimmingCharacters(in: .whitespacesAndNewlines)
-        typedWebsiteProblem = nil
-        typedAddition = nil
+        draft.typedWebsiteProblem = nil
+        draft.typedAddition = nil
         guard !input.isEmpty else { return }
 
         let normalization: DomainNormalizationResult
         do {
             normalization = try normalizer.normalize(input)
         } catch let error as DomainNormalizationError {
-            typedWebsiteProblem = AddWebsiteErrorCopy.message(for: error)
+            draft.typedWebsiteProblem = AddWebsiteErrorCopy.message(for: error)
             return
         } catch {
-            typedWebsiteProblem = AddWebsiteErrorCopy.message(for: .invalidHostname(input))
+            draft.typedWebsiteProblem = AddWebsiteErrorCopy.message(for: .invalidHostname(input))
             return
         }
 
@@ -415,28 +433,28 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
             normalization: normalization,
             existingDomains: Set(collection.websites.map(\.domain))
         )
-        typedAddition = addition
+        draft.typedAddition = addition
         noteTypedAdditionIfAlreadyInScope()
     }
 
     /// Picks the registrable domain or the narrower subdomain the input named.
     /// Retreat never silently broadens or narrows (ADR 0002).
     func chooseTypedSubdomain(_ choice: SubdomainChoice) {
-        typedAddition?.choice = choice
+        draft.typedAddition?.choice = choice
         noteTypedAdditionIfAlreadyInScope()
     }
 
     func clearTypedWebsite() {
         typedWebsite = ""
-        typedAddition = nil
-        typedWebsiteProblem = nil
+        draft.typedAddition = nil
+        draft.typedWebsiteProblem = nil
     }
 
     private func noteTypedAdditionIfAlreadyInScope() {
         guard let resolved = typedAddition?.resolvedDomain, let scope = commitment?.scope else {
             return
         }
-        typedWebsiteProblem =
+        draft.typedWebsiteProblem =
             scope.covers(resolved) ? ActiveCommitmentCopy.alreadyBlocked(resolved) : nil
     }
 
@@ -446,36 +464,21 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     func toggleGroup(_ id: Group.ID) {
         if chosenGroups.contains(id) {
-            chosenGroups.remove(id)
+            draft.chosenGroups.remove(id)
         } else {
-            chosenGroups.insert(id)
+            draft.chosenGroups.insert(id)
         }
     }
 
     /// The websites the checked groups resolve to **right now** (story 37) —
     /// later collection edits still can't change what's running (ADR 0005).
-    private var domainsFromChosenGroups: Set<Domain> {
-        Set(
-            collection.websites
-                .filter { !$0.groups.isDisjoint(with: chosenGroups) }
-                .map(\.domain)
-        )
-    }
-
-    /// Everything the Add Websites sheet would send: the picked websites, the
-    /// checked groups' websites, and the typed one — minus anything already
-    /// blocked.
     var pendingWebsiteAdditions: [Domain] {
         guard let scope = commitment?.scope else { return [] }
-        var domains = chosenCollectionDomains.union(domainsFromChosenGroups)
-        if let typed = typedAddition?.resolvedDomain { domains.insert(typed) }
-        return domains
-            .filter { !scope.covers($0) }
-            .sorted { $0.name < $1.name }
+        return draft.additions(in: collection.websites, beyond: scope)
     }
 
     var canConfirmAddWebsites: Bool {
-        !isCommanding && !pendingWebsiteAdditions.isEmpty
+        !isDisconnected && !isCommanding && !pendingWebsiteAdditions.isEmpty
     }
 
     /// Adds Websites to the running Scope, then saves any newly entered one to
@@ -564,16 +567,13 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     }
 
     var canConfirmExtension: Bool {
-        !isCommanding && projectedEndTimeAfterExtension != nil
+        !isDisconnected && !isCommanding && projectedEndTimeAfterExtension != nil
     }
 
     /// Moves the End Time later.
     ///
-    /// The boundary is checked twice on purpose. Here, against the original
-    /// activation instant, so the UI never sends something it knows is out of
-    /// bounds; and again inside the daemon, which is the authority and would
-    /// refuse it anyway (ADR 0004, stories 39–40). Neither check can move the
-    /// End Time earlier — the request has no way to express that.
+    /// Check the projected limit locally. The daemon checks it again using
+    /// the remaining elapsed-time budget at the instant of acceptance.
     func confirmExtension() async {
         guard let commitment, let target = projectedEndTimeAfterExtension else { return }
 
@@ -636,7 +636,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     private func perform(
         _ command: @Sendable () async throws -> DaemonStatus
     ) async -> Bool {
-        guard !isCommanding else { return false }
+        guard !isCommanding, !isDisconnected else { return false }
         isCommanding = true
         commandProblem = nil
         defer { isCommanding = false }

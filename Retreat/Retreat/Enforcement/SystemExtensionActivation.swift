@@ -1,5 +1,6 @@
 import Foundation
 import SystemExtensions
+import RetreatIPC
 import os
 
 /// How far the RetreatFilter system extension has got towards being installed
@@ -49,6 +50,9 @@ enum SystemExtensionActivationBlocker: Hashable, Sendable {
     /// recovery is a trip to System Settings, so this must never be presented
     /// as something Retreat can retry its way out of.
     case approvalRefused
+    case invalidSignature(code: Int)
+    case differentBuild
+    case timedOut
 
     /// Another request replaced this one — ordinary when activation is
     /// requested twice, and not worth telling anyone about.
@@ -98,6 +102,7 @@ enum SystemExtensionActivationBlocker: Hashable, Sendable {
         }
         switch known {
         case .authorizationRequired: return .approvalRefused
+        case .codeSignatureInvalid: return .invalidSignature(code: code)
         case .requestSuperseded: return .superseded
         case .extensionNotFound: return .extensionNotFound(code: code)
         case .unsupportedParentBundleLocation:
@@ -109,168 +114,222 @@ enum SystemExtensionActivationBlocker: Hashable, Sendable {
     }
 }
 
-/// Asks macOS to install and activate the RetreatFilter system extension.
-///
-/// The approval user interface is *not* here — macOS owns it, and 0012 owns
-/// guiding the person to it. This type only submits the request and reports
-/// what came back.
-///
-/// **Not covered by an automated test above the state mapping.** A system
-/// extension cannot be installed by a test: it needs a Developer ID signature,
-/// a provisioning profile carrying the Network Extension capability, the app to
-/// be in `/Applications`, and a human at System Settings. The mapping from
-/// results and errors to ``SystemExtensionActivationState`` *is* tested,
-/// because that is the part that decides what a person gets told.
-final class SystemExtensionActivator: NSObject, OSSystemExtensionRequestDelegate,
-    @unchecked Sendable
-{
-    /// The RetreatFilter bundle identifier, as embedded in the app. Must match
-    /// the RetreatFilter target's `PRODUCT_BUNDLE_IDENTIFIER` and
-    /// `NEFilterManagerConfiguration.providerBundleIdentifier`, which the
-    /// daemon names when it arms the filter.
+/// The properties request can return multiple generations of one identifier.
+struct InstalledExtension: Equatable {
+    let build: String
+    let enabled: Bool
+    let awaitingApproval: Bool
+    let uninstalling: Bool
+
+    static func state(
+        for records: [Self], expectedBuild: String
+    ) -> SystemExtensionActivationState {
+        let installed = records.filter { !$0.uninstalling }
+        let matching = installed.filter { $0.build == expectedBuild }
+        if matching.contains(where: { $0.enabled && !$0.awaitingApproval }) { return .installed }
+        if matching.contains(where: \.awaitingApproval) { return .awaitingApproval }
+        if !matching.isEmpty { return .blocked(.approvalRefused) }
+        if !installed.isEmpty { return .blocked(.differentBuild) }
+        return records.contains(where: { $0.build == expectedBuild })
+            ? .installsAfterRestart : .notRequested
+    }
+}
+
+/// All requests use the main queue. A late callback must still own its slot
+/// before it can change a row or authorize replacement.
+@MainActor
+final class SystemExtensionActivator: NSObject, @preconcurrency OSSystemExtensionRequestDelegate {
     nonisolated static let providerBundleIdentifier = "com.redspring.Retreat.filter"
-
     private let bundleIdentifier: String
-
-    /// Where this copy of Retreat is running from. Held rather than read at each
-    /// use so that both the pre-flight location check and the classification of
-    /// what macOS returns are answering about the same bundle — and so a test
-    /// can put the app somewhere without moving anything.
     private let bundleURL: URL
+    private let build: String
+    private let submit: (OSSystemExtensionRequest) -> Void
+    private let authority: (any CommitmentAuthorityClient)?
+    private var inspection: OSSystemExtensionRequest?
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var activation: OSSystemExtensionRequest?
+    private var reservation: UUID?
+    private var replacementDeadline: ContinuousClock.Instant?
+    private var observers: [@Sendable (SystemExtensionActivationState) -> Void] = []
+    private(set) var state: SystemExtensionActivationState = .notRequested
+    private(set) var installedBuilds: [String] = []
 
-    private let queue: DispatchQueue
-    private let log = Logger(subsystem: "com.redspring.Retreat", category: "systemextension")
-
-    private let lock = NSLock()
-    private nonisolated(unsafe) var storedState: SystemExtensionActivationState = .notRequested
-    private nonisolated(unsafe) var observers:
-        [@Sendable (SystemExtensionActivationState) -> Void] = []
-
-    nonisolated init(
+    init(
         bundleIdentifier: String = SystemExtensionActivator.providerBundleIdentifier,
         bundleURL: URL = Bundle.main.bundleURL,
-        queue: DispatchQueue = DispatchQueue(label: "com.redspring.Retreat.systemextension")
+        build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+        authority: (any CommitmentAuthorityClient)? = nil,
+        submit: @escaping (OSSystemExtensionRequest) -> Void = {
+            OSSystemExtensionManager.shared.submitRequest($0)
+        }
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.bundleURL = bundleURL
-        self.queue = queue
+        self.build = build
+        self.authority = authority
+        self.submit = submit
     }
 
-    nonisolated var state: SystemExtensionActivationState {
-        lock.withLock { storedState }
+    func observe(_ observer: @escaping @Sendable (SystemExtensionActivationState) -> Void) {
+        observers.append(observer)
+        observer(state)
     }
 
-    /// Adds an observer of activation-state changes, called immediately with
-    /// the current state.
-    nonisolated func observe(
-        _ observer: @escaping @Sendable (SystemExtensionActivationState) -> Void
-    ) {
-        let current = lock.withLock { () -> SystemExtensionActivationState in
-            observers.append(observer)
-            return storedState
-        }
-        observer(current)
-    }
-
-    /// Whether macOS will even consider a system-extension request from an app
-    /// at this location.
-    ///
-    /// `OSSystemExtensionManager` refuses an app outside `/Applications`, and
-    /// Retreat is a direct download that lands in `~/Downloads` (ADR 0008), so
-    /// this is an ordinary first-run state rather than something that has gone
-    /// wrong. Asking anyway would produce an approval prompt that cannot
-    /// succeed, which is a poor thing to show someone before onboarding has
-    /// explained anything.
-    ///
-    /// The same question the background item asks, answered by the same
-    /// ``AppBundleLocation`` — see there for why one answer matters.
     nonisolated static func supportsActivation(fromBundleAt url: URL) -> Bool {
         AppBundleLocation.isUnderApplications(url)
     }
 
-    /// Submits an activation request if this copy of Retreat is somewhere
-    /// macOS can install a system extension from.
-    ///
-    /// - Returns: whether a request was submitted.
+    func inspect() async {
+        guard Self.supportsActivation(fromBundleAt: bundleURL) else {
+            transition(to: .blocked(.appNotInApplications))
+            return
+        }
+        guard activation == nil, reservation == nil, state != .installsAfterRestart else { return }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+            guard inspection == nil else { return }
+            let request = OSSystemExtensionRequest.propertiesRequest(
+                forExtensionWithIdentifier: bundleIdentifier, queue: .main
+            )
+            inspection = request
+            start(request, timeout: .seconds(8))
+        }
+    }
+
     @discardableResult
-    nonisolated func activateIfSupported() -> Bool {
+    func activateIfSupported() -> Bool {
         guard Self.supportsActivation(fromBundleAt: bundleURL) else {
             transition(to: .blocked(.appNotInApplications))
             return false
         }
-        activate()
+        guard inspection == nil, activation == nil, reservation == nil else { return false }
+        switch state {
+        case .installed, .installsAfterRestart, .awaitingApproval, .requesting:
+            return false
+        case .blocked(.differentBuild):
+            // Replacing an older provider can interrupt an active Commitment.
+            // The daemon excludes activation while this short lease is held.
+            guard let authority else { return false }
+            let id = UUID()
+            reservation = id
+            transition(to: .requesting)
+            Task {
+                let deadline = ContinuousClock.now.advanced(by: .seconds(100))
+                do {
+                    let status = try await authority.status()
+                    guard status.compatibility?.isCompatibleWithClient == true,
+                        status.compatibility?.capabilities.contains("maintenance") == true,
+                        status.commitment == .idle else {
+                        reservation = nil
+                        transition(to: .blocked(.differentBuild))
+                        return
+                    }
+                    _ = try await authority.maintenance(.reserve(id))
+                    replacementDeadline = deadline
+                    activate()
+                } catch {
+                    reservation = nil
+                    transition(to: .blocked(.differentBuild))
+                }
+            }
+        case .blocked, .notRequested:
+            activate()
+        }
         return true
     }
 
-    /// Submits an activation request.
-    ///
-    /// Safe to call every launch: macOS treats a request for an already-active
-    /// extension of the same version as a no-op, and ADR 0014 wants the filter
-    /// installed and authorized at all times, with only its *configuration*
-    /// armed and disarmed.
-    nonisolated func activate() {
-        transition(to: .requesting)
+    private func activate() {
         let request = OSSystemExtensionRequest.activationRequest(
-            forExtensionWithIdentifier: bundleIdentifier,
-            queue: queue
+            forExtensionWithIdentifier: bundleIdentifier, queue: .main
         )
-        request.delegate = self
-        OSSystemExtensionManager.shared.submitRequest(request)
+        activation = request
+        transition(to: .requesting)
+        start(request, timeout: .seconds(90))
     }
 
-    // MARK: - OSSystemExtensionRequestDelegate
+    private func start(_ request: OSSystemExtensionRequest, timeout: Duration) {
+        request.delegate = self
+        submit(request)
+        Task { [weak self, weak request] in
+            try? await Task.sleep(for: timeout)
+            guard let self, let request else { return }
+            if request === inspection {
+                finishInspection(.blocked(.timedOut))
+            } else if request === activation {
+                finishActivation(.blocked(.timedOut))
+            }
+        }
+    }
 
-    nonisolated func request(
+    func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
+        guard request === inspection else { return }
+        let records = properties.filter { $0.bundleIdentifier == bundleIdentifier }.map {
+            InstalledExtension(build: $0.bundleVersion, enabled: $0.isEnabled,
+                               awaitingApproval: $0.isAwaitingUserApproval, uninstalling: $0.isUninstalling)
+        }
+        installedBuilds = records.filter { !$0.uninstalling }.map(\.build).sorted()
+        finishInspection(InstalledExtension.state(for: records, expectedBuild: build))
+    }
+
+    func request(
         _ request: OSSystemExtensionRequest,
         actionForReplacingExtension existing: OSSystemExtensionProperties,
         withExtension replacement: OSSystemExtensionProperties
     ) -> OSSystemExtensionRequest.ReplacementAction {
-        // Always replace. An installed extension that does not match the app
-        // beside it is the shape of a stale or tampered enforcement component,
-        // and refusing the replacement would leave it in place. Refusing to
-        // *install* an update during an active Commitment is a different
-        // question, owned by ADR 0016 and ticket 0015.
-        .replace
+        guard request === activation, let replacementDeadline, .now < replacementDeadline,
+            existing.bundleIdentifier == bundleIdentifier,
+            replacement.bundleIdentifier == bundleIdentifier, replacement.bundleVersion == build,
+            existing.bundleVersion.compare(build, options: .numeric) == .orderedAscending
+        else { return .cancel }
+        return .replace
     }
 
-    nonisolated func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+    func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        guard request === activation else { return }
         transition(to: .awaitingApproval)
     }
 
-    nonisolated func request(
-        _ request: OSSystemExtensionRequest,
-        didFinishWithResult result: OSSystemExtensionRequest.Result
-    ) {
-        transition(to: result == .willCompleteAfterReboot ? .installsAfterRestart : .installed)
-    }
-
-    nonisolated func request(
-        _ request: OSSystemExtensionRequest,
-        didFailWithError error: any Error
-    ) {
-        let reported = error as NSError
-        let blocker = SystemExtensionActivationBlocker.classifying(error, bundleAt: bundleURL)
-        // The raw code as well as the classification: a blocker Retreat cannot
-        // attribute is worth reporting, and a report that says only "blocked"
-        // is worth nothing. This is the line that would have named the real
-        // failure on the first signed-build walkthrough (issue #55).
-        log.error(
-            """
-            system extension activation blocked: \(String(describing: blocker), privacy: .public) \
-            (\(reported.domain, privacy: .public) code \(reported.code, privacy: .public))
-            """
-        )
-        transition(to: .blocked(blocker))
-    }
-
-    // MARK: - Plumbing
-
-    private nonisolated func transition(to state: SystemExtensionActivationState) {
-        let observers = lock.withLock {
-            () -> [@Sendable (SystemExtensionActivationState) -> Void] in
-            storedState = state
-            return self.observers
+    func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
+        guard request === activation else { return }
+        if result == .willCompleteAfterReboot {
+            finishActivation(.installsAfterRestart)
+        } else {
+            // Submission success alone says nothing about the enabled build.
+            finishActivation(.requesting)
+            Task { await inspect() }
         }
+    }
+
+    func request(_ request: OSSystemExtensionRequest, didFailWithError error: any Error) {
+        let failure = SystemExtensionActivationState.blocked(.classifying(error, bundleAt: bundleURL))
+        if request === activation { finishActivation(failure) }
+        if request === inspection { finishInspection(failure) }
+    }
+
+    private func finishInspection(_ result: SystemExtensionActivationState) {
+        inspection = nil
+        transition(to: result)
+        let continuations = waiters
+        waiters.removeAll()
+        for waiter in continuations { waiter.resume() }
+    }
+
+    private func finishActivation(_ result: SystemExtensionActivationState) {
+        activation = nil
+        if let reservation {
+            self.reservation = nil
+            replacementDeadline = nil
+            Task { _ = try? await authority?.maintenance(.finish(reservation)) }
+        }
+        transition(to: result)
+    }
+
+    private func transition(to state: SystemExtensionActivationState) {
+        guard self.state != state else { return }
+        self.state = state
+        Logger(subsystem: "com.redspring.Retreat", category: "setup").info(
+            "extension=\(String(describing: state), privacy: .public)"
+        )
         for observer in observers { observer(state) }
     }
 }

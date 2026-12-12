@@ -122,3 +122,18 @@ struct ValidationProbeTests {
         #expect(decoded.generation == 2)
     }
 }
+
+extension ValidationProbeTests {
+    @Test("The diagnostic hostname alone cannot block an unnamed connection to its shared IP")
+    func diagnosticDoesNotBlockSharedAddress() throws {
+        let probe = ValidationProbe(
+            domain: try domain("old.blocktest.retreat.computer"), lentAt: now)
+        let classifier = FlowClassifier(
+            directive: .init(scope: nil, validation: probe, publishedAt: now), now: now)
+        let address = FlowAddress("192.0.2.8")
+        let named = FlowEvidence(remoteHostname: probe.domain.name, remoteAddress: address)
+        #expect(classifier.classifyNewFlow(named, now: now).disposition == .drop)
+        let unnamed = FlowEvidence(remoteAddress: address)
+        #expect(classifier.classifyNewFlow(unnamed, now: now).disposition != .drop)
+    }
+}

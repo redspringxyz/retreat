@@ -1,26 +1,43 @@
 import AppKit
 import Foundation
+import ImageIO
 import Observation
 import RetreatCore
 
 /// Fetches and remembers each Website's favicon so the list can show the
 /// site's own mark, falling back to the placeholder globe when there is none.
 ///
-/// Privacy shapes the design, in ADR 0011's spirit:
-/// - Icons come **from the site itself**, never from a third-party favicon
-///   service — the collection is nobody else's to learn.
-/// - The network session is ephemeral: no cookies or HTTP caches persist.
-/// - The disk cache names only domains already persisted in collection.json,
-///   and ``prune(keeping:)`` clears leftovers once a Website is removed.
-///
-/// Each domain is tried once per app run; a miss falls back to the globe and
-/// is not retried until the next run. While a Commitment is active the filter
-/// drops flows to covered domains and the fetch simply fails — the disk cache
-/// is what keeps icons on those rows across relaunches during a block.
+/// Only opt-in rows request icons. The ephemeral session can contact the
+/// website and hosts it names for icons. UI test scenery never uses this cache.
 @MainActor
 @Observable
 final class FaviconStore {
-    static let shared = FaviconStore()
+    static let shared = RetreatApp.wantsUITestScenery
+        ? FaviconStore(fetch: { _ in nil }, cacheDirectory: nil)
+        : FaviconStore()
+    private var isRemoved = false
+    func removeCache() throws {
+        isRemoved = true
+        images.removeAll()
+        if let cacheDirectory, FileManager.default.fileExists(atPath: cacheDirectory.path) {
+            try FileManager.default.removeItem(at: cacheDirectory)
+        }
+    }
+
+    private var slots = 4
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    private func acquireSlot() async {
+        if slots > 0 {
+            slots -= 1
+        } else {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+    }
+
+    private func releaseSlot() {
+        if waiting.isEmpty { slots += 1 } else { waiting.removeFirst().resume() }
+    }
 
     private(set) var images: [Domain: NSImage] = [:]
 
@@ -52,7 +69,7 @@ final class FaviconStore {
     /// this as they appear, so only visible Websites fetch. A domain is tried
     /// once, hit or miss, until ``retryMisses()`` opens the gate again.
     func prepare(_ domain: Domain) async {
-        guard !attempted.contains(domain) else { return }
+        guard !isRemoved, !attempted.contains(domain) else { return }
         attempted.insert(domain)
         inFlight.insert(domain)
         defer { inFlight.remove(domain) }
@@ -61,7 +78,13 @@ final class FaviconStore {
             images[domain] = image
             return
         }
-        guard let data = await fetch(domain), let image = decoded(data) else { return }
+        await acquireSlot()
+        defer { releaseSlot() }
+        guard !Task.isCancelled, !isRemoved, let data = await fetch(domain), !Task.isCancelled, !isRemoved else {
+            if Task.isCancelled { attempted.remove(domain) }
+            return
+        }
+        guard let image = decoded(data) else { return }
         images[domain] = image
         writeCache(data, for: domain)
     }
@@ -95,8 +118,13 @@ final class FaviconStore {
     }
 
     private func decoded(_ data: Data) -> NSImage? {
-        guard let image = NSImage(data: data), image.isValid else { return nil }
-        return image
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 64,
+            ] as CFDictionary)
+        else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
     // MARK: - Disk cache
@@ -123,7 +151,7 @@ final class FaviconStore {
     private func writeCache(_ data: Data, for domain: Domain) {
         guard let directory = cacheDirectory, let url = cacheURL(for: domain) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: url)
+        try? data.write(to: url, options: .atomic)
     }
 }
 
@@ -131,7 +159,7 @@ final class FaviconStore {
 /// usually carries a retina-ready 32 px rep), then the icons the home page
 /// declares. Every response has to decode as an image to count — a 200 that
 /// serves an HTML not-found page is a miss, not an icon.
-struct FaviconFetcher {
+nonisolated struct FaviconFetcher: Sendable {
     private let session: URLSession
 
     /// Icons larger than this are rejected rather than decoded.
@@ -145,6 +173,7 @@ struct FaviconFetcher {
         // cache on disk. Short timeouts, because a blocked domain (an active
         // Commitment) or a dead one should cost seconds, not spinners.
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 6
         configuration.timeoutIntervalForResource = 15
         session = URLSession(configuration: configuration)
@@ -162,31 +191,43 @@ struct FaviconFetcher {
     }
 
     private func imageData(from url: URL?) async -> Data? {
-        guard let url,
-            let (data, response) = try? await session.data(from: url),
-            let http = response as? HTTPURLResponse, http.statusCode == 200,
-            !data.isEmpty, data.count <= Self.maximumIconBytes,
-            let image = NSImage(data: data), image.isValid
+        guard let url, let (data, _) = await download(url, limit: Self.maximumIconBytes),
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            CGImageSourceGetCount(source) > 0
         else { return nil }
         return data
     }
 
     private func homepage(for domain: Domain) async -> (html: String, pageURL: URL)? {
         guard let url = URL(string: "https://\(domain.name)/"),
-            let (data, response) = try? await session.data(from: url),
-            let http = response as? HTTPURLResponse, http.statusCode == 200
+            let (data, finalURL) = await download(url, limit: Self.maximumHTMLBytes)
         else { return nil }
-        let html = String(decoding: data.prefix(Self.maximumHTMLBytes), as: UTF8.self)
-        // Relative hrefs resolve against where the redirect landed
-        // (reddit.com → www.reddit.com), not where the request started.
-        return (html, response.url ?? url)
+        return (String(decoding: data, as: UTF8.self), finalURL)
+    }
+
+    private func download(_ url: URL, limit: Int) async -> (Data, URL)? {
+        guard !Task.isCancelled, url.scheme == "https",
+            let (bytes, response) = try? await session.bytes(from: url)
+        else { return nil }
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+            http.expectedContentLength <= limit, let finalURL = http.url, finalURL.scheme == "https"
+        else { return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                guard data.count < limit, !Task.isCancelled else { return nil }
+                data.append(byte)
+            }
+            return data.isEmpty ? nil : (data, finalURL)
+        } catch { return nil }
     }
 }
 
 /// Finds the icons a page declares: `<link rel="…icon…" href="…">`, in
 /// document order, apple-touch icons after the rest. SVG icons are dropped —
 /// NSImage cannot decode them — as is anything that does not resolve to http(s).
-enum FaviconHTML {
+nonisolated enum FaviconHTML {
     static func iconURLs(in html: String, relativeTo pageURL: URL) -> [URL] {
         var primary: [URL] = []
         var appleTouch: [URL] = []

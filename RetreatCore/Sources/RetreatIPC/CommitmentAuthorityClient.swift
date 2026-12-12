@@ -14,6 +14,10 @@ public protocol CommitmentAuthorityClient: Sendable {
     /// The authority's current state.
     func status() async throws -> DaemonStatus
 
+    /// Reserve an idle window or relinquish the caller's reservation.
+    @discardableResult
+    func maintenance(_ request: MaintenanceRequest) async throws -> DaemonStatus
+
     /// Starts the one permitted Commitment. Throws
     /// ``DaemonError/commitmentAlreadyActive`` when one is already running, and
     /// the caller routes the user into strengthening instead (story 30).

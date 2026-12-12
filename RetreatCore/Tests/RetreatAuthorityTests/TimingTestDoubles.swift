@@ -83,6 +83,11 @@ final class LyingWallClock: @unchecked Sendable {
     private let lock = NSLock()
     private let anchor: Date
     private var index = 0
+    private var enabled = false
+
+    func startJumping() {
+        lock.withLock { enabled = true }
+    }
 
     /// Offsets in seconds, cycled through on successive readings: a week ahead, a
     /// month behind, three weeks ahead, a second behind…
@@ -97,6 +102,7 @@ final class LyingWallClock: @unchecked Sendable {
     var reader: @Sendable () -> Date {
         {
             self.lock.withLock {
+                guard self.enabled else { return self.anchor }
                 defer { self.index += 1 }
                 return self.anchor.addingTimeInterval(self.lies[self.index % self.lies.count])
             }
@@ -197,7 +203,7 @@ struct TimingHarness {
         let authority = CommitmentAuthority(
             durableState: DurableCommitmentStore(
                 current: store, lastKnownGood: InMemoryCommitmentCheckpointStore()),
-            clock: wall.reader
+            clock: wall.reader, monotonicTimeSource: monotonic
         )
         self.monotonic = monotonic
         self.wall = wall
@@ -205,7 +211,6 @@ struct TimingHarness {
         self.authority = authority
         self.clock = CommitmentClock(
             authority: authority,
-            monotonicTimeSource: monotonic,
             wallClock: wall.reader,
             cadence: cadence,
             projectionInvalidations: projectionInvalidations
@@ -264,6 +269,14 @@ enum TimingFixture {
 }
 
 extension CommitmentAuthority {
+    /// Act as the daemon's preference reader and validator before testing
+    /// unrelated behavior. The production gate runs unchanged.
+    func activateForTesting(_ request: ActivationRequest) throws(DaemonError) -> DaemonStatus {
+        recordFilterConfigurationIsEnabled(true)
+        recordValidation(.passed, at: status().observedAt)
+        return try activate(request)
+    }
+
     /// The remaining duration the authority currently holds, or `nil` when no
     /// Commitment is active. The firm number, read through the public surface.
     var remainingDurationIfActive: TimeInterval? {

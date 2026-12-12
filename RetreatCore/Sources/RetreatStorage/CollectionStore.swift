@@ -57,6 +57,24 @@ public final class CollectionStore {
     /// Problems the UI can surface. Never fatal: the store always comes up.
     public private(set) var recoverableErrors: [CollectionStoreError] = []
 
+    private static let writer = DispatchQueue(label: "com.redspring.Retreat.storage", qos: .utility)
+    private let backgroundWrites: Bool
+    private var batchDepth = 0
+    private var needsSave = false
+    public private(set) var pendingWrites = 0
+
+    /// Drain queued writes before quitting, reopening or deleting the directory.
+    public static func flushPendingWrites() { writer.sync {} }
+    public func flush() { Self.flushPendingWrites() }
+
+    /// One recoverable generation per user operation, including multi-row edits.
+    public func batch(_ edit: () -> Void) {
+        batchDepth += 1
+        edit()
+        batchDepth -= 1
+        if batchDepth == 0 && needsSave { save() }
+    }
+
     private let collectionFile: JSONFile<StoredCollection>
     private let preferencesFile: JSONFile<StoredPreferences>
 
@@ -64,7 +82,9 @@ public final class CollectionStore {
     ///
     /// Unreadable files never stop the app: the affected part starts empty (or
     /// at its defaults) and the problem lands in ``recoverableErrors``.
-    public init(directory: URL) {
+    public init(directory: URL, backgroundWrites: Bool = false) {
+        self.backgroundWrites = backgroundWrites
+        Self.flushPendingWrites()
         collectionFile = JSONFile(url: directory.appendingPathComponent("collection.json"))
         preferencesFile = JSONFile(url: directory.appendingPathComponent("preferences.json"))
 
@@ -284,17 +304,33 @@ public final class CollectionStore {
     }
 
     private func save() {
-        let document = StoredCollection(websites: websites, groups: groups)
-        if let error = collectionFile.save(document) {
-            recoverableErrors.append(error)
+        guard batchDepth == 0 else {
+            needsSave = true
+            return
         }
+        needsSave = false
+        persist(StoredCollection(websites: websites, groups: groups), to: collectionFile)
     }
 
     private func savePreferences() {
-        // The backing store, not the property: saving is a consequence of a
-        // write and has no business registering a read dependency on it.
-        if let error = preferencesFile.save(StoredPreferences(preferences: storedPreferences)) {
-            recoverableErrors.append(error)
+        persist(StoredPreferences(preferences: storedPreferences), to: preferencesFile)
+    }
+
+    private func persist<Document: StoredDocument>(_ value: Document, to file: JSONFile<Document>) {
+        guard backgroundWrites else {
+            if let error = file.save(value) { recoverableErrors.append(error) }
+            return
+        }
+        pendingWrites += 1
+        Self.writer.async { [weak self] in
+            let error = file.save(value)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                pendingWrites -= 1
+                if let error, !recoverableErrors.contains(error) {
+                    recoverableErrors.append(error)
+                }
+            }
         }
     }
 }

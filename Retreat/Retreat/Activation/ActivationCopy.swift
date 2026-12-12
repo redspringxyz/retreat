@@ -33,7 +33,7 @@ enum ActivationCopy {
         + "stopped early, shortened, or narrowed."
 
     static let readinessChecking = "Checking that blocking works…"
-    static let readinessReady = "Blocking verified"
+    static let readinessReady = "Test connection blocked"
     /// The readiness answer aged out while the user was reading. Says what is
     /// happening rather than leaving the line blank and the button dead.
     static let readinessExpired = "Checking again…"
@@ -43,7 +43,7 @@ enum ActivationCopy {
 
     // Refusal — inline on the review screen, never a separate screen.
     static let refusalDetailsHandle = "What Retreat found"
-    static let tryAgainTitle = "Try Again"
+    nonisolated static let tryAgainTitle = "Try Again"
 
     // Shared
     static let continueTitle = "Continue"

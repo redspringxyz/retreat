@@ -10,27 +10,66 @@ public struct CommitmentCheckpoint: Hashable, Sendable, Codable {
     public let state: AuthorityState
     public let writtenAt: Date
 
-    /// Monotonically increasing across the life of a daemon's durable state.
-    ///
-    /// **An issue #8 seam, deliberately inert.** A sequence number is recorded
-    /// with every write so that a rollback — a local administrator restoring an
-    /// older record to shrink an active Scope — leaves evidence. Nothing
-    /// *acts* on it yet: refusing a lower sequence needs a tamper-resistant
-    /// high-water mark to compare against, and where that mark lives is exactly
-    /// the anti-rollback question **issue #8** owns. Writing the number now
-    /// costs nothing and means the protocol does not have to change shape when
-    /// that decision lands.
+    /// The current and redundant copies should always have the same sequence.
     public let sequence: Int
+    public let lastCommandID: UUID?
+    let anchor: Anchor?
+    let reservation: Reservation?
+
+    /// Stored together with the remaining duration in the very same write.
+    struct Anchor: Hashable, Sendable, Codable {
+        let commitmentID: UUID
+        let bootID: String?
+        var continuousSeconds: TimeInterval
+        var elapsed: TimeInterval
+        var deadline: TimeInterval
+    }
+
+    struct Reservation: Hashable, Sendable, Codable {
+        static let lifetime: TimeInterval = 120
+        let id: UUID
+        let bootID: String?
+        let until: TimeInterval
+
+        func isLive(at reading: TimeInterval, bootID: String?) -> Bool {
+            self.bootID == bootID && until > reading && until - reading <= Self.lifetime
+        }
+    }
+
+    /// A checksum protects bytes. Also reject structurally valid JSON that
+    /// could overflow a counter, enforce an empty Scope or block indefinitely.
+    fileprivate var isValid: Bool {
+        guard sequence >= 0, sequence < Int.max,
+            reservation.map({ $0.until >= 0 && $0.until.isFinite }) ?? true
+        else { return false }
+        guard let active = state.activeCommitment else { return anchor == nil }
+        guard reservation == nil, !active.scope.domains.isEmpty,
+            active.scope.generation > 0, active.scope.generation < Int.max,
+            CommitmentDuration(seconds: active.remainingDuration) != nil
+        else { return false }
+        guard let anchor else { return true }  // Legacy, before continuous-time anchors.
+        return anchor.continuousSeconds >= 0 && anchor.elapsed >= 0
+            && anchor.elapsed + active.remainingDuration <= CommitmentDuration.maximumSeconds
+                + 0.001
+            && abs(anchor.deadline - anchor.continuousSeconds - active.remainingDuration) <= 0.001
+    }
 
     public init(state: AuthorityState, writtenAt: Date, sequence: Int = 0) {
+        self.init(
+            state: state, writtenAt: writtenAt, sequence: sequence,
+            lastCommandID: nil, anchor: nil, reservation: nil)
+    }
+
+    init(
+        state: AuthorityState, writtenAt: Date, sequence: Int, lastCommandID: UUID?,
+        anchor: Anchor?, reservation: Reservation?
+    ) {
         self.state = state
         self.writtenAt = writtenAt
         self.sequence = sequence
-    }
-
-    /// The next record in the sequence, carrying `state` as of `now`.
-    public func next(state: AuthorityState, writtenAt: Date) -> CommitmentCheckpoint {
-        CommitmentCheckpoint(state: state, writtenAt: writtenAt, sequence: sequence + 1)
+        self.lastCommandID = lastCommandID
+        self.anchor = anchor
+        self.reservation = reservation
     }
 }
 
@@ -51,6 +90,8 @@ public protocol CommitmentCheckpointStore: Sendable {
     ///   halves of ADR 0018's ladder.
     func load() throws -> CommitmentCheckpoint?
 
+    /// Throws only before the atomic replacement. Once a new record is
+    /// visible callers must be able to treat the decision as committed.
     func save(_ checkpoint: CommitmentCheckpoint) throws
 }
 
@@ -78,6 +119,8 @@ public final class InMemoryCommitmentCheckpointStore: CommitmentCheckpointStore,
 public enum DurableStateError: Error, Hashable, Sendable {
     /// The record's bytes do not match the checksum written with them.
     case checksumMismatch
+    case readbackMismatch
+    case invalidState
     /// The record was written by a schema version this build does not know.
     case unsupportedSchemaVersion(Int)
 }
@@ -125,7 +168,8 @@ public struct FileCommitmentCheckpointStore: CommitmentCheckpointStore {
         directory: URL = Self.defaultDirectory,
         fileName: String = Self.currentFileName
     ) {
-        self.init(directory: directory, fileName: fileName, schemaVersion: Self.currentSchemaVersion)
+        self.init(
+            directory: directory, fileName: fileName, schemaVersion: Self.currentSchemaVersion)
     }
 
     /// - Parameter schemaVersion: the version this store writes and accepts.
@@ -148,15 +192,22 @@ public struct FileCommitmentCheckpointStore: CommitmentCheckpointStore {
     }
 
     public func load() throws -> CommitmentCheckpoint? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+        let bytes: Data
+        do {
+            bytes = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+        let envelope = try JSONDecoder().decode(Envelope.self, from: bytes)
         guard envelope.schemaVersion == schemaVersion else {
             throw DurableStateError.unsupportedSchemaVersion(envelope.schemaVersion)
         }
         guard Self.checksum(of: envelope.payload) == envelope.checksum else {
             throw DurableStateError.checksumMismatch
         }
-        return try JSONDecoder().decode(CommitmentCheckpoint.self, from: envelope.payload)
+        let record = try JSONDecoder().decode(CommitmentCheckpoint.self, from: envelope.payload)
+        guard record.isValid else { throw DurableStateError.invalidState }
+        return record
     }
 
     public func save(_ checkpoint: CommitmentCheckpoint) throws {
@@ -171,12 +222,26 @@ public struct FileCommitmentCheckpointStore: CommitmentCheckpointStore {
             checksum: Self.checksum(of: payload),
             payload: payload
         )
-        // `.atomic` writes a temporary file and renames it into place, so a
-        // crash mid-write leaves the previous record intact rather than a
-        // half-written one. The checksum covers the other half of the problem:
-        // damage that a rename cannot prevent.
-        try JSONEncoder().encode(envelope).write(to: url, options: [.atomic])
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        // Stage privately on the same volume, flush and atomically replace.
+        // The primary rename is the commit point. Nothing after it may throw
+        // and misreport an accepted command as rejected.
+        let directory = url.deletingLastPathComponent()
+        let temporary = directory.appendingPathComponent("." + url.lastPathComponent + ".tmp")
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try handle.write(contentsOf: JSONEncoder().encode(envelope))
+        try handle.synchronize()
+        try handle.close()
+        guard rename(temporary.path, url.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let folder = open(directory.path, O_RDONLY | O_DIRECTORY)
+        if folder >= 0 {
+            _ = fsync(folder)
+            close(folder)
+        }
     }
 
     private static func checksum(of payload: Data) -> String {
@@ -193,9 +258,8 @@ public struct CommitmentStateRecovery: Hashable, Sendable {
         /// Enforcement proceeds and health is not in question.
         case current
 
-        /// The current record could not be trusted and a last-known-good copy
-        /// could. Retreat enforces the copy, enters Degraded, and repairs
-        /// (stories 67–68).
+        /// At least one readable copy exists, but replication was interrupted
+        /// or one slot was lost. Enforce the latest and repair redundancy.
         case lastKnownGood
 
         /// Neither copy could be recovered. Retreat fails open rather than
@@ -226,19 +290,8 @@ public struct CommitmentStateRecovery: Hashable, Sendable {
     }
 }
 
-/// The daemon's durable Commitment state: a current record and the
-/// last-known-good copy behind it, and ADR 0018's ladder over the two.
-///
-/// The ladder, in one place, because it is the whole point of the ticket:
-///
-/// 1. the current record loads → enforce it;
-/// 2. it does not, but the last-known-good copy does → enforce *that*, enter
-///    Degraded, and repair;
-/// 3. neither → fail open, enter Degraded, and keep trying until the End Time.
-///
-/// The two slots are injected rather than constructed, so a test can corrupt or
-/// remove either one independently without knowing anything about how a record
-/// is stored (issue #15's black-box testing decision).
+/// Two independently checksummed copies of the latest accepted decision.
+/// Both stores are injected for fault testing at each write boundary.
 public struct DurableCommitmentStore: Sendable {
     let current: any CommitmentCheckpointStore
     let lastKnownGood: any CommitmentCheckpointStore
@@ -276,58 +329,48 @@ public struct DurableCommitmentStore: Sendable {
         )
     }
 
-    /// Walks the ladder. Never throws: there is no failure here that should
-    /// stop a daemon starting, only failures that change what it may claim.
+    /// Empty means two successful reads of absent files. A torn replication
+    /// or a single surviving slot is usable, but requires repair. Never replace
+    /// a newer, unsupported schema with an older backup during a downgrade.
     public func recover() -> CommitmentStateRecovery {
-        let currentRecord = Result { try current.load() }
-        if case .success(let checkpoint) = currentRecord, checkpoint != nil {
-            return CommitmentStateRecovery(checkpoint: checkpoint, source: .current)
+        let primary = Result { try current.load() }
+        let mirror = Result { try lastKnownGood.load() }
+        for result in [primary, mirror] {
+            if case .failure(DurableStateError.unsupportedSchemaVersion) = result {
+                return .init(checkpoint: nil, source: .failedOpen)
+            }
         }
-
-        let fallback = try? lastKnownGood.load()
-        if let fallback {
-            // Reached both when the current record could not be read and when
-            // it was removed outright. A removed current record with a good
-            // copy behind it is *not* a fresh install, and treating it as one
-            // would be a silent fail-open with the Scope sitting right there.
-            return CommitmentStateRecovery(checkpoint: fallback, source: .lastKnownGood)
+        if case .success(let a) = primary, case .success(let b) = mirror, a == b {
+            return .init(checkpoint: a, source: .current)
         }
-
-        if case .success = currentRecord {
-            // Nothing in either slot, and nothing failed to read: a Mac that
-            // has never run a Commitment. Idle is the truth, not a fallback.
-            return CommitmentStateRecovery(checkpoint: nil, source: .current)
+        let readable = [primary, mirror].compactMap { try? $0.get() }
+        guard let latest = readable.max(by: { $0.sequence < $1.sequence }) else {
+            return .init(checkpoint: nil, source: .failedOpen)
         }
-        return CommitmentStateRecovery(checkpoint: nil, source: .failedOpen)
+        return .init(checkpoint: latest, source: .lastKnownGood)
     }
 
-    /// Records the authority's state, promoting the previous record to
-    /// last-known-good first.
-    ///
-    /// The order matters. The copy is written *before* the current record is
-    /// overwritten, so a crash between the two leaves two identical good
-    /// records rather than one good and one half-written. And the copy is only
-    /// ever taken from a record that just read back cleanly, so a corrupt
-    /// current record can never be promoted into the fallback that is supposed
-    /// to outlive it.
-    ///
-    /// A failure to write the *copy* is swallowed: losing the backup is a
-    /// degradation, but refusing to write the current record because of it
-    /// would turn that degradation into a real loss of state.
-    public func record(_ checkpoint: CommitmentCheckpoint) throws {
-        if let previous = try? current.load() {
-            try? lastKnownGood.save(previous)
-        }
+    /// A failed primary write refuses the command. Once the primary has
+    /// committed we must honor it, even if the second write fails. Report
+    /// reduced redundancy so the daemon can publish Degraded and retry.
+    @discardableResult
+    public func record(_ checkpoint: CommitmentCheckpoint) throws -> Bool {
         try current.save(checkpoint)
+        if case .success(let stored) = Result(catching: { try current.load() }),
+            stored != checkpoint
+        {
+            throw DurableStateError.readbackMismatch
+        }
+        do {
+            try lastKnownGood.save(checkpoint)
+        } catch {
+            return false
+        }
+        let recovered = recover()
+        return recovered.isSound && recovered.checkpoint == checkpoint
     }
 
-    /// Rewrites the current record from a recovered one — the repair half of
-    /// ADR 0018's "continue enforcing and attempt to restore".
-    ///
-    /// Deliberately does not touch the last-known-good copy: that copy is the
-    /// thing being restored *from*, and overwriting it with a repair that might
-    /// itself fail would remove the only verified state left.
     public func repair(with checkpoint: CommitmentCheckpoint) throws {
-        try current.save(checkpoint)
+        guard try record(checkpoint) else { throw DurableStateError.readbackMismatch }
     }
 }

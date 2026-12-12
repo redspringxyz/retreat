@@ -25,10 +25,7 @@ public enum EvidenceBoundedPolicy {
         associations: NameAddressAssociations,
         now: Date
     ) -> FlowAttribution {
-        // Strongest evidence first: the flow named its own destination, so
-        // there is nothing to infer. This is the path essentially all browser,
-        // CLI and native-client traffic takes, and it is decided with one
-        // right-to-left label walk (see `DomainMatcher`).
+        // Direct hostname evidence takes priority over address associations.
         if let hostname = evidence.remoteHostname {
             return matcher.matches(host: hostname) ? .scoped : .unscoped
         }
@@ -42,9 +39,8 @@ public enum EvidenceBoundedPolicy {
         let scopedNames = names.filter { matcher.matches(host: $0) }
         if scopedNames.isEmpty { return .unscoped }
 
-        // Every name seen for this address is in Scope, so dropping the flow
-        // cannot take an unrelated Website with it. That is what "positively
-        // attributed" means here.
+        // Every name observed for this address is in Scope. This is still an
+        // inference: an unseen name could share the same address.
         if scopedNames.count == names.count { return .scoped }
 
         // The address serves a scoped *and* an unscoped Website — a CDN, a

@@ -26,7 +26,7 @@ struct DaemonEnforcementReadinessCheckerTests {
             readiness: EnforcementReadinessReport(
                 filterConfigurationIsEnabled: true,
                 validation: validation,
-                validatedAt: validatedAt)
+                validatedAt: validatedAt), compatibility: DaemonCompatibility()
         )
     }
 

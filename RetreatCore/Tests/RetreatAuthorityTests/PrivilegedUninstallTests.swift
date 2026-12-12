@@ -36,9 +36,8 @@ struct PrivilegedUninstallTests {
                 .appendingPathComponent("retreat-uninstall-\(UUID().uuidString)")
             let state = root.appendingPathComponent("Application Support/Retreat")
             try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
-            try Data("{}".utf8).write(
-                to: state.appendingPathComponent("commitment-checkpoint.json")
-            )
+            try DurableCommitmentStore.file(directory: state).record(
+                CommitmentCheckpoint(state: .idle, writtenAt: .now))
             try Data("{}".utf8).write(
                 to: state.appendingPathComponent("enforcement-directive.json")
             )
@@ -69,7 +68,8 @@ struct PrivilegedUninstallTests {
     }
 
     static func refusal(endingIn seconds: TimeInterval) -> UninstallRuling {
-        .refused(.commitmentActive(endsAt: ProjectedEndTime(date: .now.addingTimeInterval(seconds))))
+        .refused(
+            .commitmentActive(endsAt: ProjectedEndTime(date: .now.addingTimeInterval(seconds))))
     }
 
     // MARK: - The refusal
@@ -163,6 +163,8 @@ struct PrivilegedUninstallTests {
 
         #expect(!report.isComplete)
         #expect(report.exitCode == 4)
+        #expect(report.steps.count == 1)
+        #expect(FileManager.default.fileExists(atPath: sandbox.locations.stateDirectory.path))
         #expect(report.steps.first?.outcome == .failed(reason: "Operation not permitted"))
     }
 
@@ -174,7 +176,7 @@ struct PrivilegedUninstallTests {
         let commitment = Commitment(
             activatedAt: .now.addingTimeInterval(-7200),
             duration: CommitmentDuration.hours(2)!,
-            scope: try Scope(domains: [Domain("reddit.com")!])
+            scope: Scope(domains: [Domain("reddit.com")!])
         )
         try store.record(
             CommitmentCheckpoint(
@@ -246,6 +248,7 @@ struct PrivilegedUninstallTests {
 
         private func take(_ reply: @escaping DaemonReply) { lock.withLock { held.append(reply) } }
 
+        func maintenance(request: Data, reply: @escaping DaemonReply) { take(reply) }
         func status(reply: @escaping DaemonReply) { take(reply) }
         func activate(request: Data, reply: @escaping DaemonReply) { take(reply) }
         func strengthen(request: Data, reply: @escaping DaemonReply) { take(reply) }
@@ -303,10 +306,85 @@ struct PrivilegedUninstallTests {
         let commitment = Commitment(
             activatedAt: .now,
             duration: CommitmentDuration.hours(2)!,
-            scope: try Scope(domains: [Domain("reddit.com")!])
+            scope: Scope(domains: [Domain("reddit.com")!])
         )
         try store.record(CommitmentCheckpoint(state: .active(commitment), writtenAt: .now))
 
         #expect(await rulingAgainstASilentDaemon(store: store).isRefused)
+    }
+}
+
+extension PrivilegedUninstallTests {
+    @Test("An offline uninstall cannot cross another operation’s live reservation")
+    func offlineLeaseHandoff() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let store = DurableCommitmentStore.file(directory: sandbox.locations.stateDirectory)
+        let owner = UUID()
+        let authority = CommitmentAuthority(durableState: store)
+        _ = try await authority.maintenance(.reserve(owner))
+        let jobs = RecordingJobs()
+        let uninstaller = PrivilegedUninstall(locations: sandbox.locations, jobs: jobs)
+        #expect(uninstaller.perform(given: .mayUninstall).wasRefused)
+        #expect(uninstaller.perform(given: .mayUninstall, reservationID: UUID()).wasRefused)
+        #expect(jobs.asked.isEmpty)
+        #expect(uninstaller.perform(given: .mayUninstall, reservationID: owner).isComplete)
+    }
+
+    @Test("A surviving idle copy cannot establish permission to delete")
+    func tornIdleRecord() throws {
+        let current = FaultInjectingCheckpointStore()
+        let store = DurableCommitmentStore(
+            current: current, lastKnownGood: InMemoryCommitmentCheckpointStore())
+        try store.record(.init(state: .idle, writtenAt: .now))
+        current.inject(.unreadable)
+        #expect(
+            PrivilegedUninstall.rulingFromDurableState(store) == .refused(.enforcementStateUnknown))
+    }
+
+    @Test("Offline expiry evidence is specific to a single boot")
+    func provenDeadline() async throws {
+        let source = FakeMonotonicTimeSource(secondsSinceOrigin: 50)
+        let store = DurableCommitmentStore.inMemory()
+        let authority = CommitmentAuthority(
+            durableState: store, monotonicTimeSource: source, bootID: "A")
+        _ = try await authority.activateForTesting(TimingFixture.request(seconds: 10))
+        #expect(
+            PrivilegedUninstall.rulingFromDurableState(store, continuousSeconds: 60, bootID: "A")
+                == .mayUninstall)
+        #expect(
+            PrivilegedUninstall.rulingFromDurableState(store, continuousSeconds: 60, bootID: "B")
+                .isRefused)
+    }
+
+    @Test("A late activation before the job exits preserves the durable records")
+    func recheckAfterJobExit() throws {
+        struct FinishingJob: PrivilegedJobUnloading {
+            let store: DurableCommitmentStore
+            let commitment: Commitment
+            func unload(label: String) -> String? {
+                do {
+                    try store.record(
+                        .init(state: .active(commitment), writtenAt: .now, sequence: 1))
+                    return nil
+                } catch {
+                    return "Could not simulate a late activation"
+                }
+            }
+        }
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let store = DurableCommitmentStore.file(directory: sandbox.locations.stateDirectory)
+        let job = FinishingJob(
+            store: store,
+            commitment: Commitment(
+                activatedAt: .now, duration: CommitmentDuration.hours(1)!,
+                scope: Scope(domains: [Domain("example.com")!])))
+        let result = PrivilegedUninstall(locations: sandbox.locations, jobs: job).perform(
+            given: .mayUninstall)
+        #expect(result.wasRefused)
+        #expect(result.steps.count == 1)
+        #expect(store.recover().checkpoint?.state.activeCommitment != nil)
+        #expect(sandbox.exists(sandbox.locations.developmentLaunchDaemonPlist))
     }
 }

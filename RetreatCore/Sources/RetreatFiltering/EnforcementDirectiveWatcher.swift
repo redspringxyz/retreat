@@ -24,13 +24,16 @@ public final class EnforcementDirectiveWatcher: @unchecked Sendable {
     private let handler: @Sendable (EnforcementDirective) -> Void
     private let healthHandler: @Sendable (EnforcementHealthStatus) -> Void
 
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
     private var source: (any DispatchSourceFileSystemObject)?
-    private var descriptor: Int32 = -1
+    private var timer: (any DispatchSourceTimer)?
+    private var watchID = UUID()
+    private var retryMilliseconds = 200
+    private var lastHealth: EnforcementHealthStatus?
     private var adopted: EnforcementDirective?
 
     /// - Parameter onHealth: called with the provider's view of enforcement
-    ///   health after every read.
+    ///   health when that local verdict changes.
     ///
     ///   **A seam, not a channel.** The provider runs in its own system
     ///   extension, so this verdict does not reach the daemon's health machine
@@ -71,74 +74,105 @@ public final class EnforcementDirectiveWatcher: @unchecked Sendable {
 
     /// Begins watching, after delivering whatever directive is already there.
     public func start() {
-        deliverCurrent()
-
-        let fd = open(directory.path, O_EVTONLY)
-        guard fd >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd,
-            eventMask: [.write, .rename, .delete],
-            queue: queue
-        )
-        source.setEventHandler { [weak self] in self?.deliverCurrent() }
-        source.setCancelHandler { close(fd) }
         lock.withLock {
-            self.descriptor = fd
-            self.source = source
+            guard timer == nil else { return }
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            self.timer = timer
+            timer.setEventHandler { [weak self] in self?.reconcile() }
+            timer.resume()
+            reconcile()
         }
-        source.resume()
+    }
+
+    /// Register before the first read and read again once registration is
+    /// effective. A replacement invalidates the descriptor even if the new
+    /// directory already exists when the event is delivered.
+    private func reconcile() {
+        lock.withLock {
+            guard let timer else { return }
+            if source == nil {
+                let fd = open(directory.path, O_EVTONLY | O_DIRECTORY | O_CLOEXEC)
+                if fd >= 0 {
+                    let id = UUID()
+                    watchID = id
+                    let watch = DispatchSource.makeFileSystemObjectSource(
+                        fileDescriptor: fd, eventMask: [.write, .rename, .delete, .revoke],
+                        queue: queue)
+                    source = watch
+                    watch.setRegistrationHandler { [weak self] in self?.reconcile() }
+                    watch.setEventHandler { [weak self] in self?.changed(id) }
+                    watch.setCancelHandler { close(fd) }
+                    watch.resume()
+                }
+            }
+            deliverCurrent()
+            let interval: DispatchTimeInterval
+            if source == nil {
+                interval = .milliseconds(retryMilliseconds)
+                retryMilliseconds = min(retryMilliseconds * 2, 5_000)
+            } else {
+                retryMilliseconds = 200
+                interval = .seconds(adopted?.scope == nil ? 30 : 5)
+            }
+            timer.schedule(deadline: .now() + interval, leeway: .milliseconds(30))
+        }
+    }
+
+    private func changed(_ id: UUID) {
+        lock.withLock {
+            guard watchID == id, let source else { return }
+            if !source.data.intersection([.delete, .rename, .revoke]).isEmpty {
+                source.cancel()
+                self.source = nil
+            }
+            reconcile()
+        }
     }
 
     public func stop() {
-        let source = lock.withLock {
-            defer {
-                self.source = nil
-                self.descriptor = -1
-            }
-            return self.source
+        lock.withLock {
+            source?.cancel()
+            source = nil
+            timer?.cancel()
+            timer = nil
         }
-        source?.cancel()
     }
 
     deinit { stop() }
 
-    /// The directive currently in force, or `nil` when none has ever been
-    /// adopted.
     public var adoptedDirective: EnforcementDirective? { lock.withLock { adopted } }
 
-    /// Reads the directive and walks ADR 0018's ladder over the result.
-    ///
-    /// Public so the ladder can be exercised without a real file-system event.
     public func deliverCurrent() {
-        let outcome = Result { try reader.load() }
-
-        switch outcome {
-        case .success(.some(let directive)):
-            lock.withLock { adopted = directive }
-            handler(directive)
-            healthHandler(.healthy)
-
-        case .success(.none):
-            // The file is gone. Before the daemon has ever published, that is
-            // simply a provider waiting for its first directive and nothing is
-            // wrong. Afterwards it is state that was removed underneath an
-            // active Commitment, and the directive already adopted stays in
-            // force (story 67).
-            guard adoptedDirective != nil else { return }
-            healthHandler(.degraded(.recoveringFromCorruption))
-
-        case .failure:
-            // Unreadable: truncated, half-written, or altered. Inventing an
-            // idle directive out of it would be a silent fail-open with a
-            // perfectly good Scope still in memory.
-            if adoptedDirective != nil {
-                healthHandler(.degraded(.recoveringFromCorruption))
-            } else {
-                // Nothing has ever been adopted, so there is nothing to keep
-                // enforcing. This is the last resort ADR 0018 accepts, and the
-                // one thing it must not do is stay quiet about it.
-                healthHandler(.degraded(.failedOpen))
+        lock.withLock {
+            do {
+                guard let next = try reader.load() else {
+                    if adopted != nil { report(.degraded(.recoveringFromCorruption)) }
+                    return
+                }
+                guard next.publication?.schema ?? 1 == 1 else {
+                    report(.degraded(adopted == nil ? .failedOpen : .recoveringFromCorruption))
+                    return
+                }
+                if next != adopted {
+                    if let previous = adopted?.publication,
+                        (next.publication?.revision ?? 0) <= previous.revision
+                    {
+                        report(.degraded(.recoveringFromCorruption))
+                        return
+                    }
+                    adopted = next
+                    handler(next)
+                }
+                report(.healthy)
+            } catch {
+                report(.degraded(adopted == nil ? .failedOpen : .recoveringFromCorruption))
             }
         }
+    }
+
+    private func report(_ health: EnforcementHealthStatus) {
+        guard lastHealth != health else { return }
+        lastHealth = health
+        healthHandler(health)
     }
 }

@@ -185,6 +185,9 @@ final class CollectionViewModel {
     }
 
     /// Storage problems worth telling the user about (ticket 0002's contract).
+    var isSaving: Bool { store.pendingWrites > 0 }
+    var loadsWebsiteIcons: Bool { store.preferences.loadsWebsiteIcons }
+
     var storageWarnings: [String] {
         store.recoverableErrors.map(\.userFacingMessage)
     }
@@ -324,12 +327,14 @@ final class CollectionViewModel {
     @discardableResult
     func assignDroppedDomainNames(_ names: [String], toGroup id: Group.ID) -> Bool {
         var assigned = false
-        for name in names {
-            guard let domain = Domain(name), store.website(for: domain) != nil else { continue }
-            if !isWebsite(domain, inGroup: id) {
-                toggleGroup(id, forWebsite: domain)
+        store.batch {
+            for name in names {
+                guard let domain = Domain(name), store.website(for: domain) != nil else { continue }
+                if !isWebsite(domain, inGroup: id) {
+                    toggleGroup(id, forWebsite: domain)
+                }
+                assigned = true
             }
-            assigned = true
         }
         return assigned
     }
@@ -377,8 +382,10 @@ final class CollectionViewModel {
     /// ⌘Z brings them all back); a row the running Commitment covers raises
     /// its confirmation.
     func removeSelectedWebsites(undoManager: UndoManager? = nil, asOf now: Date = .now) {
-        for domain in selectedDomains {
-            requestWebsiteDeletion(domain, undoManager: undoManager, asOf: now)
+        store.batch {
+            for domain in selectedDomains {
+                requestWebsiteDeletion(domain, undoManager: undoManager, asOf: now)
+            }
         }
     }
 
@@ -414,9 +421,11 @@ final class CollectionViewModel {
     }
 
     private func restore(_ website: Website, undoManager: UndoManager?) {
-        store.addWebsite(domain: website.domain)
-        for group in website.groups {
-            try? store.addWebsite(website.domain, toGroup: group)
+        store.batch {
+            store.addWebsite(domain: website.domain)
+            for group in website.groups {
+                try? store.addWebsite(website.domain, toGroup: group)
+            }
         }
         undoManager?.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated {

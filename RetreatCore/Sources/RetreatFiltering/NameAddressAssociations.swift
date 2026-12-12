@@ -30,9 +30,7 @@ public struct NameAddressAssociations: Sendable {
         public var maximumAddresses: Int
 
         /// The most names held for one address. Reaching it evicts that
-        /// address's least-recently-observed name — which is safe in the
-        /// honest direction: losing names can only move an address from
-        /// `scoped` toward `ambiguous` or `unattributed`, never the reverse.
+        /// address's least-recently-observed name.
         public var maximumNamesPerAddress: Int
 
         public init(
@@ -50,11 +48,16 @@ public struct NameAddressAssociations: Sendable {
         /// Names observed for this address, each with the instant it was last
         /// observed. Small by construction — see `maximumNamesPerAddress`.
         var names: [(name: String, observedAt: Date)]
-        var lastObservedAt: Date
+        var previous: FlowAddress?
+        var next: FlowAddress?
     }
 
     public let limits: Limits
     private var entries: [FlowAddress: Entry] = [:]
+    // Intrusive recency list, so capacity pressure never sorts or scans the
+    // address table under the provider lock.
+    private var oldest: FlowAddress?
+    private var newest: FlowAddress?
 
     public init(limits: Limits = Limits()) {
         self.limits = limits
@@ -68,33 +71,37 @@ public struct NameAddressAssociations: Sendable {
 
     /// Records that `hostname` was seen on a flow to `address`.
     public mutating func record(hostname: String, address: FlowAddress, now: Date) {
+        guard limits.maximumAddresses > 0, limits.maximumNamesPerAddress > 0 else { return }
         let name = hostname.lowercased()
-        var entry = entries[address] ?? Entry(names: [], lastObservedAt: now)
-        entry.lastObservedAt = now
-
+        var entry = unlink(address) ?? Entry(names: [])
         if let index = entry.names.firstIndex(where: { $0.name == name }) {
-            entry.names[index].observedAt = now
-        } else {
-            entry.names.append((name: name, observedAt: now))
-            if entry.names.count > limits.maximumNamesPerAddress {
-                entry.names.sort { $0.observedAt < $1.observedAt }
-                entry.names.removeFirst(entry.names.count - limits.maximumNamesPerAddress)
-            }
+            entry.names.remove(at: index)
         }
+        entry.names.append((name: name, observedAt: now))
+        if entry.names.count > limits.maximumNamesPerAddress { entry.names.removeFirst() }
 
+        entry.previous = newest
+        entry.next = nil
+        if let newest { entries[newest]?.next = address } else { oldest = address }
+        newest = address
         entries[address] = entry
+        if entries.count > limits.maximumAddresses, let oldest { unlink(oldest) }
+    }
 
-        // Reclaiming runs only under capacity pressure, not on every flow.
-        // Sweeping the whole table on each record would put an O(entries) scan
-        // inside ``FlowClassifier``'s hot-path lock, against the ≤5% throughput
-        // budget in issue #15 — and it would buy nothing, because an expired
-        // association is already unreachable: ``names(for:now:)`` filters by
-        // lifetime on the way out, so nothing past its lifetime can attribute a
-        // flow whether it has been reclaimed or not.
-        if entries.count > limits.maximumAddresses {
-            evictExpired(now: now)
-            evictOverflow()
+    @discardableResult
+    private mutating func unlink(_ address: FlowAddress) -> Entry? {
+        guard let entry = entries.removeValue(forKey: address) else { return nil }
+        if let previous = entry.previous {
+            entries[previous]?.next = entry.next
+        } else {
+            oldest = entry.next
         }
+        if let next = entry.next {
+            entries[next]?.previous = entry.previous
+        } else {
+            newest = entry.previous
+        }
+        return entry
     }
 
     /// The unexpired names observed for `address`, or an empty array when the
@@ -107,7 +114,7 @@ public struct NameAddressAssociations: Sendable {
 
     /// Drops everything past its lifetime.
     ///
-    /// Called under capacity pressure, and exposed so a caller can also age the
+    /// Exposed so a caller can age the
     /// table out on an idle sweep rather than holding memory for as long as
     /// nothing happens. It is a memory concern only: an expired association can
     /// never attribute a flow, because ``names(for:now:)`` filters by lifetime.
@@ -117,9 +124,9 @@ public struct NameAddressAssociations: Sendable {
                 now.timeIntervalSince($0.observedAt) < limits.lifetime
             }
             if live.isEmpty {
-                entries[address] = nil
+                unlink(address)
             } else if live.count != entry.names.count {
-                entries[address] = Entry(names: live, lastObservedAt: entry.lastObservedAt)
+                entries[address]?.names = live
             }
         }
     }
@@ -128,13 +135,7 @@ public struct NameAddressAssociations: Sendable {
     /// holds no memory of any traffic it saw while it was armed.
     public mutating func removeAll() {
         entries.removeAll(keepingCapacity: false)
-    }
-
-    private mutating func evictOverflow() {
-        guard entries.count > limits.maximumAddresses else { return }
-        let ordered = entries.sorted { $0.value.lastObservedAt < $1.value.lastObservedAt }
-        for (address, _) in ordered.prefix(entries.count - limits.maximumAddresses) {
-            entries[address] = nil
-        }
+        oldest = nil
+        newest = nil
     }
 }

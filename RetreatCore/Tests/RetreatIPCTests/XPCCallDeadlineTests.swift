@@ -67,8 +67,33 @@ struct XPCCallDeadlineTests {
             announce.yield()
         }
 
-        func status(reply: @escaping DaemonReply) { take(reply) }
-        func activate(request: Data, reply: @escaping DaemonReply) { take(reply) }
+        func maintenance(request: Data, reply: @escaping DaemonReply) { take(reply) }
+        private var responseMode: Bool?
+        private var commandID: UUID?
+        private var receivedCommands = 0
+        var commandCount: Int { lock.withLock { receivedCommands } }
+
+        func simulateLostReply(matching: Bool) {
+            lock.withLock { responseMode = matching }
+        }
+
+        func status(reply: @escaping DaemonReply) {
+            let (mode, id) = lock.withLock { (responseMode, commandID) }
+            guard let mode else { take(reply); return }
+            let status = DaemonStatus(
+                observedAt: .now, commitment: .idle, lastCommandID: mode ? id : UUID(),
+                compatibility: DaemonCompatibility())
+            reply(try? DaemonWireCoding.encode(status), nil)
+        }
+
+        func activate(request: Data, reply: @escaping DaemonReply) {
+            let envelope = try? DaemonWireCoding.decode(CommandEnvelope<ActivationRequest>.self, from: request)
+            lock.withLock {
+                receivedCommands += 1
+                commandID = envelope?.commandID
+            }
+            take(reply)
+        }
         func strengthen(request: Data, reply: @escaping DaemonReply) { take(reply) }
         func extend(request: Data, reply: @escaping DaemonReply) { take(reply) }
         func subscribeToStatusChanges(reply: @escaping DaemonReply) { take(reply) }
@@ -133,6 +158,32 @@ struct XPCCallDeadlineTests {
     }
 
     /// The bug itself: before the deadline this call never returned at all.
+    @Test("A missing command reply is reconciled exactly once by ID", .timeLimit(.minutes(1)),
+          arguments: [true, false])
+    func lostReply(matching: Bool) async throws {
+        let harness = Harness()
+        defer { harness.tearDown() }
+        harness.daemon.simulateLostReply(matching: matching)
+        let client = harness.client(deadlines: .init(ordinary: .seconds(1))) {
+            try await Task.sleep(for: $0)
+        }
+        defer { client.close() }
+        let request = ActivationRequest(
+            selection: .allWebsites, collectionSnapshot: [Website(domain: Domain("example.com")!)],
+            duration: CommitmentDuration.hours(1)!)
+        let result = Task { try await client.activate(request) }
+        if matching {
+            let status = try await result.value
+            #expect(status.lastCommandID != nil)
+        } else {
+            await #expect(throws: DaemonError.daemonDidNotAnswer(afterSeconds: 1)) {
+                try await result.value
+            }
+        }
+        #expect(harness.daemon.commandCount == 1)
+        harness.daemon.answerEverything(observedAt: .now)
+    }
+
     @Test("A call the daemon never answers reaches its deadline", .timeLimit(.minutes(1)))
     func anUnansweredCallReachesItsDeadline() async throws {
         let harness = Harness()

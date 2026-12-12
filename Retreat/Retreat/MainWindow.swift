@@ -33,17 +33,8 @@ struct MainWindow: View {
     /// carried out, because this is where the flows live (ticket 0013).
     let router: MenuBarRouter
 
-    /// Builds ticket 0012's onboarding flow, closing over the things it reaches
-    /// that this window does not hold — the system extension activator the app
-    /// already owns, the daemon registration, the launch-at-login preference.
-    ///
-    /// A factory rather than a model, because a flow exists while someone is in
-    /// it: it is created when the gate is used and released when it closes, and
-    /// the next one re-detects rather than resuming a stale object.
-    let makeOnboarding: @MainActor (OnboardingDismissal) -> OnboardingModel
-
+    let setup: OnboardingModel
     @State private var activation: ActivationFlowModel?
-    @State private var onboarding: OnboardingModel?
 
     var body: some View {
         content
@@ -84,25 +75,16 @@ struct MainWindow: View {
         // on a Mac that isn't set up (ux-overhaul wireframes), and the title
         // follows.
         .navigationTitle(windowTitle)
-        // Neither the ticker nor the subscription belongs to this window. Both
-        // are started once by the app scene: the subscription carries this
-        // process's presence (ticket 0014), and the countdown feeds a menu bar
-        // that keeps running when the last window closes (ticket 0013).
-        //
-        // Setup is synced only *after* the first ask has resolved, in the same
-        // task, because before the daemon's first word the status defaults to
-        // setup-incomplete — and a window that synced on that default opened
-        // the full setup flow on every launch of a set-up Mac, then kept it
-        // (the flow only leaves on its Done). Waiting out one round trip means
-        // a Mac whose daemon answers lands on the main screen; a Mac whose
-        // daemon has nothing to say — not installed, never validated — still
-        // reads setup-incomplete when the ask resolves, and setup opens as the
-        // window's content exactly as ux-overhaul intends.
-        .task {
-            await active.refresh()
-            syncSetup()
+        .task { await setup.reconcileOnLaunch() }
+        .onChange(of: active.daemonStatus?.readiness) {
+            setup.reconcileReadiness()
         }
-        .onChange(of: active.status) { syncSetup() }
+        .onChange(of: active.status) {
+            if active.isActive || active.isShowingExpiryAcknowledgment {
+                if setup.isPresented { setup.close() }
+                if activation?.isActivating == false { activation = nil }
+            }
+        }
         // A request made before this window existed is followed as it appears.
         .task { follow() }
         .onChange(of: router.pending) { follow() }
@@ -133,17 +115,17 @@ struct MainWindow: View {
     /// on a Mac that isn't set up (ux-overhaul wireframes), and the title
     /// follows.
     private var windowTitle: String {
-        onboarding == nil ? "Retreat" : OnboardingCopy.windowTitle
+        setup.isPresented ? OnboardingCopy.windowTitle : "Retreat"
     }
 
     @ViewBuilder
     private var content: some View {
-        if let onboarding {
+        if setup.isPresented {
             // Setup is the main screen on a Mac that isn't set up — not a
             // sheet over a window with nothing usable behind it (ux-overhaul
             // wireframes, Setup). It stays until the flow's Done, so the
             // ready moment isn't yanked away the instant the daemon reports.
-            OnboardingView(model: onboarding)
+            OnboardingView(model: setup)
         } else {
             VStack(spacing: 0) {
                 statusHeader
@@ -160,25 +142,53 @@ struct MainWindow: View {
     private var statusHeader: some View {
         if active.isActive {
             ActiveCommitmentView(model: active)
-        } else if let degraded = active.degradedPresentation {
-            // Fail-open with nothing running: Retreat is not blocking, and that
-            // is too important to leave to a one-line ribbon (ADR 0018).
+        }
+        if active.isDisconnected && !active.isActive {
+            Text("Background protection isn’t responding. Showing the last known status while Retreat reconnects.")
+                .font(.callout)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background { DegradedSurface() }
+        } else if !active.isActive, let degraded = active.degradedPresentation {
             UnverifiedEnforcementView(presentation: degraded)
+        }
+        if showsRecovery {
+            HStack(spacing: 12) {
+                if let status = active.daemonStatus, status.compatibility?.isCompatibleWithClient != true {
+                    Text(OnboardingCopy.cause(.incompatibleDaemon))
+                } else if let obstacle = setup.idleObstacle {
+                    Text(OnboardingCopy.cause(obstacle))
+                } else if !setup.hasInspected {
+                    Text("Checking setup…")
+                } else if needsSetup && !setup.approvals.allAreApproved {
+                    Text(SetupGateCopy.title)
+                } else {
+                    Text(setup.lastTestDescription)
+                }
+                Spacer(minLength: 4)
+                DiagnosticsButton(model: setup)
+                Button("Review Setup", action: setup.show)
+                    .disabled(setup.isChecking)
+                Button(setup.isChecking ? "Checking…" : "Check Again") {
+                    Task { await setup.checkAgain() }
+                }
+                .disabled(setup.isChecking)
+            }
+            .font(.callout)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(Palette.noteWash)
         }
     }
 
-    /// Puts the setup flow up whenever the daemon reports setup incomplete —
-    /// first run, and any later loss of a privileged component.
-    ///
-    /// Opening it decides nothing. The flow runs ADR 0014's end-to-end test,
-    /// the pass lands in the *daemon's* readiness report, and the next status
-    /// push is what clears the gate — this window has no way to lift it by
-    /// itself, and neither has the flow. The flow leaves when the user presses
-    /// Done (its `onClose`), not when the status flips, so the completion
-    /// moment is theirs to end.
-    private func syncSetup() {
-        guard active.status == .setupIncomplete, onboarding == nil else { return }
-        onboarding = makeOnboarding(OnboardingDismissal { onboarding = nil })
+    var showsRecovery: Bool {
+        !active.isActive && !active.isShowingExpiryAcknowledgment
+            && (active.status != .idle || needsSetup || setup.idleObstacle != nil)
+    }
+
+    private var needsSetup: Bool {
+        setup.hasInspected && (!setup.approvals.allAreApproved || active.status == .setupIncomplete
+            || active.daemonStatus?.compatibility?.isCompatibleWithClient != true)
     }
 
     /// Carries out whatever the menu bar asked for, if anything.
@@ -196,7 +206,7 @@ struct MainWindow: View {
         case .onboarding:
             // The window in the setup-incomplete state *is* the setup flow;
             // opening it is all there is to do.
-            syncSetup()
+            setup.show()
         case .activationFlow:
             startOrStrengthen()
         case .strengthen(let verb):
@@ -214,13 +224,15 @@ struct MainWindow: View {
             active.presentStrengthen()
             return
         }
-        guard viewModel.status.canStartCommitment else { return }
+        guard viewModel.status.canStartCommitment, !setup.isChecking else { return }
+        guard !needsSetup else { setup.show(); return }
 
         activation = ActivationFlowModel(
             websites: viewModel.collectionSnapshot,
             groups: viewModel.groups,
             authority: authority,
             readinessChecker: readinessChecker,
+            currentStatus: { active.isDisconnected ? nil : active.daemonStatus },
             onFinish: finish
         )
     }

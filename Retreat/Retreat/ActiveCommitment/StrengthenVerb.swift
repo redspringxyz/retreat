@@ -69,7 +69,7 @@ struct ExtensionOption: Hashable, Sendable, Identifiable {
     var title: String { ActiveCommitmentCopy.extensionOptionTitle(minutes: minutes) }
 
     /// Returns `nil` for anything that would not move the End Time later.
-    init?(minutes: Int) {
+    nonisolated init?(minutes: Int) {
         guard minutes > 0 else { return nil }
         self.minutes = minutes
     }

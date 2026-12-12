@@ -33,11 +33,14 @@
 		<string>com.redspring.Retreat</string>
 	</array>
 
-	<!-- Enforcement must not wait for a user to log in or open the app
-	     (ADR 0013, stories 55–59). Crash-restart policy and the rest of the
-	     daemon's lifecycle land with tickets 0006 and 0014. -->
+	<!-- Recover after an unexpected exit even when no UI client is running. -->
 	<key>RunAtLoad</key>
 	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
 
 	<key>ProcessType</key>
 	<string>Background</string>

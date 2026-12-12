@@ -19,7 +19,7 @@ import SwiftUI
 /// closes the gaps between the stripes and the texture stops being a texture.
 extension MenuBarGlyph {
     /// The macOS menu bar's icon size.
-    static let menuBarPointSize: CGFloat = 18
+    nonisolated static let menuBarPointSize: CGFloat = 18
 
     /// The one place the cairn's proportions live, so the drawing and the
     /// measurements that check it cannot drift apart.

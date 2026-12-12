@@ -58,3 +58,22 @@ public struct ExtensionRequest: Hashable, Sendable, Codable {
         self.newEndTime = newEndTime
     }
 }
+
+/// Negotiate support through DaemonStatus before wrapping a mutation.
+/// A reply lost after the durable write can then be reconciled by ID.
+public struct CommandEnvelope<Payload: Codable & Sendable>: Codable, Sendable {
+    public let commandID: UUID
+    public let payload: Payload
+
+    public init(commandID: UUID, payload: Payload) {
+        self.commandID = commandID
+        self.payload = payload
+    }
+}
+
+/// Only an idle daemon can reserve a maintenance window. This never
+/// authorizes any change to an existing Commitment.
+public enum MaintenanceRequest: Codable, Hashable, Sendable {
+    case reserve(UUID)
+    case finish(UUID)
+}

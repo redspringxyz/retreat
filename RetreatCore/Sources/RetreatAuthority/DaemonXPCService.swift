@@ -123,38 +123,41 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
         perform(reply: reply) { [authority] in await authority.status() }
     }
 
-    /// Starts a Commitment, unless Retreat has not recently proven it can
-    /// enforce one (ADR 0014, stories 26 and 28).
-    ///
-    /// **Why the gate sits here rather than inside ``CommitmentAuthority``.**
-    /// Activation only ever arrives over this surface — the UI commands, the
-    /// daemon decides (ADR 0013), and ``DaemonOperation`` is the whole
-    /// vocabulary any process has. The authority's other callers, the clock and
-    /// the health coordinator, cannot activate anything, so gating here covers
-    /// every real path while keeping the Commitment rules and the
-    /// enforcement-path precondition as separate concerns. The *rule* itself is
-    /// not here: it is ``EnforcementReadinessReport/activationRefusal(asOf:)``,
-    /// a value the app reads too, so both ends agree on what counts as proven.
+    /// Existing clients send a bare request. Clients that negotiated command
+    /// IDs wrap the request so a lost reply can be reconciled after restart.
+    private static func command<Payload: Codable & Sendable>(
+        _ type: Payload.Type, from data: Data
+    ) throws -> (Payload, UUID?) {
+        if let command = try? DaemonWireCoding.decode(CommandEnvelope<Payload>.self, from: data) {
+            return (command.payload, command.commandID)
+        }
+        return (try decode(type, from: data), nil)
+    }
+
     public func activate(request: Data, reply: @escaping DaemonReply) {
         perform(reply: reply) { [authority] in
-            if let refusal = await authority.activationRefusal() {
-                throw DaemonError.enforcementNotValidated(refusal)
-            }
-            return try await authority.activate(
-                Self.decode(ActivationRequest.self, from: request))
+            let (activation, id) = try Self.command(ActivationRequest.self, from: request)
+            return try await authority.activate(activation, commandID: id)
         }
     }
 
     public func strengthen(request: Data, reply: @escaping DaemonReply) {
         perform(reply: reply) { [authority] in
-            try await authority.strengthen(Self.decode(ScopeAddition.self, from: request))
+            let (addition, id) = try Self.command(ScopeAddition.self, from: request)
+            return try await authority.strengthen(addition, commandID: id)
         }
     }
 
     public func extend(request: Data, reply: @escaping DaemonReply) {
         perform(reply: reply) { [authority] in
-            let decoded = try Self.decode(ExtensionRequest.self, from: request)
-            return try await authority.extend(to: decoded.newEndTime)
+            let (change, id) = try Self.command(ExtensionRequest.self, from: request)
+            return try await authority.extend(to: change.newEndTime, commandID: id)
+        }
+    }
+
+    public func maintenance(request: Data, reply: @escaping DaemonReply) {
+        perform(reply: reply) { [authority] in
+            try await authority.maintenance(Self.decode(MaintenanceRequest.self, from: request))
         }
     }
 
@@ -291,6 +294,16 @@ public final class DaemonXPCService: NSObject, RetreatDaemonXPCProtocol, NSXPCLi
 }
 
 extension DaemonXPCService {
+    /// Prepare the service before asynchronous startup. Resume only after
+    /// the initial enforcement state has been reconciled.
+    public func makeListener(
+        machServiceName: String = RetreatDaemonService.machServiceName
+    ) -> NSXPCListener {
+        let listener = NSXPCListener(machServiceName: machServiceName)
+        listener.delegate = self
+        return listener
+    }
+
     /// Starts listening on the daemon's privileged Mach service and never
     /// returns.
     ///
@@ -300,8 +313,7 @@ extension DaemonXPCService {
     public func listenForever(
         machServiceName: String = RetreatDaemonService.machServiceName
     ) -> Never {
-        let listener = NSXPCListener(machServiceName: machServiceName)
-        listener.delegate = self
+        let listener = makeListener(machServiceName: machServiceName)
         listener.resume()
         dispatchMain()
     }

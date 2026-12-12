@@ -21,11 +21,13 @@ struct UninstallTests {
     final class SpyExtension: SystemExtensionDeactivating {
         var problem: String?
         private(set) var deactivations = 0
+        var whileDeactivating: (() async -> Void)?
 
         init(problem: String? = nil) { self.problem = problem }
 
         func deactivate() async -> String? {
             deactivations += 1
+            await whileDeactivating?()
             return problem
         }
     }
@@ -222,8 +224,12 @@ struct UninstallTests {
         #expect(harness.collection.removals == 1)
 
         let completion = try #require(harness.dialogs.completions.first)
+        guard case .reserve(let id) = harness.authority.maintenanceRequests.first else {
+            Issue.record("Missing uninstall reservation")
+            return
+        }
         #expect(
-            completion.command == "sudo \"/Applications/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon\" --uninstall"
+            completion.command == "sudo \"/Applications/Retreat.app/Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon\" --uninstall --reservation \(id.uuidString)"
         )
         #expect(completion.body.contains("Trash"))
     }
@@ -258,9 +264,43 @@ struct UninstallTests {
         #expect(completion.title.contains("partly"))
         #expect(completion.body.contains("still installed"))
         #expect(completion.body.contains("still on this Mac"))
+        #expect(completion.command.isEmpty)
+        #expect(harness.daemon.unregistrations == 0)
+        #expect(harness.collection.removals == 0)
     }
 
-    // MARK: - The command handed over
+    @Test func failedUnregistrationRetainsCollectionAndReleasesLease() async throws {
+        let h = harness(daemonProblem: "Permission denied")
+        await h.coordinator.uninstall()
+        #expect(h.collection.removals == 0)
+        #expect(h.dialogs.completions.first?.command.isEmpty == true)
+        guard case .reserve(let id) = h.authority.maintenanceRequests.first else {
+            Issue.record("No lease")
+            return
+        }
+        #expect(h.authority.maintenanceRequests.last == .finish(id))
+    }
+
+    @Test func uninstallCannotOverlapASystemPrompt() async {
+        let h = harness()
+        h.systemExtension.whileDeactivating = { [weak coordinator = h.coordinator] in
+            await coordinator?.uninstall()
+        }
+        await h.coordinator.uninstall()
+        #expect(h.dialogs.prompts.count == 1)
+        #expect(h.systemExtension.deactivations == 1)
+        #expect(h.collection.removals == 1)
+    }
+
+    @Test func failedMaintenanceReservationRemovesNothing() async {
+        let h = harness()
+        h.authority.maintenanceFailure = .internalFailure(detail: "Unavailable")
+        await h.coordinator.uninstall()
+        #expect(!h.touchedAnything)
+        #expect(h.dialogs.refusals.count == 1)
+    }
+
+      // MARK: - The command handed over
 
     @Test("The privileged command quotes a path with spaces")
     func theCommandQuotesAwkwardPaths() {

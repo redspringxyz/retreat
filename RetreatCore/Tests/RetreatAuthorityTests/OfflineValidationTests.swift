@@ -37,7 +37,8 @@ struct OfflineValidationTests {
         CommitmentAuthority, FilterArmingCoordinator, EnforcementValidator,
         InMemoryEnforcementDirectiveStore, RecordingFilterConfiguration
     ) {
-        let authority = CommitmentAuthority(clock: { self.activation })
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
         // Reported as approved and armed, so these tests are about the network
         // going away rather than about when the filter finishes arming — which
         // `FilterArmingCoordinatorTests` covers, and which is asynchronous
@@ -68,9 +69,9 @@ struct OfflineValidationTests {
         let (authority, filter, validator, directives, configuration) = daemon(network: [:])
         await authority.recordValidation(.passed, at: activation)
         await filter.start()
-        _ = try await authority.activate(try request("reddit.com", "youtube.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com", "youtube.com"))
 
-        let verdict = await validator.verifyEnforcement(of: nil)
+        let verdict = await validator.verifyEnforcement(of: await filter.validationScope())
         #expect(verdict == .unverified(.pathUnverified))
 
         // The Scope is untouched and still in front of the provider.
@@ -95,10 +96,11 @@ struct OfflineValidationTests {
         let (authority, filter, validator, directives, _) = daemon(network: [:])
         await authority.recordValidation(.passed, at: activation)
         await filter.start()
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
 
         var machine = EnforcementHealthMachine(phase: .healthy)
-        let event = machine.recordVerification(await validator.verifyEnforcement(of: nil))
+        let event = machine.recordVerification(
+            await validator.verifyEnforcement(of: await filter.validationScope()))
 
         #expect(event == .enteredDegraded(.pathUnverified))
         #expect(machine.status == .degraded(.pathUnverified))
@@ -111,14 +113,15 @@ struct OfflineValidationTests {
     func aRecoveredNetworkReturnsToHealthy() async throws {
         let controlled = ValidationDomains.blocktest
         let (authority, filter, validator, _, _) = daemon(network: [
-            controlled.probed: .connectionFailed,
+            controlled.probed: .connectionRejected,
             controlled.control: .answered,
         ])
         await filter.start()
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
 
         var machine = EnforcementHealthMachine(phase: .degraded(.pathUnverified))
-        let event = machine.recordVerification(await validator.verifyEnforcement(of: nil))
+        let event = machine.recordVerification(
+            await validator.verifyEnforcement(of: await filter.validationScope()))
 
         #expect(event == .returnedToHealthy)
         #expect(machine.status == .healthy)
@@ -134,7 +137,8 @@ struct OfflineValidationTests {
         //
         // Nothing is stubbed here: the configuration reports whatever it was
         // last told to apply, exactly as the real one reports what macOS holds.
-        let authority = CommitmentAuthority(clock: { self.activation })
+        let authority = CommitmentAuthority(
+            clock: { self.activation }, monotonicTimeSource: FakeMonotonicTimeSource())
         let configuration = RecordingFilterConfiguration()
         let filter = FilterArmingCoordinator(
             authority: authority,
@@ -146,7 +150,7 @@ struct OfflineValidationTests {
             lender: filter,
             path: filter,
             connector: ScriptedConnector([
-                ValidationDomains.blocktest.probed: .connectionFailed,
+                ValidationDomains.blocktest.probed: .connectionRejected,
                 ValidationDomains.blocktest.control: .answered,
             ]),
             recorder: authority,
@@ -156,7 +160,7 @@ struct OfflineValidationTests {
         #expect(await filter.armingState == .disarmed)
 
         #expect(await validator.validate() == .passed)
-        #expect(await authority.activationRefusal() == nil)
+        #expect(await authority.activationRefusal() != nil)
 
         // And the filter went back down afterwards, because nothing else asked
         // for it (story 54).
@@ -168,6 +172,7 @@ struct OfflineValidationTests {
         let (authority, filter, validator, _, _) = daemon(network: [:])
         await filter.start()
 
+        await filter.setUserInterfaceIsRunning(true)
         // Before: refused, because nothing has been proven.
         #expect(await authority.activationRefusal() == .neverValidated)
 
@@ -178,7 +183,7 @@ struct OfflineValidationTests {
         // Once a Commitment *is* running, the same failing check leaves it
         // exactly where it was. There is no verb here that could do otherwise.
         await authority.recordValidation(.passed, at: activation)
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         _ = await validator.validate()
 
         guard case .active(let active) = await authority.status().commitment else {

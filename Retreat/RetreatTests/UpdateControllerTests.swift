@@ -5,13 +5,6 @@ import Testing
 
 @testable import Retreat
 
-/// The updater, whole (ticket 0015, ADR 0016, stories 86–87).
-///
-/// The property every test here is really about is the same one: **there is
-/// exactly one line in Retreat that can replace a component, and the daemon is
-/// asked immediately before it.** Discovery, download and staging are
-/// deliberately untouched by any of this — an update that cannot be staged
-/// during a Commitment would only be an update installed in a hurry afterwards.
 @MainActor
 struct UpdateControllerTests {
     private let update = StagedUpdate(
@@ -180,6 +173,49 @@ struct UpdateControllerTests {
         try await pollUntil { harness.notices.prompts.count == 1 }
         try await Task.sleep(for: .milliseconds(50))
         #expect(harness.driver.didInstall == false)
+    }
+
+    @Test func handoffRequiresBothNewAppAndMatchingDaemon() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let original = UpdateHandoff(defaults: defaults, build: "4")
+        let next = UpdateHandoff(defaults: defaults, build: "5")
+        let id = UUID()
+        original.record(id)
+        #expect(original.previousReservation(for: "4") == nil)
+        #expect(next.previousReservation(for: "4") == nil)
+        #expect(next.previousReservation(for: "5") == id)
+        next.clear(UUID())
+        #expect(next.previousReservation(for: "5") == id)
+        next.clear(id)
+        #expect(next.previousReservation(for: "5") == nil)
+    }
+
+    @Test func interactiveOffersFollowConnectivity() {
+        let h = harness()
+        #expect(!h.driver.offersAllowed)
+        h.controller.apply(DaemonStatus(observedAt: .now, commitment: .idle, compatibility: DaemonCompatibility()))
+        #expect(h.driver.offersAllowed)
+        h.controller.markDisconnected()
+        #expect(!h.driver.offersAllowed)
+        h.controller.apply(SampleCollection.activeStatus())
+        #expect(!h.driver.offersAllowed)
+    }
+
+    @Test func failedReservationDefersAndAbortReleases() async throws {
+        let h = harness()
+        h.authority.maintenanceFailure = .internalFailure(detail: "Busy")
+        await h.driver.stageUpdate(update)
+        #expect(!h.driver.didInstall)
+        h.authority.maintenanceFailure = nil
+        await h.driver.stageUpdate(update)
+        guard case .reserve(let id) = h.authority.maintenanceRequests.last else {
+            Issue.record("Expected maintenance lease")
+            return
+        }
+        await h.controller.installationAborted()
+        #expect(h.authority.maintenanceRequests.last == .finish(id))
     }
 
     // MARK: - Nothing in the way when nothing is running
@@ -452,6 +488,9 @@ final class FakeUpdater: UpdateDriving {
     /// Manual checks asked for, and the date the last one "completed".
     private(set) var manualChecks = 0
     private(set) var lastCheckDate: Date?
+
+    private(set) var offersAllowed = false
+    func setOffersAllowed(_ allowed: Bool) { offersAllowed = allowed }
 
     func checkNow() {
         manualChecks += 1

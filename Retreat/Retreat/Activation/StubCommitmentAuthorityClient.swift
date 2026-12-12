@@ -36,6 +36,7 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     /// When set, ``validateEnforcement()`` throws this — the hook for the
     /// daemon being unreachable or unverifiable.
     var validationFailure: DaemonError?
+    var validationSequence: [EnforcementValidation] = []
 
     /// Every activation this client was asked for, so a test can assert what
     /// crossed the seam.
@@ -97,8 +98,29 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         return currentStatus
     }
 
+    var maintenanceFailure: DaemonError?
+    private(set) var maintenanceRequests: [MaintenanceRequest] = []
+    private var reservation: UUID?
+
+    func maintenance(_ request: MaintenanceRequest) async throws -> DaemonStatus {
+        maintenanceRequests.append(request)
+        if let maintenanceFailure { throw maintenanceFailure }
+        let snapshot = try await status()
+        switch request {
+        case .reserve(let id):
+            guard !snapshot.isActive, reservation == nil || reservation == id else {
+                throw DaemonError.internalFailure(detail: "Maintenance unavailable.")
+            }
+            reservation = id
+        case .finish(let id):
+            if reservation == id { reservation = nil }
+        }
+        return snapshot
+    }
+
     func activate(_ request: ActivationRequest) async throws -> DaemonStatus {
         activationRequests.append(request)
+        if reservation != nil { throw DaemonError.internalFailure(detail: "Maintenance in progress.") }
         if let activationFailure { throw activationFailure }
         if case .active(let active) = currentStatus.commitment {
             throw DaemonError.commitmentAlreadyActive(active: active)
@@ -177,7 +199,7 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
         let now = clock()
         let remaining = remainingDuration(of: active, asOf: now)
         let current = ProjectedEndTime(projectingFrom: now, remainingDuration: remaining)
-        let boundary = ActivationBoundary(activatedAt: active.activatedAt)
+        let boundary = ObservedCommitment(status: active, observedAt: now).boundary
 
         switch boundary.rulingForExtension(from: current, to: newEndTime) {
         case .doesNotStrengthen:
@@ -202,6 +224,15 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
     func validateEnforcement() async throws -> DaemonStatus {
         validationRequests += 1
         if let validationFailure { throw validationFailure }
+        if !validationSequence.isEmpty {
+            let now = clock()
+            publish(DaemonStatus(
+                observedAt: now, commitment: currentStatus.commitment,
+                readiness: EnforcementReadinessReport(
+                    filterConfigurationIsEnabled: currentStatus.readiness.filterConfigurationIsEnabled,
+                    validation: validationSequence.removeFirst(), validatedAt: now),
+                compatibility: currentStatus.compatibility))
+        }
         return currentStatus
     }
 
@@ -283,7 +314,8 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
                 observedAt: endedAt,
                 commitment: .expired(endedAt: endedAt),
                 enforcement: currentStatus.enforcement,
-                readiness: currentStatus.readiness
+                readiness: currentStatus.readiness,
+            compatibility: currentStatus.compatibility
             )
         )
     }
@@ -300,7 +332,8 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
                 observedAt: currentStatus.observedAt,
                 commitment: commitment,
                 enforcement: enforcement,
-                readiness: currentStatus.readiness
+                readiness: currentStatus.readiness,
+            compatibility: currentStatus.compatibility
             )
         )
     }
@@ -311,7 +344,8 @@ final class StubCommitmentAuthorityClient: CommitmentAuthorityClient {
             observedAt: instant,
             commitment: commitment,
             enforcement: currentStatus.enforcement,
-            readiness: currentStatus.readiness
+            readiness: currentStatus.readiness,
+            compatibility: currentStatus.compatibility
         )
         publish(status)
         return status

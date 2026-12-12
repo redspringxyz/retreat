@@ -134,7 +134,7 @@ struct PresenceDuringACommitmentTests {
 
         let connection = Connection()
         await presence.announced(ObjectIdentifier(connection))
-        _ = try await authority.activate(
+        _ = try await authority.activateForTesting(
             ActivationRequest(
                 selection: .allWebsites,
                 collectionSnapshot: [Website(domain: try #require(Domain("reddit.com")))],
@@ -146,6 +146,6 @@ struct PresenceDuringACommitmentTests {
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(await coordinator.armingState == .armed)
-        #expect(configuration.calls == [.disarmed, .armed])
+        #expect(configuration.calls == [.armed])
     }
 }

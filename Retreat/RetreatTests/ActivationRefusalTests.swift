@@ -11,11 +11,11 @@ import Testing
 /// disclosure and Try Again as the only forward action.
 @MainActor
 struct ActivationRefusalTests {
-    @Test func everyRefusalSaysNothingStartedAndOffersOnlyTryAgain() {
+    @Test func refusalsOnlyClaimNothingStartedWhenKnown() {
         for cause in ActivationRefusalCause.allSampleCauses {
             let refusal = ActivationRefusal(cause: cause)
 
-            #expect(refusal.headline.contains("nothing started"))
+            #expect(refusal.headline.contains("nothing started") == (cause != .activationUnconfirmed))
             #expect(!refusal.causeDetail.isEmpty)
             #expect(refusal.retryTitle == "Try Again")
         }

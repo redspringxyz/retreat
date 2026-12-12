@@ -87,6 +87,25 @@ struct ActiveCommitmentModelTests {
         #expect(model.status.canStartCommitment == false)
     }
 
+    @Test func oldRepliesAndRetiredDaemonsCannotUndoNewerStatus() {
+        let (model, _, _) = makeModel()
+        let id = UUID()
+        let active = DaemonStatus(observedAt: start, commitment: activeStatus().commitment,
+                                  daemonInstanceID: id, statusRevision: 4)
+        model.apply(active)
+        model.markDisconnected()
+        #expect(model.isDegraded)
+        #expect(!model.apply(DaemonStatus(observedAt: start, commitment: .idle,
+                                         daemonInstanceID: id, statusRevision: 3)))
+        #expect(model.isDisconnected)
+        #expect(model.isActive)
+        model.apply(DaemonStatus(observedAt: start, commitment: .idle,
+                                 daemonInstanceID: UUID(), statusRevision: 1))
+        #expect(!model.isDisconnected)
+        #expect(!model.apply(active))
+        #expect(!model.isActive)
+    }
+
     @Test func anActiveStatusBecomesTheWindowsActiveState() throws {
         let (model, _, _) = makeModel()
 

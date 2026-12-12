@@ -1,40 +1,10 @@
 import Foundation
 import Sparkle
+import os
 
-/// Sparkle 2, behind the seam (``UpdateDriving``) — the updater release
-/// builds wire in (`RetreatApp.makeUpdater()`).
-///
-/// The shape holds Sparkle to ADR 0016's rule the same way ``NoUpdater``
-/// holds nothing to it: every way Sparkle has of replacing a component is
-/// intercepted here and turned into a question for the
-/// ``installationDecider``, whose answer comes from a fresh
-/// ``UpdateInstallationGate`` ruling. The driver itself decides nothing; it
-/// only says *how* the update arrived (``UpdateOfferOrigin``), because that is
-/// the one thing the decider cannot see from where it stands.
-///
-/// **The silent path is always taken over.** With automatic downloads on,
-/// Sparkle stages an update and schedules it to install at the next quit —
-/// with nobody asked, and with no fresh look at whether a Commitment has
-/// begun since. Returning `true` from
-/// `updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)` is what
-/// removes that scheduled install: from then on the only way the update goes
-/// in is the handed-over block, which the decider retains and releases behind
-/// the gate. Returning `false` even once would leave a quit free to replace
-/// components between one ruling and the next, which is exactly the ungated
-/// moment ADR 0016 forbids. The cost is honest to state: while the block is
-/// held, Sparkle stalls its checking cycle for this session; an update that
-/// sits declined is raised again on the next launch, when Sparkle finds it
-/// still staged and asks here again.
-///
-/// Verification is Sparkle's: the appcast item's EdDSA signature against
-/// `SUPublicEDKey` (written into Info.plist by `Scripts/release.sh`), and the
-/// download's Developer ID signature. A build without the key — every debug
-/// build — could not verify an update, which is why debug builds wire
-/// ``NoUpdater`` instead and this type is never asked to run unsigned.
-///
-/// `@MainActor` is stated rather than inherited from the target's default
-/// isolation, because the toolchain that honours that setting is newer than
-/// the one CI builds with.
+/// SUAllowsAutomaticUpdates is false in the bundle. Sparkle may install a
+/// silently staged update on quit even when its delegate returns true.
+/// Keep the legacy staging callback for updates downloaded by older builds.
 @MainActor
 final class SparkleUpdater: NSObject, UpdateDriving {
     /// Weak, as the protocol requires: ``UpdateController`` owns its updater,
@@ -57,7 +27,15 @@ final class SparkleUpdater: NSObject, UpdateDriving {
     private var updater: SPUUpdater { updaterController.updater }
     private var started = false
 
-    init(configuration: UpdaterConfiguration = .retreat) {
+    // Sparkle's synchronous delegate requirements are nonisolated.
+    private nonisolated let offersAllowed = OSAllocatedUnfairLock(initialState: false)
+
+    func setOffersAllowed(_ allowed: Bool) {
+        offersAllowed.withLock { $0 = allowed }
+    }
+
+    init(configuration: UpdaterConfiguration? = nil) {
+        let configuration = configuration ?? .retreat
         self.configuration = configuration
         super.init()
 
@@ -95,6 +73,19 @@ final class SparkleUpdater: NSObject, UpdateDriving {
         updaterController.startUpdater()
     }
 
+    /// Sparkle supplies an Objective-C block without concurrency annotations.
+    /// Transfer ownership once and invoke only on the main actor.
+    private nonisolated static func oneShot(_ block: @escaping () -> Void) -> @MainActor @Sendable () -> Void {
+        let pending = OSAllocatedUnfairLock<(() -> Void)?>(uncheckedState: block)
+        return {
+            let action = pending.withLockUnchecked { value in
+                defer { value = nil }
+                return value
+            }
+            action?()
+        }
+    }
+
     // MARK: - The one question
 
     /// Routes a Sparkle hook to the decider, and acts on the answer only for
@@ -126,17 +117,31 @@ extension SparkleUpdater: SPUUpdaterDelegate {
         configuration.feedURL.absoluteString
     }
 
-    /// The silent path: Sparkle downloaded an update on its own and would
-    /// install it at the next quit. Always taken over — see the type comment
-    /// for why `true` is unconditional.
+    nonisolated func updater(
+        _ updater: SPUUpdater,
+        shouldProceedWithUpdate item: SUAppcastItem,
+        updateCheck: SPUUpdateCheck
+    ) throws {
+        guard offersAllowed.withLock({ $0 }) else {
+            throw NSError(domain: "Retreat.Updates", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Check again when Retreat can confirm there’s no active Commitment."
+            ])
+        }
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        Task { @MainActor [weak self] in await self?.installationDecider?.installationAborted() }
+    }
+
     nonisolated func updater(
         _ updater: SPUUpdater,
         willInstallUpdateOnQuit item: SUAppcastItem,
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
         let update = StagedUpdate(item)
+        let resume = Self.oneShot(immediateInstallHandler)
         Task { @MainActor [weak self] in
-            self?.ask(.stagedSilently, about: update) { immediateInstallHandler() }
+            self?.ask(.stagedSilently, about: update, resuming: resume)
         }
         return true
     }
@@ -148,11 +153,12 @@ extension SparkleUpdater: SPUUpdaterDelegate {
     nonisolated func updater(
         _ updater: SPUUpdater,
         shouldPostponeRelaunchForUpdate item: SUAppcastItem,
-        untilInvoking installHandler: @escaping () -> Void
+        untilInvokingBlock installHandler: @escaping () -> Void
     ) -> Bool {
         let update = StagedUpdate(item)
+        let resume = Self.oneShot(installHandler)
         Task { @MainActor [weak self] in
-            self?.ask(.userAccepted, about: update) { installHandler() }
+            self?.ask(.userAccepted, about: update, resuming: resume)
         }
         return true
     }
@@ -160,7 +166,7 @@ extension SparkleUpdater: SPUUpdaterDelegate {
 
 extension StagedUpdate {
     /// What the dialogs need from an appcast item, and nothing else.
-    fileprivate init(_ item: SUAppcastItem) {
+    fileprivate nonisolated init(_ item: SUAppcastItem) {
         self.init(
             version: item.displayVersionString,
             releaseNotesURL: item.releaseNotesURL ?? item.fullReleaseNotesURL

@@ -19,7 +19,9 @@ public struct URLSessionDiagnosticConnector: DiagnosticConnecting {
 
     public init() {}
 
-    public func connect(to domain: Domain, timeout: TimeInterval) async -> DiagnosticConnectionOutcome {
+    public func connect(to domain: Domain, timeout: TimeInterval) async
+        -> DiagnosticConnectionOutcome
+    {
         guard let url = URL(string: "\(Self.scheme)://\(domain.name)/") else {
             return .connectionFailed
         }
@@ -48,7 +50,8 @@ public struct URLSessionDiagnosticConnector: DiagnosticConnecting {
         // One connection, one request: keeping it alive would only invite the
         // reuse the fresh session exists to prevent.
         configuration.httpMaximumConnectionsPerHost = 1
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(
+            configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
 
         var request = URLRequest(url: url)
@@ -56,17 +59,46 @@ public struct URLSessionDiagnosticConnector: DiagnosticConnecting {
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.timeoutInterval = timeout
 
+        var receivedResponse = false
         do {
-            let (data, response) = try await session.data(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
+            receivedResponse = true
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 512 else {
+                    bytes.task.cancel()
+                    return .answeredByAnotherHost
+                }
+                data.append(byte)
+            }
             guard let http = response as? HTTPURLResponse else { return .answeredByAnotherHost }
             return Self.outcome(forStatusCode: http.statusCode, body: data, expecting: domain)
         } catch {
-            // A dropped flow and a dead network are deliberately the same
-            // answer here. Distinguishing them is not this layer's job — it is
-            // the control connection's, and inventing a distinction from error
-            // codes would put the whole verdict on a detail of how macOS
-            // happens to surface a filter verdict this year.
-            return .connectionFailed
+            return Self.outcome(for: error, receivedResponse: receivedResponse)
+        }
+    }
+
+    static func outcome(for error: any Error, receivedResponse: Bool = false) -> DiagnosticConnectionOutcome {
+        if error is CancellationError { return .cancelled }
+        guard let error = error as? URLError else { return .connectionFailed }
+        if error.code == .cancelled { return .cancelled }
+        // A partial HTTP response proves the request got through. On macOS
+        // 15.7.7 a filter drop before TLS surfaced as networkConnectionLost
+        // (-1005). Only the full repeated challenge can establish a pass.
+        guard !receivedResponse else { return .connectionFailed }
+        switch error.code {
+        case .cannotConnectToHost, .networkConnectionLost: return .connectionRejected
+        default: return .connectionFailed
+        }
+    }
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+            completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
         }
     }
 

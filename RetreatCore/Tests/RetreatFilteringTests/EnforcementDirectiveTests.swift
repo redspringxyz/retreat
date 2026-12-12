@@ -308,3 +308,65 @@ struct EnforcementDirectiveTests {
         Issue.record("Timed out waiting for the watcher")
     }
 }
+
+extension EnforcementDirectiveTests {
+    @Test("Missing and replaced directories recover without an explicit reload")
+    func watchReopens() async throws {
+        let directory = try DirectiveDirectory()
+        let path = directory.url.appendingPathComponent("delivery")
+        let store = FileEnforcementDirectiveStore(directory: path)
+        let watcher = EnforcementDirectiveWatcher(store: store) { _ in }
+        watcher.start()
+        defer { watcher.stop() }
+        try store.publish(try directive(generation: 1, "reddit.com"))
+        try await waitUntil { watcher.adoptedDirective?.generation == 1 }
+        try FileManager.default.moveItem(at: path, to: directory.url.appendingPathComponent("old"))
+        try store.publish(try directive(generation: 2, "youtube.com"))
+        try await waitUntil { watcher.adoptedDirective?.generation == 2 }
+    }
+
+    @Test("An older active publication cannot supersede a newer idle publication")
+    func rejectsStaleRevision() throws {
+        let directory = try DirectiveDirectory()
+        let store = FileEnforcementDirectiveStore(directory: directory.url)
+        let watcher = EnforcementDirectiveWatcher(store: store) { _ in }
+        try store.publish(.init(scope: nil, publishedAt: now, publication: .init(revision: 7)))
+        watcher.deliverCurrent()
+        try store.publish(
+            .init(
+                scope: Scope(generation: 5, domains: [Domain("example.com")!]), publishedAt: now,
+                publication: .init(revision: 6)))
+        watcher.deliverCurrent()
+        #expect(watcher.adoptedDirective?.publication?.revision == 7)
+        #expect(watcher.adoptedDirective?.scope == nil)
+    }
+
+    @Test("A missing idle publication cannot keep the provider blocking past continuous expiry")
+    func staleScopeExpires() {
+        final class Clock: @unchecked Sendable {
+            var seconds: TimeInterval = 90
+        }
+        let clock = Clock()
+        let classifier = FlowClassifier(
+            directive: EnforcementDirective(
+                scope: Scope(domains: [Domain("example.com")!]), publishedAt: now,
+                publication: DirectivePublication(
+                    revision: 90, expiryContinuousSeconds: 100, remainingDuration: 10,
+                    publishedContinuousSeconds: 90)),
+            now: now, continuousSeconds: { clock.seconds })
+        let flow = FlowEvidence(
+            remoteHostname: "example.com", remoteAddress: FlowAddress("192.0.2.5"))
+        #expect(classifier.classifyNewFlow(flow, now: now).disposition == .drop)
+        clock.seconds = 100
+        #expect(
+            classifier.classifyNewFlow(flow, now: now.addingTimeInterval(-300)).disposition
+                == .allowAndRelease)
+        #expect(classifier.enforcedGeneration == 0)
+        #expect(classifier.diagnosticCounters.associatedAddressCount == 0)
+        #expect(
+            DirectivePublication(
+                revision: 1, bootID: "before", expiryContinuousSeconds: 100, remainingDuration: 10,
+                publishedContinuousSeconds: 90
+            ).scopeDeadline(bootID: "after", now: 2) == 10)
+    }
+}

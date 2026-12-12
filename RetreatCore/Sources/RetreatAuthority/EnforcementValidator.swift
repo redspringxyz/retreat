@@ -6,15 +6,8 @@ import RetreatFiltering
 /// decisions: a project-controlled DNS zone, because "localhost and public
 /// Websites cannot determine pass or fail").
 ///
-/// **Why two siblings and not a domain plus some third-party control.** Both
-/// names are served by the same project-owned origin on the same shared
-/// Cloudflare anycast addresses. That makes the hostname the *only* variable
-/// between the two connections: if the control answers and the probed name does
-/// not, the difference cannot be the network, the route, the origin, or the
-/// certificate — it is the filter attributing a flow to a name and dropping it.
-/// It also keeps every assertion name-based, which the shared addresses
-/// require: those addresses serve unrelated properties, so nothing here may
-/// treat them as Retreat's.
+/// A sibling response helps identify a network outage but cannot exclude a
+/// host-specific error. Both names must answer before lending a probe.
 public struct ValidationDomains: Hashable, Sendable {
     /// The domain lent to the provider and expected to be dropped.
     public let probed: Domain
@@ -39,8 +32,8 @@ public struct ValidationDomains: Hashable, Sendable {
 
 /// What one connection attempt to a controlled host established.
 ///
-/// Three outcomes rather than success/failure, because "something answered" is
-/// not the same as "the controlled host answered". A captive portal or
+/// Returning an unexpected response is
+/// distinct from reaching the controlled host. A captive portal or
 /// interception proxy returning 200 for the control host would otherwise read
 /// as a healthy network and turn an intercepted probe into a pass.
 public enum DiagnosticConnectionOutcome: Hashable, Sendable {
@@ -48,7 +41,11 @@ public enum DiagnosticConnectionOutcome: Hashable, Sendable {
     case answered
     /// Something answered, but not the controlled host.
     case answeredByAnotherHost
-    /// The connection did not complete.
+    /// A connection refused or lost before a response. This is at most a candidate
+    /// for a drop: it requires baseline, control, repeat and release checks.
+    case connectionRejected
+    case cancelled
+    /// DNS, TLS, timeout and other failures cannot be interpreted as drops.
     case connectionFailed
 }
 
@@ -67,7 +64,8 @@ public protocol DiagnosticConnecting: Sendable {
 
 /// What the daemon can establish about the filter without touching the network.
 public struct FilterPathReadiness: Hashable, Sendable {
-    /// Whether the content-filter system extension is approved and running.
+    /// Whether the filter configuration names the expected extension.
+    /// Its actual approval state is checked separately by the app.
     public let extensionIsApproved: Bool
 
     /// Whether macOS holds an enabled filter configuration naming Retreat's
@@ -96,6 +94,13 @@ public struct FilterPathReadiness: Hashable, Sendable {
 /// Where the validator learns whether the filter could work at all.
 public protocol FilterPathReporting: Sendable {
     func filterPathReadiness() async -> FilterPathReadiness
+    func beginValidation() async -> FilterPathReadiness
+    func endValidation() async
+}
+
+extension FilterPathReporting {
+    public func beginValidation() async -> FilterPathReadiness { await filterPathReadiness() }
+    public func endValidation() async {}
 }
 
 /// Where the validator borrows an ephemeral validation probe in front of the provider.
@@ -110,12 +115,14 @@ public protocol ValidationProbeLending: Sendable {
     /// Puts `probe` in front of the provider alongside — never inside — the
     /// Commitment's Scope.
     ///
-    /// - Returns: whether the provider was actually given the probe. `false`
-    ///   means the check cannot run, not that it failed.
+    /// - Returns: whether the probe was published. The challenge checks for
+    ///   its effect independently.
     func lendValidationProbe(_ probe: ValidationProbe) async -> Bool
 
     /// Removes the probe. Idempotent, and safe to call when nothing is lent.
     func withdrawValidationProbe() async
+    func validationScope() async -> Scope?
+    func publicationMatches(scope: Scope?, probe: ValidationProbe?) async -> Bool
 }
 
 /// Where a verdict is filed so `status()` can report it and the activation gate
@@ -124,7 +131,10 @@ public protocol ValidationProbeLending: Sendable {
 /// ``CommitmentAuthority`` is the production implementation, which is what
 /// gives "has Retreat proven this recently?" exactly one answer.
 public protocol ValidationRecording: Sendable {
-    func recordValidation(_ validation: EnforcementValidation, at instant: Date) async
+    var validationEpoch: UInt64 { get async }
+    func recordValidation(
+        _ validation: EnforcementValidation, at instant: Date, ifCurrent epoch: UInt64
+    ) async -> Bool
 }
 
 extension CommitmentAuthority: ValidationRecording {}
@@ -134,31 +144,9 @@ public protocol EnforcementValidating: Sendable {
     func validate() async -> EnforcementValidation
 }
 
-/// Ticket 0007's one validation component: it proves the real filter path drops
-/// a controlled domain, and it is the same check in all three places that need
-/// one — onboarding's end-to-end test, the pre-activation readiness check, and
-/// ticket 0006's revalidation after a network-path change.
-///
-/// **The shape of the proof.** Lend the provider an ephemeral validation probe for
-/// `old.blocktest.retreat.computer`, connect to it through the ordinary network
-/// stack, and then connect to its sibling `new.blocktest.retreat.computer`, which
-/// was never lent. Both names are the same origin on the same shared addresses,
-/// so the only difference between the two connections is the hostname the
-/// filter attributed the flow to. The pair is what makes the verdict evidence
-/// rather than inference: the probed name failing on its own is equally well
-/// explained by a dead network, and Retreat would rather say "I could not tell"
-/// than bank a pass on it.
-///
-/// **What it never does.** It does not touch the Commitment's Scope, it does
-/// not arm or disarm anything, and it holds nothing about what it probed beyond
-/// the verdict (ADR 0011). A failing verdict cannot weaken enforcement: the
-/// most it can do is make Retreat say Degraded, which keeps enforcing and keeps
-/// retrying (ADR 0017, 0018).
-///
-/// **Cost.** Two bounded connection attempts and no retained state, which is
-/// what ticket 0006's cadence asks of it — once per material network-path
-/// change, and once per recovery retry on a 5s→5min backoff, inside a
-/// Commitment that may run for 24 hours.
+/// One diagnostic run owns the probe until withdrawal. No user-selected host
+/// is contacted. A pass describes the controlled challenge only, never an
+/// authenticated provider receipt or a test of individual Websites.
 public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     private let lender: any ValidationProbeLending
     private let path: any FilterPathReporting
@@ -168,10 +156,16 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     private let timeout: TimeInterval
     private let clock: @Sendable () -> Date
 
+    private struct Run {
+        let id: UUID
+        var epoch: UInt64?
+        let task: Task<EnforcementValidation, Never>
+    }
+    private var running: Run?
+
     /// - Parameters:
-    ///   - timeout: how long one connection attempt may take. Short, because
-    ///     two of them plus the lending window have to fit inside
-    ///     ``ValidationProbe/maximumDuration``.
+    ///   - timeout: per connection. At most four attempts occur while the
+    ///     probe is live and seven rounds over the entire check.
     ///   - recorder: where verdicts are filed so `status()` and the activation
     ///     gate can read them. `nil` in tests that only want the verdict.
     public init(
@@ -180,7 +174,7 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
         connector: any DiagnosticConnecting,
         domains: ValidationDomains = .blocktest,
         recorder: (any ValidationRecording)? = nil,
-        timeout: TimeInterval = 5,
+        timeout: TimeInterval = 3,
         clock: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.lender = lender
@@ -192,27 +186,36 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
         self.clock = clock
     }
 
-    /// Runs the check and records the verdict.
     public func validate() async -> EnforcementValidation {
-        let validation = await run()
-        await recorder?.recordValidation(validation, at: clock())
-        return validation
+        while true {
+            let epoch = await recorder?.validationEpoch ?? 0
+            if let prior = running {
+                // Arming may itself change the epoch. Until preflight ends,
+                // all callers share the environment about to be sampled.
+                if let previous = prior.epoch, epoch > previous {
+                    prior.task.cancel()
+                    _ = await prior.task.value  // let the owner withdraw
+                    continue
+                }
+                return await prior.task.value
+            }
+            let id = UUID()
+            let task = Task {
+                let result = await self.run()
+                if self.running?.id == id { self.running = nil }
+                return result
+            }
+            running = Run(id: id, epoch: nil, task: task)
+            return await task.value
+        }
     }
 
-    // MARK: - EnforcementVerifying (ticket 0006)
-
-    /// The health machine's question, answered by the same check.
-    ///
-    /// The Scope is deliberately unused: proving that *this* Mac's filter path
-    /// drops a domain it was told to drop is what establishes that the path
-    /// works, and enumerating the user's own Websites over the network to test
-    /// them would be both a privacy problem (ADR 0011) and a much slower check
-    /// on a 24-hour retry loop. Whether per-domain verification is ever needed
-    /// belongs to the complete health state machine in **issue #9**.
     public func verifyEnforcement(of scope: Scope?) async -> EnforcementVerification {
+        guard await lender.validationScope() == scope else { return .unverified(.pathUnverified) }
         switch await validate() {
         case .passed:
-            return .verified
+            return await lender.validationScope() == scope
+                ? .verified : .unverified(.pathUnverified)
         case .failed(let failure):
             return .unverified(Self.degradedReason(for: failure))
         }
@@ -237,81 +240,99 @@ public actor EnforcementValidator: EnforcementValidating, EnforcementVerifying {
     // MARK: - The check
 
     private func run() async -> EnforcementValidation {
-        // Pre-flight, and offline. A filter that is not installed at all is a
-        // cause Retreat can state without asking the internet anything, and
-        // connecting in that state would put traffic on the wire to learn
-        // something already known (ADR 0017).
-        guard await path.filterPathReadiness().extensionIsApproved else {
-            return .failed(.extensionNotApproved)
+        let readiness = await path.beginValidation()
+        let epoch = await recorder?.validationEpoch ?? 0
+        running?.epoch = epoch
+        let scope = await lender.validationScope()
+        let result: EnforcementValidation
+        if !readiness.extensionIsApproved {
+            result = .failed(.extensionNotApproved)
+        } else if !readiness.filterConfigurationIsEnabled {
+            result = .failed(.filterNotArmed)
+        } else if scope?.domains.contains(where: {
+            domains.probed.isWithin($0) || domains.control.isWithin($0)
+        }) == true {
+            result = .failed(.inconclusive)
+        } else {
+            result = await challenge(scope: scope)
         }
+        let accepted: Bool
+        if Task.isCancelled {
+            accepted = false
+        } else {
+            accepted =
+                await recorder?.recordValidation(result, at: clock(), ifCurrent: epoch) ?? true
+        }
+        await path.endValidation()
+        return accepted ? result : .failed(.inconclusive)
+    }
 
-        let probe = ValidationProbe(domain: domains.probed, lentAt: clock())
-        guard await lender.lendValidationProbe(probe) else {
-            // The probe never reached the provider. Connecting now would ask
-            // whether an unenforced hostname is unreachable, and any answer to
-            // that is noise.
+    private func challenge(scope: Scope?) async -> EnforcementValidation {
+        async let baseline = connector.connect(to: domains.probed, timeout: timeout)
+        async let sibling = connector.connect(to: domains.control, timeout: timeout)
+        let initial = await (baseline, sibling)
+        if initial == (.connectionFailed, .connectionFailed) { return .failed(.networkUnavailable) }
+        guard initial == (.answered, .answered), !Task.isCancelled else {
             return .failed(.inconclusive)
         }
 
-        // Arming is checked *after* lending, because lending is what asks for
-        // it (ADR 0014's "arms and validates"). Checking before would report
-        // the idle state of a filter nobody had asked for yet, and refuse every
-        // Commitment forever. Reaching here with a disarmed filter means
-        // Retreat asked and the filter did not come up — a real failure, and
-        // the honest name for it.
-        //
-        // Passing this guard is not a pass. It only means the configuration
-        // macOS holds is enabled, which is where issue #88's session was
-        // rejected with nothing to read; the two connections below are what
-        // establish that a provider is really in the path.
-        guard await path.filterPathReadiness().filterConfigurationIsEnabled else {
-            await lender.withdrawValidationProbe()
-            return .failed(.filterNotArmed)
-        }
-
-        let probed = await connector.connect(to: domains.probed, timeout: timeout)
-        let control = await connector.connect(to: domains.control, timeout: timeout)
-
-        // Withdrawn before the verdict is computed, so no early return can
-        // leave it lent. The probe also expires on its own, which covers the
-        // case this line cannot: a daemon killed between the two.
+        let probe = ValidationProbe(domain: domains.probed, lentAt: clock())
+        guard await lender.lendValidationProbe(probe) else { return .failed(.inconclusive) }
+        let result = await testLentProbe(probe, scope: scope)
         await lender.withdrawValidationProbe()
+        guard result.didPass else { return result }
 
-        return Self.verdict(probed: probed, control: control)
+        // Verify the inverse transition on a new connection too. A sibling
+        // alone can't distinguish a host-specific outage from filtering.
+        guard await lender.publicationMatches(scope: scope, probe: nil),
+            await connection(afterChangeExpecting: .answered) == .answered,
+            await path.filterPathReadiness().isReady,
+            await lender.publicationMatches(scope: scope, probe: nil)
+        else { return .failed(.inconclusive) }
+        return .passed
     }
 
-    /// The verdict table, as a pure function of the two connection outcomes.
-    ///
-    /// | probed | control | verdict |
-    /// |---|---|---|
-    /// | did not complete | answered | **passed** |
-    /// | did not complete | did not complete | failed — network unavailable |
-    /// | answered | anything | failed — connection not dropped |
-    /// | intercepted | anything | failed — inconclusive |
-    /// | did not complete | intercepted | failed — inconclusive |
+    private func testLentProbe(_ probe: ValidationProbe, scope: Scope?) async
+        -> EnforcementValidation
+    {
+        guard await lender.publicationMatches(scope: scope, probe: probe),
+            await path.filterPathReadiness().isReady
+        else { return .failed(.inconclusive) }
+        let probed = await connection(afterChangeExpecting: .connectionRejected)
+        guard !Task.isCancelled else { return .failed(.inconclusive) }
+        let control = await connector.connect(to: domains.control, timeout: timeout)
+        let verdict = Self.verdict(probed: probed, control: control)
+        guard verdict.didPass else { return verdict }
+        guard await connector.connect(to: domains.probed, timeout: timeout) == .connectionRejected,
+            !probe.hasExpired(at: clock()),
+            await lender.publicationMatches(scope: scope, probe: probe)
+        else { return .failed(.inconclusive) }
+        return .passed
+    }
+
+    /// A publication and its adoption are asynchronous. Give a still-running
+    /// provider a bounded chance to pick up the change. Never retry away DNS,
+    /// TLS, timeout, cancellation, interception or unknown errors.
+    private func connection(afterChangeExpecting expected: DiagnosticConnectionOutcome) async
+        -> DiagnosticConnectionOutcome
+    {
+        let result = await connector.connect(to: domains.probed, timeout: timeout)
+        guard result != expected, result == .answered || result == .connectionRejected else {
+            return result
+        }
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return .cancelled }
+        return await connector.connect(to: domains.probed, timeout: timeout)
+    }
+
     static func verdict(
         probed: DiagnosticConnectionOutcome,
         control: DiagnosticConnectionOutcome
     ) -> EnforcementValidation {
-        switch probed {
-        case .answered:
-            // The controlled host answered from behind the filter. Whatever the
-            // control says, the mechanism did not do its job — and this is the
-            // one branch where the control cannot rescue the verdict.
-            return .failed(.connectionNotDropped)
-        case .answeredByAnotherHost:
-            // Something is standing in front of the controlled host, so
-            // "reachable" and "dropped" both stop meaning anything.
-            return .failed(.inconclusive)
-        case .connectionFailed:
-            switch control {
-            case .answered:
-                return .passed
-            case .connectionFailed:
-                return .failed(.networkUnavailable)
-            case .answeredByAnotherHost:
-                return .failed(.inconclusive)
-            }
+        switch (probed, control) {
+        case (.answered, _): .failed(.connectionNotDropped)
+        case (.connectionRejected, .answered): .passed
+        case (.connectionFailed, .connectionFailed): .failed(.networkUnavailable)
+        default: .failed(.inconclusive)
         }
     }
 }

@@ -34,13 +34,15 @@ enum EnforcementTestState: Hashable, Sendable {
 /// amended (2026-07-25) the offline one has to be nameable — an offline Mac is
 /// refused activation, and onboarding has to be able to say so honestly rather
 /// than implying Retreat is at fault.
-enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
+nonisolated enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
     /// The filter system extension is not approved, so nothing is on the path.
     case extensionNotApproved
 
     /// The extension is approved but the filter did not come up when Retreat
     /// asked for it.
     case filterNotArmed
+    case filterPermissionDenied
+    case filterUnavailable
 
     /// The controlled domain answered anyway — the one obstacle that says the
     /// mechanism is being routed around rather than being absent.
@@ -77,6 +79,7 @@ enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
     /// one — which is not the same as unreachable, and the copy must not
     /// conflate them.
     case daemonNotAuthorized
+    case incompatibleDaemon
 
     /// It took the request and never answered it, so the check never ran
     /// (issue #76). A third thing again: unreachable is "nothing is there",
@@ -94,9 +97,9 @@ enum EnforcementTestObstacle: Hashable, Sendable, CaseIterable {
     /// whether a second, quieter route back to step 2 is offered beside it.
     var pointsAtAnApproval: Bool {
         switch self {
-        case .extensionNotApproved, .filterNotArmed: true
+        case .extensionNotApproved, .filterNotArmed, .filterPermissionDenied, .filterUnavailable: true
         case .connectionNotDropped, .networkUnavailable, .inconclusive, .daemonUnavailable,
-            .daemonNotAuthorized, .daemonDidNotAnswer, .daemonApprovedButNotRunning:
+            .daemonNotAuthorized, .incompatibleDaemon, .daemonDidNotAnswer, .daemonApprovedButNotRunning:
             // The last of these is the sharpest no of the lot: the approval is
             // the one thing already established, so a route back to the
             // checklist would be a route to nothing.
@@ -127,78 +130,10 @@ protocol EnforcementTesting: Sendable {
     func runEnforcementTest() async -> EnforcementTestOutcome
 }
 
-/// The real test: ask the daemon to run ADR 0014's validation and read the
-/// verdict out of the readiness it comes back with.
-struct DaemonEnforcementTest: EnforcementTesting {
-    private let authority: any CommitmentAuthorityClient
-    private let now: @Sendable () -> Date
+/// Review and setup translate one shared daemon result into their own words.
+typealias DaemonEnforcementTest = DaemonEnforcementReadinessChecker
 
-    /// What the app can see about its own background item, read only when a
-    /// call has already failed (issue #79). A closure rather than a value so
-    /// the reading is taken at the moment it is needed, and so a test can hand
-    /// over evidence without a Mac that has a daemon registered.
-    private let backgroundItem: @Sendable () -> BackgroundItemStartupEvidence
-
-    /// The one repair the app may try itself: re-bootstrap the registration
-    /// when the evidence warrants it (issue #93,
-    /// ``BackgroundItemStartupEvidence/warrantsRebootstrap(after:)``).
-    ///
-    /// The mechanism is injected rather than called statically so the rules
-    /// about *when* Retreat bounces its own daemon — the part the gate exists
-    /// for — can be tested without a Mac that will register a root daemon.
-    private let rebootstrap: @Sendable () async -> Void
-
-    init(
-        authority: any CommitmentAuthorityClient,
-        now: @escaping @Sendable () -> Date = { .now },
-        backgroundItem: @escaping @Sendable () -> BackgroundItemStartupEvidence = {
-            .detected()
-        },
-        rebootstrap: @escaping @Sendable () async -> Void = {
-            // Best-effort: a refusal from SMAppService falls through, after
-            // the retry, to the honestly named state.
-            do { try DaemonRegistration.rebootstrap() } catch {}
-        }
-    ) {
-        self.authority = authority
-        self.now = now
-        self.backgroundItem = backgroundItem
-        self.rebootstrap = rebootstrap
-    }
-
-    func runEnforcementTest() async -> EnforcementTestOutcome {
-        do {
-            let status = try await authority.validateEnforcement()
-            return Self.outcome(for: status.readiness, asOf: now())
-        } catch {
-            let firstFailure = DaemonError.mapping(error)
-            let evidence = backgroundItem()
-            guard evidence.warrantsRebootstrap(after: firstFailure) else {
-                return .didNotPass(Self.obstacle(for: firstFailure, evidence: evidence))
-            }
-
-            // One attempt, then the same bounded check again (issue #93). The
-            // retry runs whether or not the attempt landed: asking again is
-            // cheap and bounded (issue #76), a passing answer here means the
-            // person never sees the failure state at all, and the retry is
-            // what makes the copy's "asked again" true on every path that
-            // shows it.
-            await rebootstrap()
-            do {
-                let status = try await authority.validateEnforcement()
-                return Self.outcome(for: status.readiness, asOf: now())
-            } catch {
-                // Still nothing. Fall through to the named state, read from
-                // fresh evidence — the attempt itself can have moved the
-                // registration, and an approval that dropped back to waiting
-                // reads differently, and honestly.
-                return .didNotPass(
-                    Self.obstacle(for: DaemonError.mapping(error), evidence: backgroundItem())
-                )
-            }
-        }
-    }
-
+nonisolated extension DaemonEnforcementReadinessChecker {
     /// Translates the daemon's readiness report into the step's outcome.
     ///
     /// A report that comes back `neverValidated` or already stale from a call
@@ -243,7 +178,7 @@ struct DaemonEnforcementTest: EnforcementTesting {
     }
 }
 
-extension EnforcementTestObstacle {
+nonisolated extension EnforcementTestObstacle {
     /// One-to-one with ticket 0007's verdict vocabulary. Nothing is collapsed
     /// here: onboarding is where the distinctions get acted on.
     init(_ failure: EnforcementValidationFailure) {

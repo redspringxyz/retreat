@@ -166,6 +166,10 @@ struct OnboardingTestView: View {
 
     private var didNotPassFooter: some View {
         HStack(spacing: 10) {
+            DiagnosticsButton(model: model)
+            if model.hasCompletedSetup {
+                Button("Back", action: model.close)
+            }
             Spacer(minLength: 8)
             if model.offersApprovalReview {
                 Button(OnboardingCopy.reviewApprovals, action: model.reviewApprovals)

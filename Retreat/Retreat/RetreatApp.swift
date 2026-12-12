@@ -32,24 +32,8 @@ struct RetreatApp: App {
 
     @State private var viewModel: CollectionViewModel
 
-    /// ADR 0014 keeps the filter system extension installed and authorized at
-    /// all times, so every launch asks for it. macOS only shows an approval
-    /// prompt when something is actually missing.
-    ///
-    /// Bare on purpose: the checklist, the "Open System Settings" deep link and
-    /// the denied/stuck recovery panel are ticket 0012's onboarding flow, and
-    /// this ticket stops at the request so 0012 has a real activation state to
-    /// render rather than a mock.
-    ///
-    /// **Where the causes are told apart.** An extension that is missing,
-    /// denied, or stuck waiting for System Settings all reach the window the
-    /// same way — the daemon's readiness never reports a passing end-to-end
-    /// check, so ``EnforcementStatus`` collapses to `setupIncomplete` and
-    /// ``SetupGate`` offers one way forward. What that way forward *opens* is
-    /// ticket 0012's onboarding, which reads this activator's state directly
-    /// and can therefore name which component is waiting on what
-    /// (``OnboardingModel``).
-    private let systemExtension = SystemExtensionActivator()
+    /// A single owner survives window closure and pending macOS approvals.
+    private let setup: OnboardingModel
 
     /// Installs the termination policy: quitting during a Commitment states
     /// what continues before it goes (ADR 0013).
@@ -123,20 +107,28 @@ struct RetreatApp: App {
         static var wantsUITestScenery: Bool {
             ProcessInfo.processInfo.arguments.contains("-UITestScenery")
         }
+    #else
+        static var wantsUITestScenery: Bool { false }
     #endif
 
     /// The privileged authority — or, under `-UITestScenery`, the stub.
     private static func makeAuthority() -> any CommitmentAuthorityClient {
         #if DEBUG
             if wantsUITestScenery {
-                return StubCommitmentAuthorityClient(
+                let offline = ProcessInfo.processInfo.arguments.contains("-UITestOfflineSetup")
+                let stub = StubCommitmentAuthorityClient(
                     currentStatus: DaemonStatus(
                         observedAt: .now,
                         commitment: .idle,
                         enforcement: .healthy,
-                        readiness: SampleCollection.validatedReadiness()
+                        readiness: offline
+                            ? EnforcementReadinessReport(filterConfigurationIsEnabled: true)
+                            : SampleCollection.validatedReadiness(),
+                        compatibility: DaemonCompatibility()
                     )
                 )
+                if offline { stub.validationSequence = [.failed(.networkUnavailable), .passed] }
+                return stub
             }
         #endif
         return XPCCommitmentAuthorityClient(codeSigningRequirement: daemonRequirement)
@@ -170,13 +162,13 @@ struct RetreatApp: App {
             (try? CollectionStore.applicationSupportDirectory())
             ?? URL.applicationSupportDirectory.appending(
                 path: "Retreat", directoryHint: .isDirectory)
-        return CollectionStore(directory: directory)
+        return CollectionStore(directory: directory, backgroundWrites: true)
     }
 
     init() {
         let authority = Self.makeAuthority()
         self.authority = authority
-        readinessChecker = DaemonEnforcementReadinessChecker(authority: authority)
+        let scenery = Self.wantsUITestScenery
 
         let store = Self.makeStore()
 
@@ -186,7 +178,7 @@ struct RetreatApp: App {
         let active = ActiveCommitmentModel(
             authority: authority,
             collection: store,
-            notifier: UserNotificationPoster()
+            notifier: scenery ? InertNotificationPoster() : UserNotificationPoster()
         )
         _active = State(initialValue: active)
         _viewModel = State(
@@ -197,6 +189,7 @@ struct RetreatApp: App {
             authority: authority,
             notices: UpdateNotices(),
             checksAutomatically: store.preferences.checksForUpdatesAutomatically,
+            handoff: scenery ? nil : UpdateHandoff(defaults: .standard, build: AboutInfo.current().build),
             // The end-of-Commitment dialog stays until dismissed, and the
             // install offer waits its turn rather than firing over it
             // (ux-overhaul wireframes, The end of a Commitment).
@@ -222,8 +215,9 @@ struct RetreatApp: App {
 
         let settings = SettingsModel(
             store: store,
+            loginItem: scenery ? SceneryLoginItem() : SMAppServiceLoginItem(),
             updateChecks: updates,
-            uninstaller: uninstaller
+            uninstaller: scenery ? nil : uninstaller
         )
         _settings = State(initialValue: settings)
 
@@ -231,10 +225,32 @@ struct RetreatApp: App {
         // a Commitment is running cannot drift from what the window is showing.
         // The push only ever *triggers* the updater; what it may do about it is
         // checked against the daemon again (ADR 0016).
-        let session = DaemonSession(authority: authority) { [active, updates] status in
-            active.apply(status)
-            updates.apply(status)
+        let adopt: @MainActor @Sendable (DaemonStatus) -> Void = { [active, updates] status in
+            if active.apply(status) { updates.apply(status) }
         }
+        let session = DaemonSession(authority: authority, adopt: adopt, disconnected: {
+            active.markDisconnected()
+            updates.markDisconnected()
+        })
+        let checker = DaemonEnforcementReadinessChecker(authority: authority, adopt: adopt)
+        readinessChecker = checker
+        let activator = SystemExtensionActivator(authority: authority)
+        setup = OnboardingModel(
+            systemExtension: scenery
+                ? StubSystemExtensionApproval(approval: .approved)
+                : SystemExtensionApprovalSource(activator: activator),
+            backgroundItem: scenery
+                ? StubBackgroundItemApproval(approval: .approved)
+                : BackgroundItemApprovalSource(),
+            filterConsent: DaemonFilterConsentSource(authority: authority, session: session, adopt: adopt),
+            enforcementTest: checker,
+            enforcement: active,
+            settings: scenery ? RecordedSystemSettings() : WorkspaceSystemSettings(),
+            launchAtLogin: settings,
+            approvedBeat: .seconds(1.5),
+            currentStatus: { active.isDisconnected ? nil : active.daemonStatus },
+            completion: scenery ? nil : .standard
+        )
         self.session = session
 
         // Both wired here, at process start, and deliberately not from a view.
@@ -251,6 +267,7 @@ struct RetreatApp: App {
         // ticker a window owned would stop with the last one (ticket 0013).
         active.startCountdown()
 
+        RetreatAppDelegate.flushStorage = { store.flush() }
         RetreatAppDelegate.statusSource = { [active] in active.daemonStatus }
         RetreatAppDelegate.launchRuling = { [settings] in
             LoginLaunch.ruling(
@@ -274,16 +291,8 @@ struct RetreatApp: App {
                 authority: authority,
                 readinessChecker: readinessChecker,
                 router: router,
-                makeOnboarding: makeOnboarding
+                setup: setup
             )
-            .task {
-                // The scenery is stubbed all the way down: a UI-test launch
-                // must not ask macOS to activate a real system extension.
-                #if DEBUG
-                    guard !Self.wantsUITestScenery else { return }
-                #endif
-                systemExtension.activateIfSupported()
-            }
         }
         // Kept, deliberately, over a window that can be squashed to any size.
         //
@@ -324,33 +333,6 @@ struct RetreatApp: App {
         }
     }
 
-    /// Composes ticket 0012's onboarding flow (ui-spec §6).
-    ///
-    /// Built here because it is the only place that holds all four things it
-    /// needs: the ``SystemExtensionActivator`` this process already owns — the
-    /// same one, so the flow watches the request the app made at launch rather
-    /// than starting a second one — the daemon registration, the authority that
-    /// runs ADR 0014's end-to-end check, and the launch-at-login preference
-    /// Settings shares with it.
-    ///
-    /// Note what it is *not* given: any way to declare setup finished. The flow
-    /// asks the daemon to validate and reads the verdict; the gate lifts when
-    /// the daemon's own readiness says so.
-    @MainActor
-    private func makeOnboarding(_ dismissal: OnboardingDismissal) -> OnboardingModel {
-        OnboardingModel(
-            systemExtension: SystemExtensionApprovalSource(activator: systemExtension),
-            backgroundItem: BackgroundItemApprovalSource(),
-            filterConsent: DaemonFilterConsentSource(authority: authority),
-            enforcementTest: DaemonEnforcementTest(authority: authority),
-            enforcement: active,
-            launchAtLogin: settings,
-            approvedBeat: .seconds(1.5),
-            refreshEnforcement: { [active] in await active.refresh() },
-            onClose: dismissal.close
-        )
-    }
-
     /// A binding built by hand: a scene body cannot declare the `@Bindable` a
     /// view would use.
     ///
@@ -369,4 +351,10 @@ struct RetreatApp: App {
             set: { settings.showsMenuBarExtra = $0 }
         )
     }
+}
+
+
+private final class SceneryLoginItem: LoginItemRegistering {
+    var status: LoginItemStatus = .notRegistered
+    func setEnabled(_ enabled: Bool) { status = enabled ? .enabled : .notRegistered }
 }

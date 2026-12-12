@@ -11,17 +11,21 @@ public struct Preferences: Hashable, Sendable, Codable {
     /// with the system is ticket 0013's job; this is just the stored choice.
     public var launchesAtLogin: Bool
 
-    /// Check for updates automatically. Installation is always deferred until
-    /// an active Commitment expires (ADR 0016, ticket 0015).
+    /// Contact listed websites and icon hosts only after opt-in.
+    public var loadsWebsiteIcons: Bool
+
+    /// Automatic discovery remains separate from installation.
     public var checksForUpdatesAutomatically: Bool
 
     public init(
         showsMenuBarExtra: Bool = true,
         launchesAtLogin: Bool = false,
+        loadsWebsiteIcons: Bool = false,
         checksForUpdatesAutomatically: Bool = true
     ) {
         self.showsMenuBarExtra = showsMenuBarExtra
         self.launchesAtLogin = launchesAtLogin
+        self.loadsWebsiteIcons = loadsWebsiteIcons
         self.checksForUpdatesAutomatically = checksForUpdatesAutomatically
     }
 }
@@ -38,6 +42,7 @@ extension Preferences {
                 Bool.self, forKey: .showsMenuBarExtra) ?? defaults.showsMenuBarExtra,
             launchesAtLogin: try container.decodeIfPresent(
                 Bool.self, forKey: .launchesAtLogin) ?? defaults.launchesAtLogin,
+            loadsWebsiteIcons: try container.decodeIfPresent(Bool.self, forKey: .loadsWebsiteIcons) ?? false,
             checksForUpdatesAutomatically: try container.decodeIfPresent(
                 Bool.self, forKey: .checksForUpdatesAutomatically)
                 ?? defaults.checksForUpdatesAutomatically

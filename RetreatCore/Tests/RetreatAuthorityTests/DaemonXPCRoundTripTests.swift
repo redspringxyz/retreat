@@ -27,7 +27,7 @@ struct DaemonXPCRoundTripTests {
             presence: UserInterfacePresence? = nil,
             filterArming: (any FilterArmingReapplying)? = nil
         ) {
-            authority = CommitmentAuthority(clock: clock)
+            authority = CommitmentAuthority(clock: clock, monotonicTimeSource: FakeMonotonicTimeSource())
             self.presence = presence
             // No Developer ID signature exists in a test process, so the
             // requirement is deliberately off here — the seam itself is
@@ -57,6 +57,7 @@ struct DaemonXPCRoundTripTests {
         /// surface stay about the command surface. The gate itself is covered
         /// in `ActivationValidationGateTests`.
         func proveEnforcement(at instant: Date) async {
+            await authority.recordFilterConfigurationIsEnabled(true)
             await authority.recordValidation(.passed, at: instant)
         }
     }

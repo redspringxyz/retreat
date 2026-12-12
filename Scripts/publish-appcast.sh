@@ -5,6 +5,7 @@
 # https://updates.retreat.computer/appcast.xml.
 #
 #   ./Scripts/publish-appcast.sh            # show what will ship, then ask
+#   ./Scripts/publish-appcast.sh --initialize  # first publication, requires HTTP 404
 #   ./Scripts/publish-appcast.sh --yes      # no prompt (CI or a sure hand)
 #
 # This is the one deliberate step between a built release and every installed
@@ -45,9 +46,11 @@ ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-}"
 
 ITEM="$ROOT/dist/appcast-item.xml"
 ASSUME_YES=0
+INITIALIZE=0
 for argument in "$@"; do
 	case "$argument" in
 	--yes) ASSUME_YES=1 ;;
+	--initialize) INITIALIZE=1 ;;
 	-h | --help)
 		sed -n '3,37p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 		exit 64
@@ -116,15 +119,18 @@ trap 'rm -rf "$WORK"' EXIT
 CURRENT="$WORK/current.xml"
 MERGED="$WORK/appcast.xml"
 
-if curl -fsS "$FEED_URL" -o "$CURRENT"; then
-	echo "  fetched the hosted appcast ($FEED_URL)"
-	if grep "<sparkle:version>$NEW_BUILD</sparkle:version>" "$CURRENT" >/dev/null; then
-		fail "the hosted appcast already carries build $NEW_BUILD.
-       Republishing an existing version silently is how two Macs end up with
-       different bytes for the same version. If this release really must be
-       re-cut, bump the build number and re-run release.sh."
-	fi
-else
+[[ "$NEW_BUILD" =~ ^[0-9]+$ ]] || fail "expected a numeric build number."
+fetch_feed() {
+    curl -sS --max-time 30 -w '%{http_code}' "$FEED_URL" -o "$1"
+}
+HTTP_CODE="$(fetch_feed "$CURRENT")" || fail "cannot fetch the current appcast. Nothing was uploaded."
+if [[ "$HTTP_CODE" == 200 ]]; then
+    echo "  fetched the hosted appcast ($FEED_URL)"
+    xmllint --nonet --noout "$CURRENT" || fail "the current feed is malformed."
+    [[ "$(xmllint --xpath 'count(/rss/channel)' "$CURRENT")" == 1 ]] || fail "expected one channel."
+    [[ "$(xmllint --xpath "count(/rss/channel/item/*[local-name()='version' and normalize-space(.)='$NEW_BUILD'])" "$CURRENT")" == 0 ]] ||
+        fail "the hosted appcast already carries build $NEW_BUILD."
+elif [[ "$HTTP_CODE" == 404 && "$INITIALIZE" == 1 ]]; then
 	echo "  no hosted appcast yet — starting a fresh feed"
 	cat >"$CURRENT" <<-'SKELETON'
 		<?xml version="1.0" encoding="utf-8"?>
@@ -137,12 +143,16 @@ else
 		    </channel>
 		</rss>
 	SKELETON
+else
+    fail "appcast returned HTTP $HTTP_CODE. Only a confirmed first publication may use --initialize after a 404."
 fi
 
 # The new item goes in ahead of </channel>. Sparkle picks the best version from
 # the whole feed, so item order carries no meaning; the end keeps the merge to
 # one anchor every well-formed feed has.
-awk -v itemfile="$ITEM" '
+awk -v itemfile="$ITEM" -v feed="$FEED_URL" '
+    /<item[ >]/ { seenItem=1 }
+    !seenItem && /<link>.*<\/link>/ { sub(/<link>.*<\/link>/, "<link>" feed "</link>") }
 	/<\/channel>/ {
 		while ((getline line < itemfile) > 0) print "        " line
 		close(itemfile)
@@ -150,9 +160,21 @@ awk -v itemfile="$ITEM" '
 	{ print }
 ' "$CURRENT" >"$MERGED"
 
-xmllint --noout "$MERGED" || fail "the merged appcast is not well-formed XML. Nothing was uploaded."
-grep "<sparkle:version>$NEW_BUILD</sparkle:version>" "$MERGED" >/dev/null ||
-	fail "the merge did not add build $NEW_BUILD. Nothing was uploaded."
+xmllint --nonet --noout "$MERGED" || fail "the merged appcast is not well-formed XML. Nothing was uploaded."
+versions() {
+    xmllint --nonet --xpath "/rss/channel/item/*[local-name()='version']/text()" "$1"
+}
+old_count="$(xmllint --xpath 'count(/rss/channel/item)' "$CURRENT")"
+new_count="$(xmllint --xpath 'count(/rss/channel/item)' "$MERGED")"
+[[ "$new_count" == "$((old_count + 1))" ]] || fail "unexpected number of merged entries."
+if (( old_count > 0 )); then
+    versions "$CURRENT" > "$WORK/expected"
+else
+    : > "$WORK/expected"
+fi
+printf '%s\n' "$NEW_BUILD" >> "$WORK/expected"
+versions "$MERGED" > "$WORK/actual"
+cmp -s "$WORK/expected" "$WORK/actual" || fail "build history changed during merge."
 
 # ------------------------------------------------------------------ publish
 
@@ -168,6 +190,13 @@ if [[ "$ASSUME_YES" != "1" ]]; then
 		echo "Nothing was uploaded."
 		exit 1
 	}
+fi
+
+# A second publisher may have shipped while this prompt was open.
+CHECK_CODE="$(fetch_feed "$WORK/recheck.xml")" || fail "could not recheck the feed."
+[[ "$CHECK_CODE" == "$HTTP_CODE" ]] || fail "feed status changed. Re-run publication."
+if [[ "$HTTP_CODE" == 200 ]]; then
+    cmp -s "$CURRENT" "$WORK/recheck.xml" || fail "another publisher updated the feed. Re-run publication."
 fi
 
 # The download first, the feed second: between the two uploads the world holds

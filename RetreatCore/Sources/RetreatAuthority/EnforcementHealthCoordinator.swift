@@ -12,6 +12,11 @@ import RetreatIPC
 /// (story 73).
 public protocol EnforcementFaultReporting: Sendable {
     func reportEnforcementFault(_ reason: DegradedReason) async
+    func verifyCurrentPublication() async
+}
+
+extension EnforcementFaultReporting {
+    public func verifyCurrentPublication() async {}
 }
 
 /// ADR 0018's recovery behaviour, wired to the daemon's parts: the health
@@ -24,7 +29,7 @@ public protocol EnforcementFaultReporting: Sendable {
 /// the behaviour ADR 0018 already specifies, behind seams that decision can
 /// harden: the verifier (ticket 0007), the fault reporter, and the health
 /// event 0011 turns into a notification.
-public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
+public actor EnforcementHealthCoordinator: EnforcementFaultReporting, EnforcementValidating {
     private let authority: CommitmentAuthority
     private let verifier: any EnforcementVerifying
     private let paths: any NetworkPathObserving
@@ -36,6 +41,8 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     private var lastPath: NetworkPathSnapshot?
     private var pathTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
+    private var idleRetryTask: Task<Void, Never>?
+    private var needsIdleCheck = false
 
     /// Bumped every time the health verdict changes.
     ///
@@ -44,8 +51,7 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     /// can arrive. A `verified` answer computed before one of those must not be
     /// allowed to land on top of it, or a fault reported at T2 is erased by a
     /// probe that passed at T1 and Retreat claims healthy on evidence that is
-    /// no longer current (ui-spec §11). A *failed* answer is applied whatever
-    /// the epoch: admitting a problem late is safe, claiming health late is not.
+    /// no longer current (ui-spec §11). A stale failure is discarded too.
     private var verdictEpoch = 0
 
     /// - Parameters:
@@ -99,12 +105,34 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
             await push()
             startRecovering()
         } else {
-            // Current state loaded, so the Scope the daemon came back to is the
-            // Scope it went down with. Reaching healthy from here announces
-            // nothing — a restart is not a failure.
-            emit(machine.confirmRestored())
+            // A sound checkpoint establishes the decision only. The
+            // provider still needs a new challenge after it is armed.
+            if await authority.hasActiveCommitment {
+                machine = EnforcementHealthMachine(phase: .restoring)
+            } else {
+                emit(machine.confirmRestored())
+            }
             await push()
         }
+    }
+
+    /// Route explicit checks through the same health decision as automatic
+    /// checks. A failed Review from a second window while active must start
+    /// recovery, and a successful retry can end it.
+    public func validate() async -> EnforcementValidation {
+        if await authority.hasActiveCommitment {
+            await verifyCurrentPublication()
+        } else {
+            _ = await verifier.verifyEnforcement(of: nil)
+        }
+        return await authority.status().readiness.validation ?? .failed(.inconclusive)
+    }
+
+    public func verifyCurrentPublication() async {
+        guard await authority.hasActiveCommitment else { return }
+        verdictEpoch += 1
+        await verify(epoch: verdictEpoch)
+        if !machine.status.isHealthy { startRecovering() }
     }
 
     /// Subscribes to network-path changes for the life of the daemon.
@@ -113,7 +141,7 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
         let updates = paths.pathUpdates()
         pathTask = Task { [weak self] in
             for await path in updates {
-                await self?.observe(path)
+                await self?.pathChanged(path, waitForCheck: false)
             }
         }
     }
@@ -121,6 +149,8 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     public func stop() {
         pathTask?.cancel()
         pathTask = nil
+        idleRetryTask?.cancel()
+        idleRetryTask = nil
         recoveryTask?.cancel()
         recoveryTask = nil
     }
@@ -145,6 +175,10 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     ///
     /// Public so path revalidation can be tested by handing over snapshots.
     public func observe(_ path: NetworkPathSnapshot) async {
+        await pathChanged(path, waitForCheck: true)
+    }
+
+    private func pathChanged(_ path: NetworkPathSnapshot, waitForCheck: Bool) async {
         let previous = lastPath
         // Recorded before the first suspension, not after the probe: a second
         // path arriving while this one is being verified must be compared
@@ -153,15 +187,51 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
         lastPath = path
         guard let previous, path.isMaterialChange(from: previous) else { return }
 
-        // Only during a Commitment (story 75). With nothing to enforce there is
-        // nothing to revalidate, and probing an idle Mac every time its Wi-Fi
-        // changes would be surveillance-shaped busywork.
-        guard let scope = await activeScope() else { return }
-
+        verdictEpoch += 1
         let epoch = verdictEpoch
-        let verification = await verifier.verifyEnforcement(of: scope)
-        await apply(verification, establishedAt: epoch)
-        if !machine.status.isHealthy { startRecovering() }
+        let status = await authority.status()
+        guard epoch == verdictEpoch else { return }
+        if !status.isActive, status.readiness.validation != nil { needsIdleCheck = true }
+        await authority.invalidateValidation()
+        guard epoch == verdictEpoch else { return }
+        idleRetryTask?.cancel()
+        idleRetryTask = nil
+
+        if status.isActive {
+            guard path.isSatisfied else {
+                await reportEnforcementFault(.pathUnverified)
+                return
+            }
+            // Let the monitor invalidate in-flight work immediately on the
+            // next material change, even if a connection is still pending.
+            let task = Task {
+                guard self.verdictEpoch == epoch else { return }
+                await self.verifyCurrentPublication()
+            }
+            if waitForCheck { await task.value }
+        } else if path.isSatisfied && needsIdleCheck
+            && status.readiness.filterConfigurationIsEnabled
+        {
+            let task = Task { await self.retryIdleCheck(epoch: epoch) }
+            idleRetryTask = task
+            if waitForCheck { await task.value }
+        }
+    }
+
+    private func retryIdleCheck(epoch: Int) async {
+        var attempt = 1
+        while !Task.isCancelled, epoch == verdictEpoch {
+            let current = await authority.status()
+            guard !current.isActive, current.readiness.filterConfigurationIsEnabled,
+                current.readiness.validation?.didPass != true
+            else { break }
+            let result = await verifier.verifyEnforcement(of: nil)
+            guard epoch == verdictEpoch else { return }
+            if result == .verified || result == .unverified(.failedOpen) { break }
+            do { try await wait(forAttempt: attempt) } catch { return }
+            attempt += 1
+        }
+        if epoch == verdictEpoch { needsIdleCheck = false }
     }
 
     // MARK: - Recovery
@@ -180,7 +250,7 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
     /// - Returns: whether the daemon is healthy after the attempt.
     @discardableResult
     public func attemptRecovery() async -> Bool {
-        guard case .degraded = machine.phase else { return machine.status.isHealthy }
+        guard !machine.status.isHealthy else { return true }
 
         let epoch = verdictEpoch
         guard await authority.repairDurableState() else {
@@ -191,8 +261,7 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
             return false
         }
 
-        let verification = await verifier.verifyEnforcement(of: await activeScope())
-        await apply(verification, establishedAt: epoch)
+        await verify(epoch: epoch)
         return machine.status.isHealthy
     }
 
@@ -235,23 +304,28 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting {
         // authority on whether recovery is still needed, so ask it rather than
         // trust that window — a Commitment left Degraded with nothing retrying
         // would quietly break story 72.
-        if case .degraded = machine.phase { startRecovering() }
+        if !machine.status.isHealthy { startRecovering() }
     }
 
     // MARK: - Plumbing
 
-    /// Applies a verification verdict, unless it is a `verified` answer that
-    /// was overtaken while the probe was out.
-    private func apply(_ verification: EnforcementVerification, establishedAt epoch: Int) async {
-        if case .verified = verification, epoch != verdictEpoch {
-            // Something went wrong after this probe started. Its "all is well"
-            // describes a state Retreat has left, so it is discarded rather than
-            // used to claim health.
-            return
-        }
+    /// Both the health machine and the authority can change while the probe
+    /// is running. The authority's compare-and-record also guards the final
+    /// actor hop against a new Commitment, changed Scope or revocation.
+    private func verify(epoch: Int) async {
+        let environment = await authority.validationEpoch
+        let scope = await activeScope()
+        guard epoch == verdictEpoch else { return }
+        let verification = await verifier.verifyEnforcement(of: scope)
+        guard epoch == verdictEpoch else { return }
+        var next = machine
+        let event = next.recordVerification(verification)
+        guard await authority.recordEnforcementHealth(next.status, ifCurrent: environment),
+            epoch == verdictEpoch
+        else { return }
         verdictEpoch += 1
-        emit(machine.recordVerification(verification))
-        await push()
+        machine = next
+        emit(event)
     }
 
     private func activeScope() async -> Scope? {

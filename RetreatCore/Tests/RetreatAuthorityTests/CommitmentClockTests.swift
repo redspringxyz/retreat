@@ -13,7 +13,7 @@ struct CommitmentClockTests {
     func measuredRunningTimeIsConsumed() async throws {
         let harness = await TimingHarness()
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 1))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 1))
         await harness.clock.tick()  // the first tick only takes a baseline reading
 
         harness.passTime(300)
@@ -31,18 +31,16 @@ struct CommitmentClockTests {
         harness.passTime(600)
         await harness.clock.tick()
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 1))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 1))
 
-        // The window that straddles activation is not charged: only time the
-        // clock measured with a Commitment already active may reduce the firm
-        // number, and the leftover is given back in the strict direction.
-        harness.passTime(120)
-        await harness.clock.tick()
-        #expect(await harness.remainingDurationIfActive == 3600)
-
+        // The window starts at activation, including time before the first tick.
         harness.passTime(120)
         await harness.clock.tick()
         #expect(await harness.remainingDurationIfActive == 3600 - 120)
+
+        harness.passTime(120)
+        await harness.clock.tick()
+        #expect(await harness.remainingDurationIfActive == 3600 - 240)
     }
 
     @Test("Consumed duration is made durable on a cadence, not on every tick")
@@ -51,7 +49,7 @@ struct CommitmentClockTests {
             cadence: .init(checkpointInterval: 20, sleepGapThreshold: 10)
         )
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 1))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 1))
         let writesForActivation = harness.store.saved.count
         await harness.clock.tick()
 
@@ -85,7 +83,7 @@ struct CommitmentClockTests {
     func systemSleepConsumesRemainingDuration() async throws {
         let harness = await TimingHarness()
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 8))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
         await harness.clock.tick()
 
         // The lid is shut for three hours. Closing the lid is not a pause: the
@@ -102,7 +100,7 @@ struct CommitmentClockTests {
             cadence: .init(checkpointInterval: 60, sleepGapThreshold: 10)
         )
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 8))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
         await harness.clock.tick()
         let announcementsBeforeSleep = harness.log.statuses.count
 
@@ -123,7 +121,7 @@ struct CommitmentClockTests {
             monotonic: FakeMonotonicTimeSource(secondsSinceOrigin: 40_000)
         )
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 8))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
         await harness.clock.tick()
         harness.passTime(1800)
         await harness.clock.tick()
@@ -151,7 +149,7 @@ struct CommitmentClockTests {
             monotonic: FakeMonotonicTimeSource(secondsSinceOrigin: 40_000)
         )
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 8))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
         await harness.clock.tick()
         harness.passTime(1800)
         await harness.clock.tick()
@@ -187,7 +185,7 @@ struct CommitmentClockTests {
             )
         )
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 8))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
         await harness.clock.tick()
         let announcements = harness.log.statuses.count
 
@@ -229,7 +227,7 @@ struct CommitmentClockTests {
             )
         )
 
-        _ = try await harness.authority.activate(TimingFixture.request(seconds: 5))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(seconds: 5))
         await harness.clock.tick()
         let writesBefore = harness.store.saved.count
 
@@ -254,7 +252,7 @@ struct CommitmentClockTests {
     func restartResumesFromTheCheckpoint() async throws {
         let harness = await TimingHarness()
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 8))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
         await harness.clock.tick()
         harness.passTime(30)
         await harness.clock.tick()
@@ -273,11 +271,10 @@ struct CommitmentClockTests {
         let restarted = CommitmentAuthority(
             durableState: DurableCommitmentStore(
                 current: harness.store, lastKnownGood: InMemoryCommitmentCheckpointStore()),
-            clock: restartedWall.reader
+            clock: restartedWall.reader, monotonicTimeSource: restartedMonotonic
         )
         let restartedClock = CommitmentClock(
             authority: restarted,
-            monotonicTimeSource: restartedMonotonic,
             wallClock: restartedWall.reader
         )
 
@@ -306,37 +303,28 @@ struct CommitmentClockTests {
 
     @Test("The metronome consumes duration on its own, and stops when it is told to")
     func theMetronomeRunsAndStops() async throws {
-        // Each reading of the counter gains a second, so a few milliseconds of
-        // real test time stand in for a few seconds of running time.
         let harness = await TimingHarness(
-            cadence: .init(tickInterval: .milliseconds(5)),
-            monotonic: FakeMonotonicTimeSource(advancingPerReadBy: 1)
+            cadence: .init(tickInterval: .milliseconds(5), checkpointInterval: 1)
         )
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 1))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 1))
         await harness.clock.start()
 
-        // Nothing in the test drives the clock: the daemon's own metronome does.
-        let giveUpAt = ContinuousClock.now.advanced(by: .seconds(5))
-        while await harness.remainingDurationIfActive == 3600, ContinuousClock.now < giveUpAt {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        let consumed = try #require(await harness.remainingDurationIfActive)
-        #expect(consumed < 3600)
+        harness.passTime(1)
+        await waitUntil { harness.store.durableRemainingDuration == 3599 }
+        #expect(harness.store.durableRemainingDuration == 3599)
 
         await harness.clock.stop()
-        // A stopped clock consumes nothing more — the daemon must be able to shut
-        // down its metronome without the Commitment's number drifting afterwards.
-        let frozen = try #require(await harness.remainingDurationIfActive)
+        harness.passTime(1)
         try await Task.sleep(for: .milliseconds(50))
-        #expect(await harness.remainingDurationIfActive == frozen)
+        #expect(harness.store.durableRemainingDuration == 3599)
     }
 
-    @Test("Restarting the metronome does not back-charge the time it was stopped")
-    func restartingTheMetronomeDoesNotBackChargeStoppedTime() async throws {
+    @Test("A scheduler restart still charges time since activation")
+    func restartingSchedulerAccountsForStoppedTime() async throws {
         let harness = await TimingHarness(cadence: .init(tickInterval: .seconds(3600)))
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 8))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
         await harness.clock.start()
         await harness.clock.tick()
         harness.passTime(60)
@@ -344,17 +332,15 @@ struct CommitmentClockTests {
         #expect(await harness.remainingDurationIfActive == 8 * 3600 - 60)
 
         await harness.clock.stop()
-        // An hour passes with nothing measuring it, then the metronome starts
-        // again. Only windows the clock actually measured are charged, so the
-        // unmeasured hour is given back rather than back-charged.
+        // No scheduler was running, but the continuous counter kept advancing.
         harness.passTime(3600)
         await harness.clock.start()
         await harness.clock.tick()
-        #expect(await harness.remainingDurationIfActive == 8 * 3600 - 60)
+        #expect(await harness.remainingDurationIfActive == 7 * 3600 - 60)
 
         harness.passTime(60)
         await harness.clock.tick()
-        #expect(await harness.remainingDurationIfActive == 8 * 3600 - 120)
+        #expect(await harness.remainingDurationIfActive == 7 * 3600 - 120)
         await harness.clock.stop()
     }
 
@@ -371,7 +357,7 @@ struct CommitmentClockTests {
             projectionInvalidations: events
         )
 
-        _ = try await harness.authority.activate(TimingFixture.request(hours: 8))
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
         await harness.clock.start()
         defer { Task { await harness.clock.stop() } }
         let announcements = harness.log.statuses.count
@@ -407,17 +393,17 @@ struct CommitmentClockTests {
         let authority = CommitmentAuthority(
             durableState: DurableCommitmentStore(
                 current: store, lastKnownGood: InMemoryCommitmentCheckpointStore()),
-            clock: liar.reader
+            clock: liar.reader, monotonicTimeSource: monotonic
         )
         let clock = CommitmentClock(
             authority: authority,
-            monotonicTimeSource: monotonic,
             wallClock: liar.reader,
             cadence: .init(checkpointInterval: 30, sleepGapThreshold: 10),
             projectionInvalidations: TestProjectionInvalidationSource()
         )
 
-        _ = try await authority.activate(TimingFixture.request(hours: 8))
+        _ = try await authority.activateForTesting(TimingFixture.request(hours: 8))
+        liar.startJumping()
         await clock.tick()
         for _ in 0..<12 {
             monotonic.advance(by: 10)
@@ -438,7 +424,7 @@ struct CommitmentClockTests {
         let restarted = CommitmentAuthority(
             durableState: DurableCommitmentStore(
                 current: store, lastKnownGood: InMemoryCommitmentCheckpointStore()),
-            clock: liar.reader
+            clock: liar.reader, monotonicTimeSource: monotonic
         )
         let resumed = try #require(await restarted.remainingDurationIfActive)
         #expect(resumed >= 8 * 3600.0 - 120)
@@ -448,9 +434,10 @@ struct CommitmentClockTests {
     @Test("Extending can only lengthen a Commitment, whatever the wall clock reads")
     func extensionCannotShortenUnderAJumpedClock() async throws {
         let wall = TestWallClock(activation)
-        let authority = CommitmentAuthority(clock: wall.reader)
+        let authority = CommitmentAuthority(
+            clock: wall.reader, monotonicTimeSource: FakeMonotonicTimeSource())
 
-        _ = try await authority.activate(TimingFixture.request(hours: 2))
+        _ = try await authority.activateForTesting(TimingFixture.request(hours: 2))
 
         // Extending is the one verb that reads a calendar instant at all, so it is
         // the one worth pointing a set clock at. The clock is moved five hours
@@ -538,5 +525,86 @@ extension CommitmentStatus {
     var activeProjectedEndTime: ProjectedEndTime? {
         guard case .active(let commitment) = self else { return nil }
         return commitment.projectedEndTime
+    }
+}
+
+extension CommitmentClockTests {
+    @Test("Sleeping immediately after activation expires before the first active sample")
+    func sleepBeforeFirstTick() async throws {
+        let harness = await TimingHarness()
+        await harness.clock.tick()
+        harness.passTime(300)
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 1))
+        harness.passTime(7200)
+        await harness.clock.tick()
+        #expect(
+            harness.log.statuses.last?.commitment == .expired(endedAt: harness.wall.currentReading))
+        #expect(harness.store.saved.last?.state == .expired(endedAt: harness.wall.currentReading))
+    }
+
+    @Test("The same boot consumes daemon downtime while a later boot preserves remaining time")
+    func restartAccounting() async throws {
+        let store = DurableCommitmentStore.inMemory()
+        let source = FakeMonotonicTimeSource()
+        func daemon(_ boot: String) -> CommitmentAuthority {
+            CommitmentAuthority(durableState: store, monotonicTimeSource: source, bootID: boot)
+        }
+        let first = daemon("first")
+        let accepted = try await first.activateForTesting(TimingFixture.request(hours: 1))
+        source.advance(by: 600)
+        let restarted = daemon("first")
+        guard case .active(let after) = await restarted.status().commitment,
+            case .active(let before) = accepted.commitment
+        else {
+            Issue.record("Expected the same active Commitment")
+            return
+        }
+        #expect(after.remainingDuration == 3000)
+        #expect(after.expiryContinuousSeconds == before.expiryContinuousSeconds)
+        #expect(after.commitmentID == before.commitmentID)
+        _ = try await restarted.strengthen(.websites([TimingFixture.domain("x.com")]))
+        source.advance(by: 100_000)
+        let rebooted = daemon("second")
+        #expect(await rebooted.remainingDurationIfActive == 3000)
+        source.advance(by: 3001)
+        let expired = daemon("second")
+        #expect(await !expired.status().isActive)
+        #expect(store.recover().checkpoint?.state.activeCommitment == nil)
+    }
+
+    @Test("Changing the calendar cannot enlarge the 24-hour running-time budget")
+    func elapsedExtensionBoundary() async throws {
+        let harness = await TimingHarness()
+        _ = try await harness.authority.activateForTesting(TimingFixture.request(hours: 8))
+        harness.monotonic.advance(by: 3600)
+        harness.wall.advance(by: -86_400)
+        let now = harness.wall.currentReading
+        let limit = now.addingTimeInterval(23 * 3600)
+        await #expect(
+            throws: DaemonError.extensionExceedsActivationBoundary(latestPermittedEndTime: limit)
+        ) {
+            try await harness.authority.extend(to: .init(date: limit.addingTimeInterval(1)))
+        }
+        _ = try await harness.authority.extend(to: .init(date: limit))
+        #expect(await harness.remainingDurationIfActive == 23 * 3600)
+        harness.monotonic.advance(by: 23 * 3600)
+        await #expect(throws: DaemonError.noActiveCommitment) {
+            try await harness.authority.strengthen(.websites([TimingFixture.domain("x.com")]))
+        }
+    }
+
+    @Test("The idle scheduler wakes for a new deadline with no UI or status poll")
+    func deadlineAfterIdle() async throws {
+        let authority = CommitmentAuthority()
+        let scheduler = CommitmentClock(authority: authority)
+        let log = StatusLog()
+        _ = await authority.addStatusObserver { log.append($0) }
+        await scheduler.start()
+        _ = try await authority.activateForTesting(TimingFixture.request(seconds: 0.1))
+        await waitUntil {
+            if case .expired = log.statuses.last?.commitment { return true }
+            return false
+        }
+        await scheduler.stop()
     }
 }

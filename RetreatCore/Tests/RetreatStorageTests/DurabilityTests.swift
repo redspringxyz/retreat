@@ -93,7 +93,7 @@ struct DurabilityTests {
     }
 
     /// A file from a newer Retreat is not something to overwrite: the store
-    /// starts empty, says so, and keeps the newer file aside.
+    /// starts empty, says so, and keeps the newer file in place.
     @Test func fileFromANewerVersionIsRefusedRatherThanReinterpreted() throws {
         try directory.write(
             #"{"schemaVersion": 99, "websites": [], "groups": [], "somethingNew": true}"#,
@@ -107,14 +107,30 @@ struct DurabilityTests {
             store.recoverableErrors == [
                 .unreadable(
                     file: directory.file("collection.json"),
-                    quarantinedCopy: directory.file("collection.json.unreadable"),
+                    quarantinedCopy: nil,
                     cause: .writtenByANewerVersion(schemaVersion: 99)
                 )
             ]
         )
+        store.addWebsite(domain: domain("example.com"))
+        #expect(store.recoverableErrors.count == 2)
         let kept = String(
-            decoding: try directory.contents(of: "collection.json.unreadable"), as: UTF8.self)
+            decoding: try directory.contents(of: "collection.json"), as: UTF8.self)
         #expect(kept.contains("\"schemaVersion\": 99"))
+    }
+
+    @Test func queuedEditsAreOrderedAndBatchesHaveOneBackup() throws {
+        let store = CollectionStore(directory: directory.url, backgroundWrites: true)
+        store.addWebsite(domain: domain("example.com"))
+        store.batch {
+            store.addWebsite(domain: domain("first.com"))
+            store.addWebsite(domain: domain("second.com"))
+        }
+        #expect(store.pendingWrites == 2)
+        store.flush()
+        let backup = try JSONDecoder().decode(StoredCollection.self, from: directory.contents(of: "collection.json.bak"))
+        #expect(backup.websites.map(\.domain.name) == ["example.com"])
+        #expect(CollectionStore(directory: directory.url).websites.count == 3)
     }
 
     @Test func acknowledgingErrorsClearsThem() throws {

@@ -52,9 +52,9 @@ struct RetreatNotificationTests {
 
     private func collect(
         _ statuses: [DaemonStatus],
-        edges: NotificationEdges = NotificationEdges()
+        edges: NotificationEdges? = nil
     ) -> [RetreatNotification] {
-        var edges = edges
+        var edges = edges ?? NotificationEdges()
         return statuses.flatMap { edges.notifications(for: $0) }
     }
 

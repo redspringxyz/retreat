@@ -27,10 +27,14 @@ final class ScriptedConnector: DiagnosticConnecting, @unchecked Sendable {
     }
 
     func connect(to domain: Domain, timeout: TimeInterval) async -> DiagnosticConnectionOutcome {
-        onProbe?()
-        return lock.withLock {
+        lock.withLock {
+            onProbe?()
+            let call = probed.filter { $0 == domain }.count % 4
             probed.append(domain)
-            return answers[domain] ?? .connectionFailed
+            guard let answer = answers[domain] else { return .connectionFailed }
+            // Healthy baseline and release, with injected challenge outcomes.
+            if call == 0 || call >= 3 { return .answered }
+            return answer
         }
     }
 }
@@ -71,6 +75,12 @@ final class RecordingLender: ValidationProbeLending, @unchecked Sendable {
     func withdrawValidationProbe() async {
         lock.withLock { withdrawals += 1 }
     }
+
+    func validationScope() async -> Scope? { nil }
+
+    func publicationMatches(scope: Scope?, probe: ValidationProbe?) async -> Bool {
+        lock.withLock { (lent.count > withdrawals ? lent.last : nil) == probe }
+    }
 }
 
 /// Collects the verdicts a validator pushes into the authority.
@@ -78,11 +88,12 @@ final class RecordingValidationSink: ValidationRecording, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var recorded: [(EnforcementValidation, Date)] = []
 
+    let validationEpoch: UInt64 = 0
     func recordValidation(
-        _ validation: EnforcementValidation,
-        at instant: Date
-    ) async {
+        _ validation: EnforcementValidation, at instant: Date, ifCurrent epoch: UInt64
+    ) async -> Bool {
         lock.withLock { recorded.append((validation, instant)) }
+        return true
     }
 }
 
@@ -130,9 +141,7 @@ struct EnforcementValidatorTests {
 
     @Test("A filter that would not come up is named, and nothing is probed")
     func aFilterThatWouldNotArmIsNamed() async {
-        // `filterNotArmed` means Retreat *asked* for the filter and it did not
-        // come up — lending arms it, so a merely-idle filter is not this case.
-        // The probe is taken back rather than left lent on the way out.
+        // Arming and readback happen before either baseline request.
         let connector = ScriptedConnector()
         let lender = RecordingLender()
         let subject = validator(
@@ -143,7 +152,7 @@ struct EnforcementValidatorTests {
 
         #expect(await subject.validate() == .failed(.filterNotArmed))
         #expect(connector.probed.isEmpty)
-        #expect(lender.lent.count == 1)
+        #expect(lender.lent.isEmpty)
         #expect(!lender.isLent)
     }
 
@@ -152,7 +161,7 @@ struct EnforcementValidatorTests {
     @Test("The probed domain failing while its sibling answers is the pass")
     func theProbedDomainFailingWhileTheSiblingAnswersPasses() async {
         let connector = ScriptedConnector([
-            domains.probed: .connectionFailed,
+            domains.probed: .connectionRejected,
             domains.control: .answered,
         ])
         #expect(await validator(connector: connector).validate() == .passed)
@@ -203,16 +212,14 @@ struct EnforcementValidatorTests {
     @Test("A probe that could not be lent is inconclusive, never a pass")
     func anUnlendableEntryIsInconclusive() async {
         let connector = ScriptedConnector([
-            domains.probed: .connectionFailed,
+            domains.probed: .connectionRejected,
             domains.control: .answered,
         ])
         let subject = validator(connector: connector, lender: RecordingLender(refusesToLend: true))
 
         #expect(await subject.validate() == .failed(.inconclusive))
-        // Nothing was probed, because a probe against a probe that never
-        // reached the provider would "pass" for any host that happens to be
-        // unreachable.
-        #expect(connector.probed.isEmpty)
+        // Only the two baseline requests ran.
+        #expect(connector.probed.count == 2)
     }
 
     // MARK: The ephemeral validation probe
@@ -235,7 +242,7 @@ struct EnforcementValidatorTests {
     func theEntryIsBoundedAndControlled() async throws {
         let lender = RecordingLender()
         let connector = ScriptedConnector([
-            domains.probed: .connectionFailed,
+            domains.probed: .connectionRejected,
             domains.control: .answered,
         ])
         _ = await validator(connector: connector, lender: lender).validate()
@@ -255,19 +262,19 @@ struct EnforcementValidatorTests {
         let lender = RecordingLender()
         nonisolated(unsafe) var lentDuringProbe: [Bool] = []
         let connector = ScriptedConnector(
-            [domains.probed: .connectionFailed, domains.control: .answered],
+            [domains.probed: .connectionRejected, domains.control: .answered],
             onProbe: { lentDuringProbe.append(lender.isLent) }
         )
         _ = await validator(connector: connector, lender: lender).validate()
 
-        #expect(lentDuringProbe == [true, true])
+        #expect(lentDuringProbe == [false, false, true, true, true, false])
     }
 
     @Test("The control domain is never lent, so a pass needs a live network")
     func theControlDomainIsNeverEnforced() async {
         let lender = RecordingLender()
         let connector = ScriptedConnector([
-            domains.probed: .connectionFailed,
+            domains.probed: .connectionRejected,
             domains.control: .answered,
         ])
         _ = await validator(connector: connector, lender: lender).validate()
@@ -278,7 +285,7 @@ struct EnforcementValidatorTests {
     @Test("Both controlled hostnames are probed, and nothing else is")
     func onlyTheControlledHostnamesAreProbed() async {
         let connector = ScriptedConnector([
-            domains.probed: .connectionFailed,
+            domains.probed: .connectionRejected,
             domains.control: .answered,
         ])
         _ = await validator(connector: connector).validate()
@@ -291,7 +298,7 @@ struct EnforcementValidatorTests {
     func everyVerdictIsRecorded() async throws {
         let sink = RecordingValidationSink()
         let connector = ScriptedConnector([
-            domains.probed: .connectionFailed,
+            domains.probed: .connectionRejected,
             domains.control: .answered,
         ])
         _ = await validator(connector: connector, sink: sink).validate()
@@ -315,7 +322,7 @@ struct EnforcementValidatorTests {
     @Test("A pass is the verified verdict the health machine needs")
     func aPassVerifiesEnforcement() async {
         let connector = ScriptedConnector([
-            domains.probed: .connectionFailed,
+            domains.probed: .connectionRejected,
             domains.control: .answered,
         ])
         #expect(await validator(connector: connector).verifyEnforcement(of: nil) == .verified)
@@ -341,7 +348,8 @@ struct EnforcementValidatorTests {
     @Test("A filter that is not there at all fails open rather than merely unverified")
     func anAbsentFilterFailsOpen() async {
         let connector = ScriptedConnector()
-        let subject = validator(connector: connector, path: StubFilterPath(extensionIsApproved: false))
+        let subject = validator(
+            connector: connector, path: StubFilterPath(extensionIsApproved: false))
         #expect(await subject.verifyEnforcement(of: nil) == .unverified(.failedOpen))
     }
 
@@ -373,5 +381,116 @@ struct EnforcementValidatorTests {
         // the control unreachable and quietly turn every run inconclusive.
         #expect(!controlled.probed.isWithin(controlled.control))
         #expect(!controlled.control.isWithin(controlled.probed))
+    }
+}
+
+extension EnforcementValidatorTests {
+    @Test("DNS, TLS, timeout and cancellation cannot pass alongside a working control")
+    func nonDiagnosticFailures() {
+        for code in [
+            URLError.Code.cannotFindHost, .dnsLookupFailed, .secureConnectionFailed,
+            .serverCertificateUntrusted, .timedOut, .cancelled, .notConnectedToInternet,
+        ] {
+            let failure = URLSessionDiagnosticConnector.outcome(for: URLError(code))
+            #expect(
+                EnforcementValidator.verdict(probed: failure, control: .answered)
+                    == .failed(.inconclusive))
+        }
+        #expect(URLSessionDiagnosticConnector.outcome(for: CancellationError()) == .cancelled)
+        #expect(
+            URLSessionDiagnosticConnector.outcome(for: URLError(.cannotConnectToHost))
+                == .connectionRejected)
+    }
+
+    @Test("A pre-response macOS 15 filter drop can pass the challenge but a truncated response cannot")
+    func preResponseDrop() async {
+        let error = URLError(.networkConnectionLost)
+        for receivedResponse in [false, true] {
+            let outcome = URLSessionDiagnosticConnector.outcome(
+                for: error, receivedResponse: receivedResponse)
+            let connector = ScriptedConnector([
+                domains.probed: outcome, domains.control: .answered,
+            ])
+            let verdict = await validator(connector: connector).validate()
+            #expect(verdict == (receivedResponse ? .failed(.inconclusive) : .passed))
+            if verdict.didPass {
+                #expect(connector.probed.filter { $0 == domains.probed }.count == 4)
+            }
+        }
+    }
+
+    @Test("A selected parent of the control is inconclusive and is never exempted")
+    func controlCollision() async throws {
+        let authority = CommitmentAuthority()
+        let directives = InMemoryEnforcementDirectiveStore()
+        let filter = FilterArmingCoordinator(
+            authority: authority, configuration: RecordingFilterConfiguration(),
+            directives: directives)
+        await filter.setUserInterfaceIsRunning(true)
+        let website = Website(domain: Domain("retreat.computer")!)
+        _ = try await authority.activateForTesting(
+            .init(
+                selection: .allWebsites, collectionSnapshot: [website],
+                duration: CommitmentDuration.hours(1)!))
+        await filter.start()
+        let connector = ScriptedConnector()
+        let validator = EnforcementValidator(
+            lender: filter, path: filter, connector: connector, recorder: authority)
+        #expect(await validator.validate() == .failed(.inconclusive))
+        #expect(connector.probed.isEmpty)
+        #expect(try directives.load()?.scope?.domains == [website.domain])
+        await filter.stop()
+    }
+
+    actor PausingConnector: DiagnosticConnecting {
+        private var calls = 0
+        var gate: CheckedContinuation<Void, Never>?
+        func connect(to domain: Domain, timeout: TimeInterval) async -> DiagnosticConnectionOutcome
+        {
+            if domain == ValidationDomains.blocktest.control { return .answered }
+            calls += 1
+            if calls == 2 { await withCheckedContinuation { gate = $0 } }
+            return (2...3).contains(calls) ? .connectionRejected : .answered
+        }
+        func release() {
+            gate?.resume()
+            gate = nil
+        }
+    }
+
+    @Test("Overlapping checks share one owner, one withdrawal and one result")
+    func coalesces() async {
+        let connector = PausingConnector()
+        let lender = RecordingLender()
+        let sink = RecordingValidationSink()
+        let subject = EnforcementValidator(
+            lender: lender, path: StubFilterPath(), connector: connector, recorder: sink)
+        let first = Task { await subject.validate() }
+        await waitUntil { await connector.gate != nil }
+        let second = Task { await subject.validate() }
+        try? await Task.sleep(for: .milliseconds(20))
+        await connector.release()
+        #expect(await first.value == .passed)
+        #expect(await second.value == .passed)
+        #expect(lender.lent.count == 1)
+        #expect(lender.withdrawals == 1)
+        #expect(sink.recorded.count == 1)
+    }
+
+    @Test("A changed environment discards an otherwise successful in-flight result")
+    func obsoleteCheck() async {
+        let authority = CommitmentAuthority()
+        await authority.recordFilterConfigurationIsEnabled(true)
+        let connector = PausingConnector()
+        let lender = RecordingLender()
+        let subject = EnforcementValidator(
+            lender: lender, path: StubFilterPath(), connector: connector, recorder: authority)
+        let check = Task { await subject.validate() }
+        await waitUntil { await connector.gate != nil }
+        await authority.invalidateValidation()
+        await connector.release()
+        #expect(await check.value == .failed(.inconclusive))
+        #expect(await authority.status().readiness.validation == nil)
+        #expect(lender.withdrawals == 1)
     }
 }

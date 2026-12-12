@@ -37,15 +37,10 @@ public struct DaemonCallDeadlines: Hashable, Sendable {
     /// ADR 0014's end-to-end check, which legitimately takes tens of seconds and
     /// must not be cut short by a deadline meant for a status query.
     ///
-    /// Thirty seconds, derived from the check's own budget rather than guessed:
-    /// `EnforcementValidator` makes two sequential connection attempts at its
-    /// five-second timeout each (10s), after asking the filter path for
-    /// readiness and lending the provider a validation probe — and the lending
-    /// window is capped at `ValidationProbe.maximumDuration`, twenty seconds, so
-    /// a check that runs materially past that is measuring nothing anyway. Thirty
-    /// leaves room for slow arming on top of the twenty-second cap while keeping
-    /// the wait finite. The numbers are quoted rather than imported because
-    /// `RetreatAuthority` depends on this module and not the other way round.
+    /// The validator budgets up to seven sequential network rounds of
+    /// three seconds each, plus two 300 ms waits for directive adoption.
+    /// The 30-second deadline covers those 21.6 seconds and leaves time
+    /// for preference inspection, publication and the XPC reply.
     public var enforcementValidation: Duration
 
     public init(

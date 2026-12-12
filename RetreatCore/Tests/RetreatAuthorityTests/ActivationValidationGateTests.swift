@@ -82,6 +82,7 @@ struct ActivationValidationGateTests {
         defer { harness.tearDown() }
         let authority = harness.authority
         let client = harness.client
+        await authority.recordFilterConfigurationIsEnabled(true)
         await authority.recordValidation(.passed, at: now)
 
         let status = try await client.activate(try request("reddit.com"))
@@ -111,6 +112,7 @@ struct ActivationValidationGateTests {
         defer { harness.tearDown() }
         let authority = harness.authority
         let client = harness.client
+        await authority.recordFilterConfigurationIsEnabled(true)
         await authority.recordValidation(.passed, at: validatedAt)
 
         await #expect(
@@ -130,6 +132,7 @@ struct ActivationValidationGateTests {
         defer { harness.tearDown() }
         let authority = harness.authority
         let client = harness.client
+        await authority.recordFilterConfigurationIsEnabled(true)
         await authority.recordValidation(.passed, at: now)
         _ = try await client.activate(try request("reddit.com"))
 
@@ -150,6 +153,7 @@ struct ActivationValidationGateTests {
         defer { harness.tearDown() }
         let authority = harness.authority
         let client = harness.client
+        await authority.recordFilterConfigurationIsEnabled(true)
         await authority.recordValidation(.passed, at: now)
         let started = try await client.activate(try request("reddit.com"))
         guard case .active(let active) = started.commitment else {
@@ -180,9 +184,10 @@ struct ActivationValidationGateTests {
         #expect(!status.readiness.permitsActivation(asOf: now))
     }
 
-    @Test("Arming is reported without disturbing the last verdict")
+    @Test("Repeating an unchanged enabled state preserves the last verdict")
     func armingIsReportedIndependently() async {
         let authority = CommitmentAuthority(clock: { self.now })
+        await authority.recordFilterConfigurationIsEnabled(true)
         await authority.recordValidation(.passed, at: now)
         await authority.recordFilterConfigurationIsEnabled(true)
 
@@ -199,6 +204,7 @@ struct ActivationValidationGateTests {
         // daemon re-establishes it by running the check.
         let store = DurableCommitmentStore.inMemory()
         let first = CommitmentAuthority(durableState: store, clock: { self.now })
+        await first.recordFilterConfigurationIsEnabled(true)
         await first.recordValidation(.passed, at: now)
         _ = try await first.activate(try request("reddit.com"))
 
@@ -232,7 +238,9 @@ struct ValidateEnforcementXPCTests {
 
         func validate() async -> EnforcementValidation {
             lock.withLock { runs += 1 }
-            await recorder?.recordValidation(validation, at: at)
+            if let recorder {
+                _ = await recorder.recordValidation(validation, at: at, ifCurrent: recorder.validationEpoch)
+            }
             return validation
         }
     }
@@ -252,6 +260,7 @@ struct ValidateEnforcementXPCTests {
         let (harness, validator) = harness(.passed)
         defer { harness.tearDown() }
 
+        await harness.authority.recordFilterConfigurationIsEnabled(true)
         let status = try await harness.client.validateEnforcement()
         #expect(validator.runs == 1)
         #expect(status.readiness.validation == .passed)

@@ -18,21 +18,21 @@ struct DaemonSessionTests {
         DaemonSession(
             authority: authority,
             adopt: adopted,
-            reconnectionInterval: .milliseconds(5),
-            now: { [start] in start }
+            reconnectionInterval: .milliseconds(5)
         )
     }
 
     /// ADR 0014's opening sentence, as one act: opening Retreat announces the
     /// user interface — which is what arms the filter — and validates the
     /// enforcement path.
-    @Test func openingRetreatAnnouncesItselfAndValidatesTheEnforcementPath() async throws {
+    @Test func openingRetreatAnnouncesItselfWithoutCompetingWithSetup() async throws {
         let authority = StubCommitmentAuthorityClient()
         let running = Task { await session(authority: authority).run() }
         defer { running.cancel() }
 
         try await pollUntil { authority.userInterfaceAnnouncements == 1 }
-        try await pollUntil { authority.validationRequests == 1 }
+        try await pollUntil { authority.subscriberCount == 1 }
+        #expect(authority.validationRequests == 0)
     }
 
     @Test func theSessionAdoptsEveryStatusTheDaemonPushes() async throws {
@@ -134,7 +134,7 @@ struct DaemonSessionTests {
     /// same window the activation flow and the daemon's own gate measure
     /// against — a Commitment must never rest on evidence any of them would
     /// call stale.
-    @Test func aStaleVerdictIsReEstablishedOnOpening() async throws {
+    @Test func aStaleVerdictIsLeftToTheReadinessOwner() async throws {
         let stale = start.addingTimeInterval(-EnforcementReadinessReport.maximumValidationAge - 1)
         let authority = StubCommitmentAuthorityClient(
             currentStatus: DaemonStatus(
@@ -150,7 +150,8 @@ struct DaemonSessionTests {
         let running = Task { await session(authority: authority).run() }
         defer { running.cancel() }
 
-        try await pollUntil { authority.validationRequests >= 1 }
+        try await pollUntil { authority.subscriberCount == 1 }
+        #expect(authority.validationRequests == 0)
     }
 
     /// No daemon is installed yet, or it is not running. The session must keep

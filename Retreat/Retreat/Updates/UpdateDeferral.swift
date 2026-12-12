@@ -2,13 +2,7 @@ import Foundation
 import RetreatCore
 import RetreatIPC
 
-/// An update the updater has discovered, downloaded and written to disk,
-/// waiting for permission to replace what is running (ADR 0016, stories 86–87).
-///
-/// Staging is deliberately unconditional. ADR 0016 defers *replacement*, not
-/// discovery or download — an update that could not even be fetched during a
-/// Commitment would only become an update installed in a hurry the moment one
-/// ended, on a Mac that had spent the Commitment out of date.
+/// An interactive download, or a pending download from an earlier build.
 struct StagedUpdate: Hashable, Sendable {
     /// The version as a person reads it — `"1.2"`, not a build number. What
     /// the dialog names.
@@ -19,7 +13,7 @@ struct StagedUpdate: Hashable, Sendable {
     /// opened nothing would be worse than no button.
     let releaseNotesURL: URL?
 
-    init(version: String, releaseNotesURL: URL? = nil) {
+    nonisolated init(version: String, releaseNotesURL: URL? = nil) {
         self.version = version
         self.releaseNotesURL = releaseNotesURL
     }
@@ -72,17 +66,8 @@ enum UpdateDeferralCause: Hashable, Sendable {
     case enforcementStateUnknown
 }
 
-/// ADR 0016, as one pure function.
-///
-/// **This is the whole rule, and it is deliberately somewhere a replacement
-/// cannot avoid.** ``UpdateController`` asks it immediately before the only
-/// call in Retreat that can replace a component, with a status fetched for the
-/// occasion rather than one a surface happened to be holding.
-///
-/// Pure, and therefore askable twice: the controller asks once before it puts
-/// the confirmation on screen and again after it comes back, because a modal
-/// stays open for as long as a person takes to read it and a Commitment can
-/// start in that time.
+/// A prompt requires an idle observation. The final installation also
+/// requires an exclusive daemon reservation after confirmation.
 enum UpdateInstallationGate {
     /// - Parameter status: the daemon's answer, or `nil` when it did not give
     ///   one. `nil` is not "no Commitment"; it is "no answer", and it defers.

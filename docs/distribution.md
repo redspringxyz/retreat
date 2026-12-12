@@ -307,8 +307,9 @@ What the script refuses to guess at, and names when it is missing:
 - a `notarytool` keychain profile (default name `retreat-notary`).
 
 `./Scripts/release.sh --check` runs the preflight alone and builds nothing.
-`--skip-notarize` signs and packages without submitting, for a dry run; it says
-loudly that the result must not ship.
+`--skip-notarize` is a packaging dry run only. macOS can launch the signed app
+and still reject its system extension with code 8, even on the build Mac.
+Use the notarized image for fresh-install tests and distribution.
 
 `Scripts/ship.sh <minor|major|MAJOR.MINOR>` is the whole release as one
 deliberate command: the version bump (committed — versions are two-part;

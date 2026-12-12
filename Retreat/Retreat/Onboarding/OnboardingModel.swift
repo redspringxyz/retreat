@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Observation
 import RetreatCore
 import RetreatIPC
@@ -32,21 +33,6 @@ final class StubLaunchAtLogin: LaunchAtLoginPreference {
     init(launchesAtLogin: Bool = false, loginItemProblem: String? = nil) {
         self.launchesAtLogin = launchesAtLogin
         self.loginItemProblem = loginItemProblem
-    }
-}
-
-/// The dismissal onboarding is handed, so the flow can end itself without
-/// knowing what presented it.
-///
-/// A struct around the closure rather than a bare function parameter: a closure
-/// held in a stored property is escaping by construction, where the parameter of
-/// a function-typed property is not — and the factory that builds a flow has to
-/// hand it something that outlives the call.
-struct OnboardingDismissal {
-    let close: () -> Void
-
-    init(_ close: @escaping () -> Void) {
-        self.close = close
     }
 }
 
@@ -110,6 +96,24 @@ final class OnboardingModel {
     private let launchAtLogin: (any LaunchAtLoginPreference)?
 
     private let onClose: () -> Void
+    private let currentStatus: () -> DaemonStatus?
+    private let completion: UserDefaults?
+    private let log = Logger(subsystem: "com.redspring.Retreat", category: "setup")
+    private(set) var isPresented = false
+    private(set) var isChecking = false
+    private(set) var hasCompletedSetup = false
+    private(set) var hasInspected = false
+    private(set) var idleObstacle: EnforcementTestObstacle?
+    private var checkingGeneration = 0
+    private var lastAttempt: Date?
+    private(set) var isResuming = false
+    private var lifecycle = 0
+    private(set) var reviewingApprovals = false
+    private static let completedKey = "Retreat.didPassSetup"
+
+    static func forgetCompletion(in defaults: UserDefaults) {
+        defaults.removeObject(forKey: completedKey)
+    }
 
     /// How long the "checked just now" beat stays on screen. Injected so a test
     /// can watch it go without waiting for it.
@@ -152,9 +156,14 @@ final class OnboardingModel {
         launchAtLogin: (any LaunchAtLoginPreference)? = nil,
         recheckLinger: Duration = .seconds(6),
         approvedBeat: Duration = .zero,
+        currentStatus: @escaping () -> DaemonStatus? = { nil },
+        completion: UserDefaults? = nil,
         refreshEnforcement: @escaping @MainActor () async -> Void = {},
         onClose: @escaping () -> Void = {}
     ) {
+        self.currentStatus = currentStatus
+        self.completion = completion
+        hasCompletedSetup = completion?.bool(forKey: Self.completedKey) == true
         self.recheckLinger = recheckLinger
         self.approvedBeat = approvedBeat
         self.systemExtension = systemExtension
@@ -170,16 +179,135 @@ final class OnboardingModel {
 
     // MARK: - Entering and resuming
 
-    /// Whether the daemon is currently holding a passing, fresh end-to-end
-    /// validation.
-    ///
-    /// Read off the same ``EnforcementStatus`` the window is gated on rather
-    /// than kept here, so onboarding and the gate cannot disagree about whether
-    /// setup is done (ui-spec §2 principle 6). Anything other than
-    /// `setupIncomplete` means the daemon has proven the path — including the
-    /// Degraded fail-open state, which is ticket 0011's surface to explain and
-    /// not something onboarding should re-run a permission checklist over.
-    var hasProvenEnforcement: Bool { enforcement.status != .setupIncomplete }
+    /// Completion only affects routing. Neither an aged pass (also rendered
+    /// as Idle) nor an unverified status is proof for this check.
+    var hasProvenEnforcement: Bool {
+        guard enforcement.status == .idle, let status = currentStatus() else { return false }
+        return status.compatibility?.isCompatibleWithClient == true
+            && status.readiness.permitsActivation(asOf: .now)
+    }
+
+    /// A network change may trigger a new daemon verdict without a UI
+    /// request. An old cached pass must not erase a newer transport failure.
+    func reconcileReadiness() {
+        guard hasProvenEnforcement, let validated = currentStatus()?.readiness.validatedAt,
+              validated >= (lastAttempt ?? .distantPast) else { return }
+        idleObstacle = nil
+        if step == .enforcementTest, test.obstacle != nil, consent.isGranted, approvals.allAreApproved {
+            test = .passed
+            recordCompletion()
+        }
+    }
+
+    private func recordCompletion() {
+        guard !hasCompletedSetup else { return }
+        hasCompletedSetup = true
+        completion?.set(true, forKey: Self.completedKey)
+    }
+
+    /// Build the report exclusively from enums and numeric metadata. Never
+    /// interpolate the daemon status, underlying errors, paths or user data.
+    var diagnostics: String {
+        let status = currentStatus()
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let revision = status?.statusRevision.map(String.init) ?? "unknown"
+        let provider = systemExtension.installedBuilds.map(SetupDiagnostics.build).joined(separator: ",")
+        let daemon = SetupDiagnostics.build(status?.compatibility?.build ?? "")
+        let app = SetupDiagnostics.build(AboutInfo.current().build)
+        return [
+            "Retreat build=\(app) macOS=\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
+            "step=\(step.rawValue) setupCompleted=\(hasCompletedSetup)",
+            "extension=\(approvals[.systemExtension]) builds=\(provider)",
+            "background=\(approvals[.backgroundItem]) daemon=\(daemon) revision=\(revision)",
+            "filter=\(filterConsent.state) issue=\(String(describing: consentObstacle))",
+            "check=\(test) idleIssue=\(String(describing: idleObstacle))",
+            lastTestDescription,
+        ].joined(separator: "\n")
+    }
+
+    var lastTestDescription: String {
+        guard let report = currentStatus()?.readiness, let validation = report.validation,
+              let date = report.validatedAt else { return "No current test result." }
+        let result: String = switch validation {
+        case .passed: "Test connection blocked"
+        case .failed(.networkUnavailable): "Test offline"
+        case .failed(.connectionNotDropped): "Test connection allowed"
+        case .failed(.extensionNotApproved): "Approval needed"
+        case .failed(.filterNotArmed): "Network filtering unavailable"
+        case .failed(.inconclusive): "Test inconclusive"
+        }
+        return result + " · " + date.formatted(.relative(presentation: .named))
+    }
+
+    var consentObstacle: EnforcementTestObstacle? { filterConsent.obstacle }
+    var isAskingForConsent: Bool { filterConsent.isRequesting }
+
+    func show() {
+        guard !isPresented, enforcement.status.activeCommitment == nil else { return }
+        step = .welcome
+        test = .notRun
+        isPresented = true
+    }
+
+    /// Observe without prompting. A returning user keeps the collection
+    /// through failures. New installs only request permissions in the flow.
+    func reconcileOnLaunch() async {
+        guard !isChecking, !isPresented else { return }
+        isChecking = true
+        defer { isChecking = false }
+        await systemExtension.inspect()
+        guard !Task.isCancelled, !isPresented else { return }
+        applyComponents()
+        hasInspected = true
+        if enforcement.status.activeCommitment != nil { return }
+        if case .expired = enforcement.status { return }
+        if approvals.allAreApproved {
+            await filterConsent.refresh()
+            guard !Task.isCancelled, !isPresented else { return }
+            if enforcement.status.activeCommitment != nil { return }
+            if case .expired = enforcement.status { return }
+            // Migrate users who already passed before completion was
+            // recorded locally. An aged result is never proof for Review.
+            if let status = currentStatus(), status.compatibility?.isCompatibleWithClient == true,
+               status.readiness.validation == .passed, let checked = status.readiness.validatedAt,
+               checked <= .now, filterConsent.state.isGranted {
+                recordCompletion()
+                return
+            }
+        }
+        if !hasCompletedSetup {
+            show()
+        } else if approvals.allAreApproved, filterConsent.state.isGranted,
+            currentStatus()?.readiness.validation == nil {
+            await checkIdle()
+        }
+    }
+
+    func checkAgain() async {
+        guard !isChecking, !isPresented else { return }
+        isChecking = true
+        defer { isChecking = false }
+        await systemExtension.inspect()
+        applyComponents()
+        hasInspected = true
+        guard approvals.allAreApproved else { show(); return }
+        await filterConsent.refresh()
+        guard filterConsent.state.isGranted else {
+            idleObstacle = filterConsent.obstacle
+            if filterConsent.latest != nil, consentObstacle != .incompatibleDaemon { show() }
+            return
+        }
+        await checkIdle()
+    }
+
+    private func checkIdle() async {
+        guard let status = currentStatus(), !status.isActive else { return }
+        lastAttempt = .now
+        let outcome = await enforcementTest.runEnforcementTest()
+        idleObstacle = outcome.state.obstacle
+        if outcome == .passed, hasProvenEnforcement { recordCompletion() }
+        log.info("idleCheck=\(String(describing: outcome), privacy: .public)")
+    }
 
     /// Opens the flow at the step this Mac is actually at.
     ///
@@ -196,18 +324,34 @@ final class OnboardingModel {
     /// Only asked when both components are approved — before that there is no
     /// daemon to ask, and the answer could not be granted anyway.
     func begin() async {
+        lifecycle += 1
+        let token = lifecycle
+        isResuming = true
+        reviewingApprovals = false
+        defer { if lifecycle == token { isResuming = false } }
+        checkingGeneration += 1
+        advanceGeneration += 1
+        step = .welcome
+        test = .notRun
+        await systemExtension.inspect()
+        guard !Task.isCancelled, lifecycle == token else { return }
+        hasInspected = true
         applyComponents()
         if approvals.allAreApproved { await filterConsent.refresh() }
+        guard !Task.isCancelled, lifecycle == token else { return }
+        applyComponents()
         consent = filterConsent.state
         step = OnboardingResumption.step(
             approvals: approvals,
-            consentGranted: consent.isGranted,
-            hasProvenEnforcement: hasProvenEnforcement
+            consentGranted: consent.isGranted
         )
         // A daemon already holding a passing check opens straight onto the
         // ready state — the pass is the daemon's, and re-proving what it
         // already holds would be ceremony.
-        if step == .enforcementTest, hasProvenEnforcement { test = .passed }
+        if step == .enforcementTest, hasProvenEnforcement {
+            test = .passed
+            recordCompletion()
+        }
         if step == .installAndAuthorize {
             requestApprovals()
             requestConsentIfReady()
@@ -223,10 +367,27 @@ final class OnboardingModel {
     /// still live detection in the sense that matters: a row flips because
     /// macOS granted something, not because someone told Retreat they had.
     func watchApprovals(interval: Duration = .seconds(1)) async {
-        while !Task.isCancelled {
-            if approvals.allAreApproved { await filterConsent.refresh() }
-            refreshApprovals()
+        let token = lifecycle
+        var tick = 0
+        while !Task.isCancelled, lifecycle == token {
             try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, lifecycle == token, step != .welcome else { continue }
+            tick += 1
+            // Observe grants and revocations even without a pending delegate.
+            if tick % 3 == 0, systemExtension.approval == .waiting
+                || systemExtension.approval == .approved
+                || systemExtension.approval == .needsRecovery(.notAllowed) {
+                await systemExtension.inspect()
+            }
+            if approvals.allAreApproved, !test.isRunning { await filterConsent.refresh() }
+            guard !Task.isCancelled, lifecycle == token else { return }
+            refreshApprovals()
+            if step == .enforcementTest, !test.isRunning {
+                reconcileReadiness()
+                if test.didPass, enforcement.status != .idle {
+                    test = .didNotPass(.inconclusive)
+                }
+            }
         }
     }
 
@@ -248,8 +409,11 @@ final class OnboardingModel {
         // macOS answers on its own queue, so the hop to the main actor is the
         // observer's job. Weakly held: onboarding is closed and released while
         // an activation request can still be outstanding.
-        systemExtension.observeApproval { [weak self] approval in
-            Task { @MainActor [weak self] in self?.apply(approval, to: .systemExtension) }
+        systemExtension.observeApproval { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isResuming else { return }
+                self.apply(self.systemExtension.approval, to: .systemExtension)
+            }
         }
     }
 
@@ -264,6 +428,7 @@ final class OnboardingModel {
     private func apply(_ approval: PrivilegedComponentApproval, to component: PrivilegedComponent) {
         guard approvals[component] != approval else { return }
         approvals[component] = approval
+        log.info("component=\(component.rawValue, privacy: .public) state=\(String(describing: approval), privacy: .public)")
         retireRecheckIfItsPanelIsGone()
 
         if approvals.allAreApproved {
@@ -278,8 +443,7 @@ final class OnboardingModel {
             if step > .installAndAuthorize {
                 step = .installAndAuthorize
                 test = .notRun
-                hasRequestedApprovals = false
-                requestApprovals()
+                checkingGeneration += 1
             }
         }
     }
@@ -296,27 +460,18 @@ final class OnboardingModel {
         guard consent != state else { return }
         let wasGranted = consent.isGranted
         consent = state
+        log.info("consent=\(String(describing: state), privacy: .public)")
 
         if state.isGranted {
             if step == .installAndAuthorize, approvals.allAreApproved {
                 advanceAfterApprovedBeat()
-            }
-            // The save completing is what a test stuck on "didn't switch on"
-            // was waiting for, so it re-runs itself rather than asking for a
-            // press of Try Again (the fresh-install failure every walkthrough
-            // hit). Only that obstacle: the save's completion is evidence
-            // about arming, and re-running on it for any other cause would be
-            // a retry nothing new justifies.
-            if step == .enforcementTest, test.obstacle == .filterNotArmed {
-                Task { @MainActor [weak self] in await self?.runEnforcementTest() }
             }
         } else if wasGranted {
             advanceGeneration += 1
             if step > .installAndAuthorize {
                 step = .installAndAuthorize
                 test = .notRun
-                hasRequestedApprovals = false
-                requestApprovals()
+                checkingGeneration += 1
                 requestConsentIfReady()
             }
         }
@@ -365,7 +520,7 @@ final class OnboardingModel {
     // MARK: - Step 1 · Welcome
 
     func continueFromWelcome() {
-        guard step == .welcome else { return }
+        guard step == .welcome, !isResuming else { return }
         step = .installAndAuthorize
         requestApprovals()
     }
@@ -375,11 +530,19 @@ final class OnboardingModel {
     /// Asks macOS for both approvals. Safe to call again: an activation request
     /// for an already-active extension is a no-op, and registration is skipped
     /// when the daemon is already registered.
-    func requestApprovals() {
-        guard !hasRequestedApprovals else { return }
+    func requestApprovals(retrying: Bool = false) {
+        guard !hasRequestedApprovals || retrying else { return }
         hasRequestedApprovals = true
-        systemExtension.requestApproval()
-        backgroundItem.requestApproval()
+        let background = backgroundItem.approval
+        if background == .notRequested || background == .needsRecovery(.registrationNotFound)
+            || (retrying && background.obstacle != nil) {
+            backgroundItem.requestApproval()
+        }
+        let provider = systemExtension.approval
+        if provider == .notRequested || provider == .needsRecovery(.differentBuild)
+            || (retrying && provider.obstacle != nil && provider.obstacle != .restartRequired) {
+            systemExtension.requestApproval()
+        }
         refreshApprovals()
     }
 
@@ -388,7 +551,7 @@ final class OnboardingModel {
     }
 
     /// The third row: where macOS's filter-content consent stands.
-    var consentRow: FilterConsentRow { FilterConsentRow(state: consent) }
+    var consentRow: FilterConsentRow { FilterConsentRow(state: consent, obstacle: consentObstacle) }
 
     /// Whether the help disclosure offers the consent re-ask — only while the
     /// consent is the one thing the step is waiting on, which is the only time
@@ -450,8 +613,7 @@ final class OnboardingModel {
         // anything: it is what the beat is about, and what decides how long the
         // beat has left.
         let panel = recovery
-        hasRequestedApprovals = false
-        requestApprovals()
+        requestApprovals(retrying: true)
         acknowledgeRecheck(changed: approvals != before, on: panel)
     }
 
@@ -514,20 +676,44 @@ final class OnboardingModel {
     /// offers besides going back to the approvals (ADR 0014: retry, never skip).
     func runEnforcementTest() async {
         guard step == .enforcementTest, !test.isRunning else { return }
+        guard approvals.allAreApproved, consent.isGranted else { return }
+        checkingGeneration += 1
+        let token = checkingGeneration
         test = .running
+        lastAttempt = .now
         let outcome = await enforcementTest.runEnforcementTest()
-        test = outcome.state
+        guard token == checkingGeneration, step == .enforcementTest else { return }
+        refreshApprovals()
+        guard token == checkingGeneration, step == .enforcementTest else { return }
+        log.info("setupCheck=\(String(describing: outcome), privacy: .public)")
 
         // A pass belongs to the daemon's readiness, not to this flow. Asking
         // the window's subscription for a fresh answer is how the setup gate
         // lifts — this model has no way to lift it directly, which is the point.
-        if test.didPass { await refreshEnforcement() }
+        if outcome == .passed {
+            await refreshEnforcement()
+            guard token == checkingGeneration else { return }
+            guard hasProvenEnforcement else {
+                test = .didNotPass(.inconclusive)
+                return
+            }
+            recordCompletion()
+        }
+        test = outcome.state
     }
 
-    /// Back to the checklist from a did-not-pass whose cause is an approval.
-    /// Not a way *past* the step — the test still has to pass.
+    /// The user can return from a manual inspection of already-approved
+    /// components even when there was no transition to advance the step.
+    func continueToTest() {
+        guard isShowingAllApproved else { return }
+        reviewingApprovals = false
+        step = .enforcementTest
+    }
+
     func reviewApprovals() {
         guard step == .enforcementTest else { return }
+        checkingGeneration += 1
+        reviewingApprovals = true
         step = .installAndAuthorize
         test = .notRun
         // Returning by hand is not the both-approved moment: no scheduled
@@ -542,7 +728,10 @@ final class OnboardingModel {
     }
 
     /// The one gate between the test and the rest of the product.
-    var canFinish: Bool { step == .enforcementTest && test.didPass }
+    var canFinish: Bool {
+        step == .enforcementTest && test.didPass && approvals.allAreApproved && consent.isGranted
+            && enforcement.status == .idle
+    }
 
     // MARK: - Ready
 
@@ -566,7 +755,7 @@ final class OnboardingModel {
     /// holding one — the ready state is the passed test, not a separate step.
     func finish() {
         guard canFinish else { return }
-        onClose()
+        close()
     }
 
     // MARK: - Leaving
@@ -577,6 +766,12 @@ final class OnboardingModel {
     /// and reopening resumes from what is true then. Refusing to let someone
     /// close a window would be a different product.
     func close() {
+        lifecycle += 1
+        isResuming = false
+        checkingGeneration += 1
+        advanceGeneration += 1
+        isPresented = false
+        step = .welcome
         onClose()
     }
 }

@@ -13,6 +13,7 @@ public final class FlowClassifier: @unchecked Sendable {
     private let lock = NSLock()
 
     private var matcher: DomainMatcher
+    private var scopeMatcher: DomainMatcher
     private var isEnforcing: Bool
     private var associations: NameAddressAssociations
     private var counters: FilterCounters
@@ -26,20 +27,25 @@ public final class FlowClassifier: @unchecked Sendable {
     /// ordinary moment of a Commitment's life, which is why the hot path pays
     /// only an optional check for it.
     private var probe: ValidationProbe?
+    private var probeDeadline: TimeInterval?
+    private var scopeDeadline: TimeInterval?
+    private var revision: UInt64?
+    private let continuousSeconds: @Sendable () -> TimeInterval
 
     public init(
         directive: EnforcementDirective? = nil,
         associationLimits: NameAddressAssociations.Limits = .init(),
-        now: Date = Date()
+        now: Date = Date(),
+        continuousSeconds: @escaping @Sendable () -> TimeInterval = { BootClock.continuousSeconds }
     ) {
-        self.scopeDomains = directive?.scope?.domains ?? []
-        self.probe = directive?.validation
-        self.matcher = DomainMatcher(domains: directive?.enforcedDomains(at: now) ?? [])
-        self.isEnforcing = directive?.isEnforcing(at: now) ?? false
+        self.continuousSeconds = continuousSeconds
+        self.scopeDomains = []
+        self.matcher = DomainMatcher(domains: [])
+        self.scopeMatcher = matcher
+        self.isEnforcing = false
         self.associations = NameAddressAssociations(limits: associationLimits)
-        var counters = FilterCounters()
-        counters.scopeGeneration = directive?.generation ?? 0
-        self.counters = counters
+        self.counters = FilterCounters()
+        if let directive { adopt(directive, now: now) }
     }
 
     // MARK: - Scope
@@ -52,25 +58,50 @@ public final class FlowClassifier: @unchecked Sendable {
     /// memory of the traffic it saw while it had something.
     public func adopt(_ directive: EnforcementDirective, now: Date = Date()) {
         lock.withLock {
+            let publication = directive.publication
+            if let revision, (publication?.revision ?? 0) <= revision { return }
+            revision = publication?.revision
+            let seconds = continuousSeconds()
             scopeDomains = directive.scope?.domains ?? []
+            scopeDeadline = directive.scope.map { _ in
+                publication?.scopeDeadline(bootID: BootClock.bootID, now: seconds)
+                    ?? (seconds + 24 * 3600)
+            }
             probe = directive.validation
+            probeDeadline = probe.map { _ in
+                (publication?.publishedContinuousSeconds ?? seconds)
+                    + ValidationProbe.maximumDuration
+            }
             counters.scopeGeneration = directive.generation
-            rebuildLocked(at: now)
+            rebuildLocked(at: now, seconds: seconds)
         }
     }
 
-    /// Rebuilds the matcher from the Scope plus any live validation probe,
-    /// dropping a probe whose window has closed.
-    ///
-    /// Called on every adoption and, cheaply, whenever a probe is outstanding —
-    /// which is why the expiry needs no timer and no daemon. A daemon killed
-    /// mid-check therefore cannot leave the provider enforcing a diagnostic
-    /// domain.
-    private func rebuildLocked(at now: Date) {
-        if let probe, probe.hasExpired(at: now) { self.probe = nil }
+    /// Only deadline crossings mutate the matcher between publications.
+    private func expireLocked(at now: Date) {
+        guard probe != nil || scopeDeadline != nil else { return }
+        let seconds = continuousSeconds()
+        if seconds >= (scopeDeadline ?? .infinity) || seconds >= (probeDeadline ?? .infinity)
+            || probe?.hasExpired(at: now) == true
+        {
+            rebuildLocked(at: now, seconds: seconds)
+        }
+    }
+
+    private func rebuildLocked(at now: Date, seconds: TimeInterval) {
+        if let scopeDeadline, seconds >= scopeDeadline {
+            self.scopeDeadline = nil
+            scopeDomains.removeAll()
+            counters.scopeGeneration = 0
+        }
+        if probe?.hasExpired(at: now) == true || seconds >= (probeDeadline ?? .infinity) {
+            probe = nil
+            probeDeadline = nil
+        }
         var domains = scopeDomains
         if let probe { domains.insert(probe.domain) }
         matcher = DomainMatcher(domains: domains)
+        scopeMatcher = probe == nil ? matcher : DomainMatcher(domains: scopeDomains)
         isEnforcing = !domains.isEmpty
 
         // A filter with nothing to enforce keeps no memory of the traffic it
@@ -99,7 +130,10 @@ public final class FlowClassifier: @unchecked Sendable {
             // A flow that names its own destination is the filter's only
             // source of associations: it is direct observation of this Mac's
             // own traffic, not a DNS record the filter went looking for.
-            if let hostname = evidence.remoteHostname, let address = evidence.remoteAddress {
+            expireLocked(at: now)
+            if isEnforcing, let hostname = evidence.remoteHostname,
+                let address = evidence.remoteAddress
+            {
                 associations.record(hostname: hostname, address: address, now: now)
                 counters.associationsRecorded += 1
                 counters.associatedAddressCount = associations.addressCount
@@ -150,6 +184,7 @@ public final class FlowClassifier: @unchecked Sendable {
         now: Date = Date()
     ) -> FlowClassification {
         lock.withLock {
+            expireLocked(at: now)
             let classification = classifyLocked(evidence, now: now)
 
             switch classification.disposition {
@@ -186,12 +221,11 @@ public final class FlowClassifier: @unchecked Sendable {
     // MARK: - Plumbing
 
     private func classifyLocked(_ evidence: FlowEvidence, now: Date) -> FlowClassification {
-        // One optional check in the overwhelmingly common case, where no
-        // validation probe is outstanding.
-        if probe != nil { rebuildLocked(at: now) }
         return EvidenceBoundedPolicy.classify(
             evidence,
-            matcher: matcher,
+            // A diagnostic drop must be attributable to the synthetic name.
+            // Never use a probe to block a nameless flow on shared hosting.
+            matcher: evidence.remoteHostname == nil ? scopeMatcher : matcher,
             associations: associations,
             scopeIsEnforcing: isEnforcing,
             now: now

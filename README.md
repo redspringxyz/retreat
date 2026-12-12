@@ -1,11 +1,10 @@
 # Retreat
 
-Retreat makes distracting websites unavailable on your Mac for a period you
-choose. You pick Websites (or Groups of them) and a duration up to 24 hours;
-Retreat blocks them system-wide, in every browser and every app, until the
-End Time. Once a **Commitment** starts, it can only be made stricter: more
-Websites, more time, never less, and never ended early, even by the person
-who set it up.
+Choose websites or groups and a duration of up to 24 hours. Retreat uses
+the macOS content filter to block new connections it can associate with
+those domains across apps. Cached pages, existing connections and traffic
+that hides the hostname can still get through. During a **Commitment** you
+can add websites or time. Retreat has no control to end it early.
 
 - macOS 15 or later
 - MIT licensed
@@ -56,21 +55,24 @@ cd RetreatCore && swift test
 
 ### Toolchain gotchas
 
-- CI's Xcode ignores `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`. Every
-  UI-target type and test suite states `@MainActor` explicitly. Reproduce
-  CI's view locally with `SWIFT_DEFAULT_ACTOR_ISOLATION=nonisolated`.
-- That setting belongs on the `Retreat` **and** `RetreatTests` targets, and
-  both carry it. If the default isolation reaches only one of them, the build
-  links clean and the test host crashes at runtime with every unfinished test
-  reported failed at 0.000 seconds. The same seam is why
-  `DaemonEnforcementReadinessChecker` states `nonisolated`.
+- CI runs on macOS 15 with Xcode 26.3 and macOS 26 with Xcode 26.6.
+  Both jobs run package and hosted tests, then build the universal Release
+  configuration with complete Swift concurrency diagnostics. Check the
+  [macOS 15 image](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md)
+  and [macOS 26 image](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md)
+  when updating Xcode pins.
+- The app and hosted test targets use matching main actor isolation.
 - swift-testing on this toolchain can mis-evaluate `#expect` through optional
   chaining; unwrap with `try #require` first.
-- The app entry point is `main.swift` (no `@main`), and unit tests run under
-  a bare `TestHostApp`, so nothing automated exercises the composed scene
-  graph. Launch the app after composition changes.
+- Hosted tests use a bare `TestHostApp`. Run `RetreatUITests` on an isolated
+  windowed test account. The debug-only `-UITestScenery` fixture uses a
+  temporary collection and fake approvals. `-UITestOfflineSetup` adds a failed
+  network check followed by a successful retry.
+- See the [reliability review](docs/research/reliability-review.md),
+  [diagnostic checks](docs/enforcement/validation.md) and
+  [update walkthrough](docs/design/updates.md) for signed testing.
 
-## Contributing
+## Contributing## Contributing
 
 Branch, open a PR, keep CI green, and get a review. Update PR branches by
 rebasing onto `main`; no merge commits.

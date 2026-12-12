@@ -50,6 +50,11 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle(SettingsCopy.loadWebsiteIcons, isOn: $model.loadsWebsiteIcons)
+                note(SettingsCopy.iconsNote)
+            }
+
+            Section {
                 Toggle(SettingsCopy.checkForUpdates, isOn: $model.checksForUpdatesAutomatically)
                 // ADR 0016 in one line. Ticket 0015 owns everything that
                 // happens after the check.

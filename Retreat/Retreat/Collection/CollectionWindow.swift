@@ -112,6 +112,7 @@ struct CollectionWindow: View {
                     prompt: Text("Add a website — reddit.com, or paste a link")
                 )
                 .paletteField()
+                .accessibilityIdentifier("collection.addWebsite")
                 .onSubmit(viewModel.submitDraftWebsite)
                 // The subdomain question — the only add that asks — anchors to
                 // the field it came from. Staged for the reason given above
@@ -164,6 +165,9 @@ struct CollectionWindow: View {
         HStack(spacing: 12) {
             Text(viewModel.collectionSummary)
                 .foregroundStyle(.secondary)
+            if viewModel.isSaving {
+                ProgressView().controlSize(.mini).accessibilityLabel("Saving changes")
+            }
             Spacer()
             if let hint = viewModel.collectionEditHint {
                 Text(hint)

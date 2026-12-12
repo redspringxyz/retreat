@@ -103,4 +103,15 @@ public protocol FilterConfiguring: Sendable {
     /// (ui-spec §6 step 3) rather than showing up as a mysterious connection
     /// failure.
     func inspect() async throws -> FilterPathReadiness
+
+    /// Preference changes can originate in System Settings or our own saves.
+    func changes() -> AsyncStream<Void>
+}
+
+extension FilterConfiguring {
+    public func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+}
+
+public enum FilterConfigurationError: Error, Sendable {
+    case permissionDenied
 }

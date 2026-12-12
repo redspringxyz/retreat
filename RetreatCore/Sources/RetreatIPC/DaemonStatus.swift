@@ -1,6 +1,34 @@
 import Foundation
 import RetreatCore
 
+/// Optional on the wire so an older daemon can still answer a status request.
+/// New operations require an advertised capability before they can be sent.
+public struct DaemonCompatibility: Hashable, Sendable, Codable {
+    public let minimumProtocolVersion: Int
+    public let maximumProtocolVersion: Int
+    public let schemaVersion: Int
+    public let build: String
+    public let capabilities: Set<String>
+
+    public var isCompatibleWithClient: Bool {
+        minimumProtocolVersion <= 2 && maximumProtocolVersion >= 2 && schemaVersion == 2
+    }
+
+    public init(
+        minimumProtocolVersion: Int = 1,
+        maximumProtocolVersion: Int = 2,
+        schemaVersion: Int = 2,
+        build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+        capabilities: Set<String> = ["commandID", "maintenance"]
+    ) {
+        self.minimumProtocolVersion = minimumProtocolVersion
+        self.maximumProtocolVersion = maximumProtocolVersion
+        self.schemaVersion = schemaVersion
+        self.build = build
+        self.capabilities = capabilities
+    }
+}
+
 /// Everything a presentation surface needs to render one consistent truth
 /// about the active Commitment (ADR 0006, 0013): the daemon's whole answer to
 /// "what is happening right now?".
@@ -42,16 +70,30 @@ public struct DaemonStatus: Hashable, Sendable, Codable {
     /// direction.
     public let readiness: EnforcementReadinessReport
 
+    /// Revisions order replies and pushes from a single daemon process.
+    public let daemonInstanceID: UUID?
+    public let statusRevision: UInt64?
+    public let lastCommandID: UUID?
+    public let compatibility: DaemonCompatibility?
+
     public init(
         observedAt: Date,
         commitment: CommitmentStatus,
         enforcement: EnforcementHealthStatus = .healthy,
-        readiness: EnforcementReadinessReport = EnforcementReadinessReport()
+        readiness: EnforcementReadinessReport = EnforcementReadinessReport(),
+        daemonInstanceID: UUID? = nil,
+        statusRevision: UInt64? = nil,
+        lastCommandID: UUID? = nil,
+        compatibility: DaemonCompatibility? = nil
     ) {
         self.observedAt = observedAt
         self.commitment = commitment
         self.enforcement = enforcement
         self.readiness = readiness
+        self.daemonInstanceID = daemonInstanceID
+        self.statusRevision = statusRevision
+        self.lastCommandID = lastCommandID
+        self.compatibility = compatibility
     }
 
     public var isActive: Bool {
@@ -59,7 +101,7 @@ public struct DaemonStatus: Hashable, Sendable, Codable {
         return false
     }
 
-    /// Decoded tolerantly for ``readiness`` alone.
+    /// Decode older responses without readiness or protocol metadata.
     ///
     /// The daemon outlives the app across an update (ADR 0016 defers the
     /// install, not the daemon), so a running daemon can be answering a client
@@ -71,6 +113,10 @@ public struct DaemonStatus: Hashable, Sendable, Codable {
         observedAt = try container.decode(Date.self, forKey: .observedAt)
         commitment = try container.decode(CommitmentStatus.self, forKey: .commitment)
         enforcement = try container.decode(EnforcementHealthStatus.self, forKey: .enforcement)
+        daemonInstanceID = try container.decodeIfPresent(UUID.self, forKey: .daemonInstanceID)
+        statusRevision = try container.decodeIfPresent(UInt64.self, forKey: .statusRevision)
+        lastCommandID = try container.decodeIfPresent(UUID.self, forKey: .lastCommandID)
+        compatibility = try container.decodeIfPresent(DaemonCompatibility.self, forKey: .compatibility)
         readiness =
             try container.decodeIfPresent(EnforcementReadinessReport.self, forKey: .readiness)
             ?? EnforcementReadinessReport()
@@ -96,8 +142,12 @@ public enum CommitmentStatus: Hashable, Sendable, Codable {
 
 /// The inspectable state of the one active Commitment.
 public struct ActiveCommitmentStatus: Hashable, Sendable, Codable {
-    /// The original activation instant. The 24-hour boundary is anchored here
-    /// forever, whatever extensions happen later.
+    /// The expiry belongs to this boot's continuous counter, including system sleep.
+    public let commitmentID: UUID?
+    public let bootID: String?
+    public let expiryContinuousSeconds: TimeInterval?
+
+    /// The original activation instant.
     public let activatedAt: Date
 
     /// The current Scope generation; incremented by each strengthening.
@@ -115,7 +165,7 @@ public struct ActiveCommitmentStatus: Hashable, Sendable, Codable {
     /// can move later (ADR 0015).
     public let projectedEndTime: ProjectedEndTime
 
-    /// The latest End Time any extension may reach: original activation + 24h.
+    /// The latest End Time projected from the unused 24-hour running-time budget.
     /// Surfaced so the UI can show the boundary, and say *why* extension is
     /// unavailable once it is reached, rather than hiding the control.
     public let latestPermittedEndTime: Date
@@ -131,7 +181,10 @@ public struct ActiveCommitmentStatus: Hashable, Sendable, Codable {
         remainingDuration: TimeInterval,
         projectedEndTime: ProjectedEndTime,
         latestPermittedEndTime: Date,
-        health: CommitmentHealth
+        health: CommitmentHealth,
+        commitmentID: UUID? = nil,
+        bootID: String? = nil,
+        expiryContinuousSeconds: TimeInterval? = nil
     ) {
         self.activatedAt = activatedAt
         self.scopeGeneration = scopeGeneration
@@ -140,6 +193,9 @@ public struct ActiveCommitmentStatus: Hashable, Sendable, Codable {
         self.projectedEndTime = projectedEndTime
         self.latestPermittedEndTime = latestPermittedEndTime
         self.health = health
+        self.commitmentID = commitmentID
+        self.bootID = bootID
+        self.expiryContinuousSeconds = expiryContinuousSeconds
     }
 
     /// Whether the End Time already sits at the 24-hour boundary, so no

@@ -106,14 +106,30 @@ func validateEnforcementThenExit() -> Never {
 /// daemon is not running, from the root-owned durable record it left behind —
 /// so stopping the daemon first is not a way to get permission.
 ///
-/// Exit codes: `0` removed, `3` refused, `4` permitted but something is still
-/// there, `77` not run as root.
+/// Exit codes: `0` removed, `3` refused, `4` incomplete, `64` invalid arguments,
+/// `77` not run as root.
 func uninstallThenExit() -> Never {
     guard geteuid() == 0 else {
         FileHandle.standardError.write(
             Data("Retreat's uninstaller needs root — re-run it with sudo.\n".utf8)
         )
         exit(77)
+    }
+
+    // The in-app flow hands off its lease after unregistering the daemon.
+    // A standalone invocation must acquire its own if the service is live.
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    let reservationID: UUID
+    if arguments == ["--uninstall"] {
+        reservationID = UUID()
+    } else if arguments.count == 3, arguments.prefix(2) == ["--uninstall", "--reservation"],
+        let id = UUID(uuidString: arguments[2])
+    {
+        reservationID = id
+    } else {
+        FileHandle.standardError.write(
+            Data("Usage: RetreatDaemon --uninstall [--reservation UUID]\n".utf8))
+        exit(64)
     }
 
     // Deliberately impatient (``DaemonCallDeadlines/uninstaller``, two seconds).
@@ -144,12 +160,23 @@ func uninstallThenExit() -> Never {
         // record still has to say so, and it refuses when it cannot be read.
         let ruling: UninstallRuling
         if let status = try? await client.status() {
-            ruling = UninstallGate.ruling(for: status)
+            let gate = UninstallGate.ruling(for: status)
+            if case .mayUninstall = gate,
+                (try? await client.maintenance(.reserve(reservationID))) == nil
+            {
+                ruling = .refused(.enforcementStateUnknown)
+            } else {
+                ruling = gate
+            }
         } else {
-            ruling = PrivilegedUninstall.rulingFromDurableState()
+            ruling = PrivilegedUninstall.rulingFromDurableState(reservationID: reservationID)
         }
 
-        let report = PrivilegedUninstall().perform(given: ruling)
+        let report = PrivilegedUninstall().perform(given: ruling, reservationID: reservationID)
+        if report.wasRefused, !report.steps.isEmpty {
+            print("Background protection stopped, but its records changed. Nothing was deleted. Start Retreat to restore protection.")
+            exit(report.exitCode)
+        }
 
         switch report.refusal {
         case .commitmentActive(let endsAt):
@@ -165,19 +192,19 @@ func uninstallThenExit() -> Never {
         case .enforcementStateUnknown:
             print(
                 """
-                Retreat can’t tell whether a Commitment is active, so it has removed nothing. \
-                Start Retreat, let it reach the daemon, and try again.
+                Retreat can’t confirm it is safe to uninstall. Nothing was removed. \
+                Wait for any update to finish, then start Retreat and try again.
                 """
             )
         case nil:
-            // Best effort, and said out loud either way: removing the filter
-            // configuration needs the Network Extension entitlement, which a
-            // root process signed without it is refused for — observed
-            // 2026-07-26 as a permission denied here (issue #73). Since issue
-            // #82 the daemon ships inside an app-like wrapper carrying a
-            // provisioning profile that authorizes the entitlement; whether that
-            // makes this call succeed is the maintainer's observation to record.
-            // See docs/distribution.md § "The daemon's restricted entitlement".
+            guard report.isComplete else {
+                for step in report.steps {
+                    if case .failed(let reason) = step.outcome {
+                        print("Could not remove \(step.item) — \(reason)")
+                    }
+                }
+                exit(report.exitCode)
+            }
             do {
                 try await NEFilterManagerConfiguration().removeFromPreferences()
                 print("Removed Retreat’s content filter configuration.")
@@ -188,6 +215,7 @@ func uninstallThenExit() -> Never {
                     If System Settings ▸ Network ▸ Filters still lists Retreat, remove it there.
                     """
                 )
+                exit(4)
             }
 
             for step in report.steps {
@@ -272,53 +300,7 @@ let validator = EnforcementValidator(
 // `UserNotificationPoster` for the full note, including what that costs.
 let health = EnforcementHealthCoordinator(authority: authority, verifier: validator)
 
-// Wired back the other way too, so a durable write that fails while a Commitment
-// is running — or a filter configuration that will not arm — becomes a Degraded
-// status with recovery retrying, rather than a record that quietly stopped being
-// written.
-Task {
-    await authority.setFaultReporter(health)
-    await filterCoordinator.setFaultReporter(health)
-}
-
-// The daemon's clock, and the only thing that consumes a Commitment's remaining
-// duration (ADR 0015). Its defaults are the production choices: the sleep-aware
-// `mach_continuous_time()` counter, the real wall clock — used only to render the
-// projected End Time — and the macOS clock/time-zone notifications. A restarted
-// daemon resumes from the durable checkpoint above, never from a wall-clock
-// delta, so a favourable clock change cannot advance expiry (story 45).
-//
-// Started on a Task because the metronome is actor-isolated; there is no matching
-// `stop()` here on purpose — the daemon measures for as long as it exists, and
-// stopping the clock is not a way to end a Commitment.
 let commitmentClock = CommitmentClock(authority: authority)
-Task { await commitmentClock.start() }
-
-// Restore enforcement *before* the Mach service starts answering. The
-// acceptance criterion is an ordering one — a restart must not report a healthy
-// Commitment before its Scope is back in force — and ordering is easiest to get
-// right when it is written down as ordering. Only the two cheap, local steps are
-// waited on: recovering the record and publishing the Scope. Arming the filter
-// configuration is not, because `NEFilterManager` completes on the main queue,
-// and blocking main until it finished would be a deadlock rather than a
-// guarantee; the daemon's own status stays honest in the meantime, since health
-// only reaches healthy once restoration has settled.
-//
-// The wait is bounded. A root daemon that never answers XPC is worse than one
-// that answers a moment early: the status it would give is truthful either way,
-// because the authority reports Degraded for any state it has not put back in
-// force, so the deadline costs honesty nothing and buys a daemon that always
-// comes up.
-let enforcementRestored = DispatchSemaphore(value: 0)
-Task {
-    await filterCoordinator.publishCurrentScope()
-    await health.restoreEnforcement()
-    await health.start()
-    enforcementRestored.signal()
-    // Arming happens after the wait is released, never inside it.
-    await filterCoordinator.start()
-}
-_ = enforcementRestored.wait(timeout: .now() + .seconds(10))
 
 // How the daemon knows a Retreat presentation process is running (ADR 0014,
 // ticket 0014). A main window or menu bar announces itself once on its XPC
@@ -335,7 +317,7 @@ let userInterfacePresence = UserInterfacePresence(reporting: filterCoordinator)
 let service = DaemonXPCService(
     authority: authority,
     codeSigningRequirement: clientRequirement,
-    validator: validator,
+    validator: health,
     userInterfacePresence: userInterfacePresence,
     // The onboarding nudge: the app observes the system-extension approval
     // land and asks for arming right then, so the first save — and macOS's
@@ -343,4 +325,31 @@ let service = DaemonXPCService(
     // rather than inside the enforcement test.
     filterArming: filterCoordinator
 )
-service.listenForever()
+// Keep the main queue available for NEFilterManager completions. A restored
+// Commitment stays unverified until the challenge finishes. The listener
+// ordinarily starts after preference readback. If macOS stalls, answer with
+// the unverified status so callers can still see what was saved.
+let listener = service.makeListener()
+private var isListening = false
+Task {
+    await authority.setFaultReporter(health)
+    await filterCoordinator.setFaultReporter(health)
+    await commitmentClock.start()
+    await health.restoreEnforcement()
+    await health.start()
+    let fallback = Task { @MainActor in
+        do { try await Task.sleep(for: .seconds(4)) } catch { return }
+        guard !Task.isCancelled else { return }
+        resumeListener()
+    }
+    await filterCoordinator.start()
+    fallback.cancel()
+    await MainActor.run { resumeListener() }
+    await health.verifyCurrentPublication()
+}
+@MainActor private func resumeListener() {
+    guard !isListening else { return }
+    isListening = true
+    listener.resume()
+}
+dispatchMain()

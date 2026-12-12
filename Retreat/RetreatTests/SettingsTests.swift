@@ -23,8 +23,7 @@ struct SettingsTests {
     ) -> SettingsModel {
         let loginItem = loginItem ?? StubLoginItem()
         let updates = updates ?? StubUpdateChecks()
-        return
-        SettingsModel(
+        return SettingsModel(
             store: CollectionStore(directory: directory ?? self.directory()),
             loginItem: loginItem,
             updateChecks: updates
@@ -258,8 +257,14 @@ struct SettingsTests {
         #expect(!AboutInfo.current().build.isEmpty)
     }
 
-    /// The resistance boundary's permanent home (ADR 0001): stated in full
-    /// here, so the setup welcome can keep it to one clause.
+    @Test func remoteIconsRequireOptIn() {
+        let location = directory()
+        let settings = model(directory: location)
+        #expect(!settings.loadsWebsiteIcons)
+        settings.loadsWebsiteIcons = true
+        #expect(model(directory: location).loadsWebsiteIcons)
+    }
+
     @Test func aboutCarriesTheFullResistanceBoundary() {
         let boundary = SettingsCopy.resistanceBoundary
 

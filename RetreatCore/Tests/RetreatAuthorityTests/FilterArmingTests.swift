@@ -14,6 +14,7 @@ final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable
     private let lock = NSLock()
     private var storage: [FilterArmingState] = []
     private var failuresRemaining = 0
+    private var enabled = false
 
     /// What ``inspect()`` reports, or `nil` to report whatever `apply` was last
     /// asked for — the ordinary case, where the system does what it was told.
@@ -42,6 +43,7 @@ final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable
                 failuresRemaining -= 1
                 throw Refusal()
             }
+            enabled = state == .armed
         }
     }
 
@@ -51,7 +53,7 @@ final class RecordingFilterConfiguration: FilterConfiguring, @unchecked Sendable
         return lock.withLock {
             FilterPathReadiness(
                 extensionIsApproved: true,
-                filterConfigurationIsEnabled: storage.last == .armed
+                filterConfigurationIsEnabled: enabled
             )
         }
     }
@@ -133,7 +135,7 @@ struct FilterArmingCoordinatorTests {
         await coordinator.start()
 
         #expect(directives.publishedDirectives.map(\.generation) == [0])
-        #expect(configuration.calls == [.disarmed])
+        #expect(configuration.calls.isEmpty)
         #expect(await coordinator.armingState == .disarmed)
     }
 
@@ -146,7 +148,8 @@ struct FilterArmingCoordinatorTests {
             authority: authority, configuration: configuration, directives: directives)
         await coordinator.start()
 
-        _ = try await authority.activate(try request("reddit.com", "youtube.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com", "youtube.com"))
+        await waitUntil { (try? directives.load())?.generation == 1 }
 
         let published = try #require(try directives.load())
         #expect(published.generation == 1)
@@ -154,13 +157,11 @@ struct FilterArmingCoordinatorTests {
         #expect(published.isEnforcing(at: published.publishedAt))
 
         await waitUntil { await coordinator.armingState == .armed }
-        #expect(configuration.calls == [.disarmed, .armed])
+        #expect(configuration.calls == [.armed])
     }
 
-    /// Story 52's ordering requirement, from the daemon's side: the Scope must
-    /// be delivered before the Commitment is reported active, not after.
-    @Test("The Scope is published before activation returns to the client")
-    func scopeIsPublishedBeforeActivationIsAcknowledged() async throws {
+    @Test("The durable activation remains unverified until publication and a check")
+    func activationIsUnverifiedWhilePublishing() async throws {
         let authority = CommitmentAuthority(clock: { self.activation })
         let directives = InMemoryEnforcementDirectiveStore()
         let coordinator = coordinator(
@@ -170,10 +171,10 @@ struct FilterArmingCoordinatorTests {
         )
         await coordinator.start()
 
-        let status = try await authority.activate(try request("reddit.com"))
+        let status = try await authority.activateForTesting(try request("reddit.com"))
 
-        // Read synchronously right after `activate` returns: no waiting, no
-        // polling. If publication were asynchronous this would still be idle.
+        #expect(status.enforcement == .degraded(.pathUnverified))
+        await waitUntil { (try? directives.load())?.generation == 1 }
         let published = try #require(try directives.load())
         #expect(published.isEnforcing(at: published.publishedAt))
         #expect(status.isActive)
@@ -190,7 +191,8 @@ struct FilterArmingCoordinatorTests {
         )
         await coordinator.start()
 
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
+        await waitUntil { (try? directives.load())?.generation == 1 }
         _ = try await authority.strengthen(
             .selection(
                 .allWebsites,
@@ -201,6 +203,7 @@ struct FilterArmingCoordinatorTests {
             )
         )
 
+        await waitUntil { (try? directives.load())?.generation == 2 }
         #expect(directives.publishedDirectives.map(\.generation) == [0, 1, 2])
         #expect(try directives.load()?.scope?.domains.count == 2)
     }
@@ -218,9 +221,10 @@ struct FilterArmingCoordinatorTests {
             directives: directives
         )
         await coordinator.start()
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
+        await waitUntil { (try? directives.load())?.generation == 1 }
 
-        _ = await authority.consumeRunningTime(60)
+        _ = await authority.status()
         _ = await authority.recordEnforcementHealth(.degraded(.pathUnverified))
         _ = await authority.recordEnforcementHealth(.healthy)
         _ = await authority.reprojectEndTime()
@@ -237,14 +241,14 @@ struct FilterArmingCoordinatorTests {
             authority: authority, configuration: configuration, directives: directives)
         await coordinator.start()
 
-        _ = try await authority.activate(try request(duration: 1, "reddit.com"))
+        _ = try await authority.activateForTesting(try request(duration: 1, "reddit.com"))
         await waitUntil { await coordinator.armingState == .armed }
 
         _ = await authority.consumeRunningTime(3600)
 
         await waitUntil { await coordinator.armingState == .disarmed }
         #expect(try directives.load().map { $0.isEnforcing(at: $0.publishedAt) } == false)
-        #expect(configuration.calls == [.disarmed, .armed, .disarmed])
+        #expect(configuration.calls == [.armed, .disarmed])
     }
 
     @Test("An open user interface arms an idle daemon, and quitting disarms it")
@@ -263,7 +267,7 @@ struct FilterArmingCoordinatorTests {
 
         await coordinator.setUserInterfaceIsRunning(false)
         #expect(await coordinator.armingState == .disarmed)
-        #expect(configuration.calls == [.disarmed, .armed, .disarmed])
+        #expect(configuration.calls == [.armed, .disarmed])
     }
 
     @Test("Quitting the user interface during a Commitment keeps the filter armed")
@@ -278,11 +282,11 @@ struct FilterArmingCoordinatorTests {
         await coordinator.start()
         await coordinator.setUserInterfaceIsRunning(true)
 
-        _ = try await authority.activate(try request("reddit.com"))
+        _ = try await authority.activateForTesting(try request("reddit.com"))
         await coordinator.setUserInterfaceIsRunning(false)
 
         #expect(await coordinator.armingState == .armed)
-        #expect(configuration.calls == [.disarmed, .armed])
+        #expect(configuration.calls == [.armed])
     }
 
     /// The onboarding hand-off's shape: the user interface announced itself
@@ -296,7 +300,7 @@ struct FilterArmingCoordinatorTests {
     func reapplyingRetriesAFailedArm() async {
         let authority = CommitmentAuthority(clock: { self.activation })
         // The disarmed no-op start, then the failed arm at announcement.
-        let configuration = RecordingFilterConfiguration(failingFirst: 2)
+        let configuration = RecordingFilterConfiguration(failingFirst: 1)
         let coordinator = coordinator(
             authority: authority,
             configuration: configuration,
@@ -309,7 +313,7 @@ struct FilterArmingCoordinatorTests {
         await coordinator.reapplyArming()
 
         #expect(await coordinator.armingState == .armed)
-        #expect(configuration.calls == [.disarmed, .armed, .armed])
+        #expect(configuration.calls == [.armed, .armed])
     }
 
     /// The same nudge against a filter that is already where the policy wants
@@ -325,11 +329,11 @@ struct FilterArmingCoordinatorTests {
         )
         await coordinator.start()
         await coordinator.setUserInterfaceIsRunning(true)
-        #expect(configuration.calls == [.disarmed, .armed])
+        #expect(configuration.calls == [.armed])
 
         await coordinator.reapplyArming()
 
-        #expect(configuration.calls == [.disarmed, .armed])
+        #expect(configuration.calls == [.armed])
     }
 
     @Test("A daemon that restarts mid-Commitment publishes the live Scope, not an idle one")
@@ -337,7 +341,7 @@ struct FilterArmingCoordinatorTests {
         let checkpoints = DurableCommitmentStore.inMemory()
         let first = CommitmentAuthority(
             durableState: checkpoints, clock: { self.activation })
-        _ = try await first.activate(try request("reddit.com"))
+        _ = try await first.activateForTesting(try request("reddit.com"))
 
         let restarted = CommitmentAuthority(
             durableState: checkpoints, clock: { self.activation })
@@ -371,7 +375,7 @@ struct FilterArmingCoordinatorTests {
 
         // And the failure does not stop the Commitment from being recorded:
         // refusing the request would be the one outcome that weakens it.
-        let status = try await authority.activate(try request("reddit.com"))
+        let status = try await authority.activateForTesting(try request("reddit.com"))
         #expect(status.isActive)
         await waitUntil { await coordinator.hasUnpublishedDirective }
     }
@@ -407,9 +411,10 @@ struct FilterArmingCoordinatorTests {
 
         await coordinator.setUserInterfaceIsRunning(true)
 
-        // The daemon's intention is armed, and it says so — that is what
-        // `armingState` is for.
-        #expect(await coordinator.armingState == .armed)
+        #expect(await coordinator.armingState == .disarmed)
+        await coordinator.reapplyArming()
+        #expect(configuration.calls == [.armed, .armed])
+        #expect(await coordinator.armingState == .disarmed)
         // What it reports to everyone else is what macOS holds.
         #expect(await !authority.status().readiness.filterConfigurationIsEnabled)
     }
@@ -448,7 +453,7 @@ struct FilterArmingCoordinatorTests {
 
         await coordinator.setUserInterfaceIsRunning(true)
 
-        #expect(configuration.calls == [.disarmed, .armed])
+        #expect(configuration.calls.isEmpty)
         #expect(await !authority.status().readiness.filterConfigurationIsEnabled)
     }
 
@@ -463,10 +468,102 @@ struct FilterArmingCoordinatorTests {
         )
 
         await coordinator.start()
+        await coordinator.setUserInterfaceIsRunning(true)
         #expect(await coordinator.armingState == nil)
 
-        await coordinator.setUserInterfaceIsRunning(true)
+        await coordinator.reapplyArming()
         #expect(await coordinator.armingState == .armed)
-        #expect(configuration.calls == [.disarmed, .armed])
+        #expect(configuration.calls == [.armed, .armed])
+    }
+}
+
+extension FilterArmingCoordinatorTests {
+    actor Preferences: FilterConfiguring {
+        private nonisolated let channel = AsyncStream.makeStream(of: Void.self)
+        private var approved = false
+        private var enabled = false
+        private(set) var calls = 0
+
+        nonisolated func changes() -> AsyncStream<Void> { channel.stream }
+
+        func inspect() -> FilterPathReadiness {
+            FilterPathReadiness(
+                extensionIsApproved: approved, filterConfigurationIsEnabled: enabled)
+        }
+
+        func apply(_ state: FilterArmingState) throws {
+            calls += 1
+            guard approved else { throw FilterConfigurationError.permissionDenied }
+            enabled = state == .armed
+            channel.continuation.yield()
+        }
+
+        func approve() { approved = true }
+        func revoke() {
+            enabled = false
+            channel.continuation.yield()
+        }
+    }
+
+    @Test("Fresh consent waits for an explicit request and revocation invalidates a pass")
+    func consentRecovery() async {
+        let authority = CommitmentAuthority()
+        let configuration = Preferences()
+        let coordinator = FilterArmingCoordinator(
+            authority: authority, configuration: configuration,
+            directives: InMemoryEnforcementDirectiveStore())
+        await coordinator.start()
+        await coordinator.setUserInterfaceIsRunning(true)
+        #expect(await configuration.calls == 0)
+        await coordinator.reapplyArming()
+        #expect(await configuration.calls == 1)
+        #expect(await authority.status().readiness.configurationFailure == .permissionDenied)
+        await configuration.approve()
+        _ = await coordinator.beginValidation()
+        await coordinator.endValidation()
+        #expect(await configuration.calls == 1)
+        await coordinator.reapplyArming()
+        #expect(await coordinator.armingState == .armed)
+        await authority.recordValidation(.passed, at: .now)
+        await configuration.revoke()
+        await waitUntil { !(await authority.status().readiness.filterConfigurationIsEnabled) }
+        #expect(await authority.status().readiness.validation == nil)
+        #expect(await authority.status().readiness.configurationFailure == .disabled)
+        #expect(await configuration.calls == 2)
+        await coordinator.reapplyArming()
+        #expect(await coordinator.armingState == .armed)
+        #expect(await authority.activationRefusal() == .neverValidated)
+        await coordinator.stop()
+    }
+
+    @Test("Publication revisions span probe removal, restart, expiry and new Commitments")
+    func revisionSequence() async throws {
+        let authority = CommitmentAuthority()
+        let store = InMemoryEnforcementDirectiveStore()
+        let first = FilterArmingCoordinator(
+            authority: authority, configuration: RecordingFilterConfiguration(), directives: store)
+        await first.start()
+        _ = try await authority.activateForTesting(try request("example.com"))
+        await waitUntil { (try? store.load())?.scope != nil }
+        let active = try #require(try store.load()?.publication)
+        #expect(active.commitmentID != nil)
+        #expect(active.expiryContinuousSeconds != nil)
+        _ = await first.lendValidationProbe(
+            .init(domain: ValidationDomains.blocktest.probed, lentAt: .now))
+        await first.withdrawValidationProbe()
+        await first.stop()
+
+        let second = FilterArmingCoordinator(
+            authority: authority, configuration: RecordingFilterConfiguration(), directives: store)
+        await second.start()
+        _ = await authority.consumeRunningTime(7200)
+        await waitUntil { (try? store.load())?.scope == nil }
+        _ = try await authority.activateForTesting(try request("example.com"))
+        await waitUntil { (try? store.load())?.scope != nil }
+        #expect(try store.load()?.publication?.commitmentID != active.commitmentID)
+        let revisions = store.publishedDirectives.compactMap { $0.publication?.revision }
+        #expect(revisions.count == 7)
+        #expect(zip(revisions, revisions.dropFirst()).allSatisfy { $0 < $1 })
+        await second.stop()
     }
 }

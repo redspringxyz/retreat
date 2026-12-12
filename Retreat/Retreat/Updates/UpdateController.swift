@@ -2,34 +2,13 @@ import Foundation
 import RetreatCore
 import RetreatIPC
 
-/// The updater's one decision, and the only place in Retreat where a component
-/// can be replaced (ADR 0016, ticket 0015).
-///
-/// It sits between the updater and the daemon and does three things:
-///
-/// 1. **Answers the updater** when it has staged an update and wants to
-///    replace what is running. The answer comes from ``UpdateInstallationGate``
-///    over a status fetched for the occasion, so it reflects what the daemon
-///    says *now* rather than what some surface was last pushed.
-/// 2. **Holds the deferral** — the updater's own resume closure — for as long
-///    as the Commitment lasts, and explains the wait once, in the Dialogs
-///    wireframe's words.
-/// 3. **Offers the install** when the daemon reports the Commitment over. The
-///    person confirms; nothing is replaced behind their back, and nothing is
-///    replaced without the gate being asked again first.
-///
-/// **What it cannot do.** It cannot start, strengthen, extend or end a
-/// Commitment: the only method it calls on the authority is `status()`. It
-/// cannot install on its own initiative either — the resume closure comes
-/// *from* the updater and exists only between a deferral and its release. The
-/// composition is deliberate: withholding an installation is a capability
-/// Retreat needs, and causing one out of turn is not.
-///
-/// `@MainActor` is stated rather than inherited from the target's default
-/// isolation, because the toolchain that honours that setting is newer than the
-/// one CI builds with.
+/// Holds deferred Sparkle callbacks and serializes installation with daemon
+/// activation. An idle observation can prompt, only a lease can resume.
 @MainActor
 final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDeciding {
+    private var reservation: UUID?
+    private var resumingHandoff = false
+    private let handoff: UpdateHandoff?
     private let driver: any UpdateDriving
     private let authority: any CommitmentAuthorityClient
     private let notices: any UpdateNoticePresenting
@@ -77,9 +56,11 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
         authority: any CommitmentAuthorityClient,
         notices: any UpdateNoticePresenting,
         checksAutomatically: Bool,
+        handoff: UpdateHandoff? = nil,
         awaitQuietMoment: @escaping @MainActor () async -> Void = {}
     ) {
         self.awaitQuietMoment = awaitQuietMoment
+        self.handoff = handoff
         self.driver = driver
         self.authority = authority
         self.notices = notices
@@ -124,6 +105,12 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
                 // The person chose this install in the updater's own UI and
                 // nothing is running: the ruling is the driver's to act on,
                 // and Retreat adds no second dialog to it.
+                guard await reserveInstallation() else {
+                    deferralCause = .enforcementStateUnknown
+                    resumeInstallation = install
+                    explainDeferral(of: update, cause: .enforcementStateUnknown)
+                    return .deferred(.enforcementStateUnknown)
+                }
                 resumeInstallation = nil
                 return .mayInstall
 
@@ -152,6 +139,19 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
     /// against the daemon again before anything is replaced, so a stale or
     /// replayed status cannot release an installation the daemon would refuse.
     func apply(_ status: DaemonStatus) {
+        let supportsMaintenance = status.compatibility?.isCompatibleWithClient == true
+            && status.compatibility?.capabilities.contains("maintenance") == true
+        if supportsMaintenance, !resumingHandoff, let handoff,
+            let id = handoff.previousReservation(for: status.compatibility?.build) {
+            resumingHandoff = true
+            Task {
+                defer { resumingHandoff = false }
+                if (try? await authority.maintenance(.finish(id))) != nil {
+                    handoff.clear(id)
+                }
+            }
+        }
+        driver.setOffersAllowed(!status.isActive && reservation == nil && supportsMaintenance)
         guard resumeInstallation != nil, !hasDeclinedInstallation else { return }
         guard case .mayInstall = UpdateInstallationGate.ruling(for: status) else { return }
 
@@ -182,7 +182,7 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
         // The end-of-Commitment moment is the user's to close; the offer
         // waits its turn rather than firing over it.
         await awaitQuietMoment()
-        guard await daemonPermitsInstallation() else { return }
+        guard await daemonPermitsInstallation(), !Task.isCancelled, stagedUpdate == update else { return }
 
         guard notices.confirmInstallation(UpdateCopy.installPrompt(for: update, after: deferralCause))
         else {
@@ -193,31 +193,88 @@ final class UpdateController: AutomaticUpdateChecking, UpdateInstallationDecidin
             return
         }
 
-        guard await daemonPermitsInstallation() else { return }
+        guard await reserveInstallation() else {
+            deferralCause = .enforcementStateUnknown
+            explainDeferral(of: update, cause: .enforcementStateUnknown)
+            return
+        }
 
-        // Nothing suspends between the ruling above and the resume below.
+        guard !Task.isCancelled, stagedUpdate == update else {
+            await installationAborted()
+            return
+        }
         let install = resumeInstallation
         resumeInstallation = nil
         deferralCause = nil
         install?()
     }
 
-    /// Asks the daemon, now, and rules on the answer.
-    ///
-    /// One method rather than two spellings of the same three lines, so the
-    /// property that matters — *every* release of an installation is preceded
-    /// by this exact question — is visible at both call sites. A daemon that
-    /// does not answer produces `nil`, which the gate reads as "defer", never
-    /// as "nothing is running".
+    /// A fresh status permits showing the prompt, never installing on its own.
     private func daemonPermitsInstallation() async -> Bool {
         let status = try? await authority.status()
         guard case .mayInstall = UpdateInstallationGate.ruling(for: status) else { return false }
         return true
     }
 
+    func markDisconnected() {
+        driver.setOffersAllowed(false)
+    }
+
+    /// The daemon grants the lease and checks its durable state in one turn.
+    /// Successful relaunch loses the client, so the daemon also bounds the lease.
+    private func reserveInstallation() async -> Bool {
+        guard reservation == nil else { return false }
+        let id = UUID()
+        guard let status = try? await authority.maintenance(.reserve(id)), !status.isActive else {
+            return false
+        }
+        reservation = id
+        handoff?.record(id)
+        driver.setOffersAllowed(false)
+        return true
+    }
+
+    func installationAborted() async {
+        offer?.cancel()
+        resumeInstallation = nil
+        stagedUpdate = nil
+        deferralCause = nil
+        guard let id = reservation else { return }
+        reservation = nil
+        handoff?.clear(id)
+        if let status = try? await authority.maintenance(.finish(id)) { apply(status) }
+    }
+
     private func explainDeferral(of update: StagedUpdate, cause: UpdateDeferralCause) {
         guard explained?.version != update.version || explained?.cause != cause else { return }
         explained = (update.version, cause)
         notices.show(UpdateCopy.deferralNotice(for: update, cause: cause))
+    }
+}
+
+/// Only the next build, after contacting its matching daemon, can shorten
+/// the update lease. If the app never reopens the daemon expires it itself.
+@MainActor
+struct UpdateHandoff {
+    private static let key = "Retreat.updateHandoff"
+    let defaults: UserDefaults
+    let build: String
+
+    func record(_ id: UUID) {
+        defaults.set(["id": id.uuidString, "build": build], forKey: Self.key)
+    }
+
+    func previousReservation(for daemonBuild: String?) -> UUID? {
+        guard daemonBuild == build,
+              let record = defaults.dictionary(forKey: Self.key) as? [String: String],
+              let previous = record["build"], previous != build,
+              let raw = record["id"] else { return nil }
+        return UUID(uuidString: raw)
+    }
+
+    func clear(_ id: UUID) {
+        if defaults.dictionary(forKey: Self.key)?["id"] as? String == id.uuidString {
+            defaults.removeObject(forKey: Self.key)
+        }
     }
 }

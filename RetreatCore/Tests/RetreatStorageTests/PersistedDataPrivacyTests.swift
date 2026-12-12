@@ -19,6 +19,7 @@ struct PersistedDataPrivacyTests {
         // preferences.json
         "preferences", "showsMenuBarExtra", "launchesAtLogin",
         "checksForUpdatesAutomatically",
+        "loadsWebsiteIcons",
     ]
 
     /// Field-name shapes that would mean Retreat had started keeping a record

@@ -35,7 +35,7 @@ struct NotificationEdges: Sendable {
     private var wasDegraded: Bool?
     private var lastPhase: Phase?
 
-    init() {}
+    nonisolated init() {}
 
     /// What to raise for this status, in order. Usually empty.
     mutating func notifications(for status: DaemonStatus) -> [RetreatNotification] {

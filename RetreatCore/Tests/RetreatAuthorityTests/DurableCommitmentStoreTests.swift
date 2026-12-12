@@ -84,9 +84,10 @@ struct DurableCommitmentStoreTests {
             state: .active(commitment), writtenAt: activation, sequence: sequence)
     }
 
-    func store() -> (DurableCommitmentStore, FaultInjectingCheckpointStore,
-        FaultInjectingCheckpointStore)
-    {
+    func store() -> (
+        DurableCommitmentStore, FaultInjectingCheckpointStore,
+        FaultInjectingCheckpointStore
+    ) {
         let current = FaultInjectingCheckpointStore()
         let lastKnownGood = FaultInjectingCheckpointStore()
         return (
@@ -117,8 +118,8 @@ struct DurableCommitmentStoreTests {
         #expect(recovery.checkpoint == written)
     }
 
-    @Test("Each record promotes the previous one to last-known-good")
-    func recordingPromotesThePreviousStateToLastKnownGood() throws {
+    @Test("Each accepted record updates both copies")
+    func recordingMirrorsTheLatestDecision() throws {
         let (durable, current, lastKnownGood) = store()
         let first = try checkpoint("reddit.com", sequence: 1)
         let second = try checkpoint("reddit.com", "youtube.com", sequence: 2)
@@ -127,7 +128,7 @@ struct DurableCommitmentStoreTests {
         try durable.record(second)
 
         #expect(current.storedCheckpoint == second)
-        #expect(lastKnownGood.storedCheckpoint == first)
+        #expect(lastKnownGood.storedCheckpoint == second)
     }
 
     // MARK: - Corruption of one copy
@@ -137,13 +138,14 @@ struct DurableCommitmentStoreTests {
         let (durable, current, _) = store()
         let first = try checkpoint("reddit.com", sequence: 1)
         try durable.record(first)
-        try durable.record(try checkpoint("reddit.com", "youtube.com", sequence: 2))
+        let second = try checkpoint("reddit.com", "youtube.com", sequence: 2)
+        try durable.record(second)
         current.inject(.unreadable)
 
         let recovery = durable.recover()
 
         #expect(recovery.source == .lastKnownGood)
-        #expect(recovery.checkpoint == first)
+        #expect(recovery.checkpoint == second)
     }
 
     /// The testing decision names *removal* alongside corruption: a deleted
@@ -154,17 +156,18 @@ struct DurableCommitmentStoreTests {
         let (durable, current, _) = store()
         let first = try checkpoint("reddit.com", sequence: 1)
         try durable.record(first)
-        try durable.record(try checkpoint("reddit.com", "youtube.com", sequence: 2))
+        let second = try checkpoint("reddit.com", "youtube.com", sequence: 2)
+        try durable.record(second)
         current.inject(.removed)
 
         let recovery = durable.recover()
 
         #expect(recovery.source == .lastKnownGood)
-        #expect(recovery.checkpoint == first)
+        #expect(recovery.checkpoint == second)
     }
 
-    @Test("An unreadable last-known-good copy does not disturb a valid current one")
-    func unreadableLastKnownGoodIsHarmlessWhileCurrentIsValid() throws {
+    @Test("A damaged mirror schedules repair while keeping current state")
+    func unreadableLastKnownGoodRequestsRepair() throws {
         let (durable, _, lastKnownGood) = store()
         let written = try checkpoint("reddit.com")
         try durable.record(written)
@@ -172,7 +175,7 @@ struct DurableCommitmentStoreTests {
 
         let recovery = durable.recover()
 
-        #expect(recovery.source == .current)
+        #expect(recovery.source == .lastKnownGood)
         #expect(recovery.checkpoint == written)
     }
 
@@ -183,14 +186,15 @@ struct DurableCommitmentStoreTests {
         let (durable, current, _) = store()
         let first = try checkpoint("reddit.com", sequence: 1)
         try durable.record(first)
-        try durable.record(try checkpoint("reddit.com", "youtube.com", sequence: 2))
+        let second = try checkpoint("reddit.com", "youtube.com", sequence: 2)
+        try durable.record(second)
         current.inject(.unreadable)
 
         let recovery = durable.recover()
+        current.heal()
         try durable.repair(with: try #require(recovery.checkpoint))
 
-        #expect(current.storedCheckpoint == first)
-        current.heal()
+        #expect(current.storedCheckpoint == second)
         #expect(durable.recover().source == .current)
     }
 
@@ -266,9 +270,10 @@ struct DurableCommitmentStoreTests {
         lastKnownGood.inject(.unwritable)
 
         let second = try checkpoint("reddit.com", "youtube.com", sequence: 2)
-        try durable.record(second)
+        #expect(try !durable.record(second))
 
         #expect(current.storedCheckpoint == second)
+        #expect(durable.recover().checkpoint == second)
     }
 }
 
@@ -384,5 +389,65 @@ struct FileCommitmentCheckpointStoreTests {
         let path = FileCommitmentCheckpointStore.defaultDirectory.path
         #expect(path.hasPrefix("/Library/"))
         #expect(path.contains("/Users/") == false)
+    }
+}
+
+extension FileCommitmentCheckpointStoreTests {
+    @Test("A legacy active checkpoint gains a stable boot anchor without charging wall time")
+    func legacyCheckpointMigration() async throws {
+        let legacy = Data(
+            """
+            {"writtenAt":800000600,"sequence":7,"state":{"active":{"_0":{
+              "activatedAt":800000000,"remainingDuration":3000,"health":"healthy",
+              "scope":{"generation":2,"domains":["example.com","example.org"]}}}}}
+            """.utf8)
+        let decoded = try JSONDecoder().decode(CommitmentCheckpoint.self, from: legacy)
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = DurableCommitmentStore.file(directory: directory)
+        try FileCommitmentCheckpointStore(directory: directory).save(decoded)
+        let source = FakeMonotonicTimeSource(secondsSinceOrigin: 100)
+        let authority = CommitmentAuthority(
+            durableState: store, monotonicTimeSource: source, bootID: "A")
+        guard case .active(let active) = await authority.status().commitment else {
+            Issue.record("Legacy Scope was lost")
+            return
+        }
+        #expect(active.remainingDuration == 3000)
+        #expect(active.scopeGeneration == 2)
+        #expect(active.expiryContinuousSeconds == 3100)
+        #expect(store.recover().isSound)
+        #expect(store.recover().checkpoint?.anchor?.elapsed == 600)
+        source.advance(by: 86_400)
+        let restarted = CommitmentAuthority(
+            durableState: store, monotonicTimeSource: source, bootID: "A")
+        #expect(await !restarted.status().isActive)
+        #expect(store.recover().isSound)
+        #expect(store.recover().checkpoint?.state.activeCommitment == nil)
+    }
+
+    @Test("A malformed but checksummed state cannot overflow counters or masquerade as idle")
+    func malformedStateIsUntrusted() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = FileCommitmentCheckpointStore(directory: directory)
+        try store.save(.init(state: .idle, writtenAt: activation, sequence: .max))
+        #expect(throws: DurableStateError.invalidState) { try store.load() }
+        #expect(DurableCommitmentStore.file(directory: directory).recover().source == .failedOpen)
+    }
+
+    @Test("A newer schema cannot be repaired away by an older readable fallback")
+    func newerRecordIsPreserved() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = DurableCommitmentStore.file(directory: directory)
+        try store.record(.init(state: .idle, writtenAt: activation))
+        let newer = FileCommitmentCheckpointStore(directory: directory, schemaVersion: 999)
+        try newer.save(try checkpoint())
+        let bytes = try Data(contentsOf: newer.url)
+        let authority = CommitmentAuthority(durableState: store)
+        #expect(await authority.recovery.source == .failedOpen)
+        #expect(await !authority.repairDurableState())
+        #expect(try Data(contentsOf: newer.url) == bytes)
     }
 }

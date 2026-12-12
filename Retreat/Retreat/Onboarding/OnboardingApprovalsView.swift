@@ -45,7 +45,7 @@ struct OnboardingApprovalsView: View {
                         .foregroundStyle(Palette.active)
                 } else {
                     OnboardingNote {
-                        Text(OnboardingCopy.filterAlertNote)
+                        Text(model.consentObstacle.map(OnboardingCopy.cause) ?? OnboardingCopy.filterAlertNote)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -56,10 +56,23 @@ struct OnboardingApprovalsView: View {
             }
         } footer: {
             HStack {
+                DiagnosticsButton(model: model)
+                if model.hasCompletedSetup { Button("Back", action: model.close) }
                 Spacer(minLength: 8)
-                if model.offersSystemSettings {
-                    Button(OnboardingCopy.openSystemSettings, action: model.openSystemSettings)
-                        .buttonStyle(.borderedProminent)
+                if model.isShowingAllApproved {
+                    if model.reviewingApprovals {
+                        Button("Check Again", action: model.continueToTest)
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else if model.offersConsentRetry {
+                    Button(OnboardingCopy.consentAskAgain, action: model.askForFilterConsentAgain)
+                        .disabled(model.isAskingForConsent)
+                } else if model.recovery == nil {
+                    Button("Try Again", action: model.tryApprovalsAgain)
+                    if model.offersSystemSettings {
+                        Button(OnboardingCopy.openSystemSettings, action: model.openSystemSettings)
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             }
         }
@@ -70,15 +83,17 @@ struct OnboardingApprovalsView: View {
     /// approvals live and that waiting is normal.
     @ViewBuilder
     private var help: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.15)) { isShowingHelp.toggle() }
-        } label: {
-            Text(OnboardingCopy.approvalHelp)
-                .font(.callout)
+        if model.recovery == nil {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { isShowingHelp.toggle() }
+            } label: {
+                Text(OnboardingCopy.approvalHelp)
+                    .font(.callout)
+            }
+            .buttonStyle(.link)
         }
-        .buttonStyle(.link)
 
-        if isShowingHelp {
+        if isShowingHelp || model.recovery != nil {
             if let recovery = model.recovery {
                 PrivilegedComponentRecoveryView(
                     recovery: recovery,
@@ -96,9 +111,7 @@ struct OnboardingApprovalsView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button(OnboardingCopy.consentAskAgain) {
-                            model.askForFilterConsentAgain()
-                        }
+                        Text("You can also check Retreat in System Settings ▸ Network ▸ VPN & Filters.")
                     }
                 }
             } else {

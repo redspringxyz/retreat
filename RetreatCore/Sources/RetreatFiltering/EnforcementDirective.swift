@@ -30,7 +30,14 @@ public struct EnforcementDirective: Hashable, Sendable, Codable {
     /// because it looks old.
     public let publishedAt: Date
 
-    public init(scope: Scope?, validation: ValidationProbe? = nil, publishedAt: Date) {
+    /// Omitted by pre-revision daemons. Never order by generation or wall time.
+    public let publication: DirectivePublication?
+
+    public init(
+        scope: Scope?, validation: ValidationProbe? = nil, publishedAt: Date,
+        publication: DirectivePublication? = nil
+    ) {
+        self.publication = publication
         self.scope = scope
         self.validation = validation
         self.publishedAt = publishedAt
@@ -102,13 +109,50 @@ public struct ValidationProbe: Hashable, Sendable, Codable {
     public func hasExpired(at now: Date) -> Bool { now >= expiresAt }
 }
 
-/// Where the daemon publishes the directive.
-///
-/// Synchronous on purpose. ``CommitmentAuthority`` announces a state change to
-/// its observers *inside* the same actor call that made it, so a synchronous
-/// publisher puts the new Scope in place before `activate` or `strengthen`
-/// returns to the client — which is what story 52 needs from this side of the
-/// seam.
+/// A revision spans every write, including idle, extensions and probe removal.
+/// The build is the one expected by the daemon. It is not a provider receipt.
+public struct DirectivePublication: Hashable, Sendable, Codable {
+    public let schema: Int
+    public let revision: UInt64
+    public let expectedProviderBuild: String?
+    public let commitmentID: UUID?
+    public let bootID: String?
+    public let expiryContinuousSeconds: TimeInterval?
+    public let remainingDuration: TimeInterval?
+    public let publishedContinuousSeconds: TimeInterval
+
+    public init(
+        revision: UInt64, expectedProviderBuild: String? = nil, commitmentID: UUID? = nil,
+        bootID: String? = BootClock.bootID, expiryContinuousSeconds: TimeInterval? = nil,
+        remainingDuration: TimeInterval? = nil,
+        publishedContinuousSeconds: TimeInterval = BootClock.continuousSeconds
+    ) {
+        self.schema = 1
+        self.revision = revision
+        self.expectedProviderBuild = expectedProviderBuild
+        self.commitmentID = commitmentID
+        self.bootID = bootID
+        self.expiryContinuousSeconds = expiryContinuousSeconds
+        self.remainingDuration = remainingDuration
+        self.publishedContinuousSeconds = publishedContinuousSeconds
+    }
+
+    /// When a reboot can be established, use the recorded remainder from the
+    /// start of this boot until the daemon restores its checkpoint. If a
+    /// sandbox cannot read the boot UUID, prefer the continuous deadline
+    /// unless the counter itself reveals a reboot.
+    func scopeDeadline(bootID currentBoot: String?, now: TimeInterval) -> TimeInterval {
+        let remainder = min(max(0, remainingDuration ?? 0), 24 * 3600)
+        if now < publishedContinuousSeconds
+            || (currentBoot != nil && bootID != nil && currentBoot != bootID)
+        {
+            return remainder
+        }
+        return min(expiryContinuousSeconds ?? .infinity, publishedContinuousSeconds + remainder)
+    }
+}
+
+/// Where the daemon's single serialized writer publishes the directive.
 public protocol EnforcementDirectivePublishing: Sendable {
     func publish(_ directive: EnforcementDirective) throws
 }

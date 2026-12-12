@@ -49,7 +49,7 @@ struct ValidationPrivacyTests {
         // thing that may change between runs is the verdict and its instant.
         let lender = RecordingLender()
         let connector = ScriptedConnector([
-            ValidationDomains.blocktest.probed: .connectionFailed,
+            ValidationDomains.blocktest.probed: .connectionRejected,
             ValidationDomains.blocktest.control: .answered,
         ])
         let authority = CommitmentAuthority(clock: { self.now })

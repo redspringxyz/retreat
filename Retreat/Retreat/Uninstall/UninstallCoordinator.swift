@@ -77,13 +77,7 @@ protocol UninstallPresenting {
 ///    state only root can read. Skipping this coordinator entirely gets a person
 ///    no further, which is what makes the refusal daemon-enforced rather than
 ///    UI-hidden.
-/// 3. **It cannot end a Commitment.** The only method it calls on the authority
-///    is `status()`; the daemon has no operation that could weaken one to begin
-///    with (``DaemonOperation``).
-///
-/// `@MainActor` is stated rather than inherited from the target's default
-/// isolation, because the toolchain that honours that setting is newer than the
-/// one CI builds with.
+/// 3. The daemon reserves the idle interval across macOS approval dialogs.
 @MainActor
 final class UninstallCoordinator {
     private let authority: any CommitmentAuthorityClient
@@ -119,7 +113,12 @@ final class UninstallCoordinator {
     }
 
     /// Runs the supported uninstall, or explains why it will not.
+    private(set) var isRunning = false
+
     func uninstall() async {
+        guard !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
         didRemoveAnything = false
         lastOutcome = nil
 
@@ -137,19 +136,40 @@ final class UninstallCoordinator {
             return
         }
 
-        didRemoveAnything = true
-
-        // The order ticket 0016 specifies: the extension first, so macOS takes
-        // the filter configuration with it; then the launchd registration, so
-        // nothing brings the daemon back; then the app's own data. The
-        // root-owned Commitment records are the privileged step, and they are
-        // last because the daemon should be unregistered before its state goes.
-        var outcome = UninstallOutcome(
-            privilegedCommand: Self.privilegedCommand(forBundleAt: bundleURL)
-        )
+        let id = UUID()
+        guard (try? await authority.maintenance(.reserve(id))) != nil else {
+            presenter.refuse(UninstallCopy.refusal(.enforcementStateUnknown))
+            return
+        }
+        // An approval dialog can outlive the 120-second lease. Refresh it
+        // while waiting and require a fresh grant before the next step.
+        let renewal = Task { [authority] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(40))
+                    try await authority.maintenance(.reserve(id))
+                } catch { return }
+            }
+        }
+        var outcome = UninstallOutcome(privilegedCommand: "")
         outcome.systemExtensionProblem = await systemExtension.deactivate()
-        outcome.daemonProblem = daemon.unregister()
-        outcome.collectionProblem = collection.removeCollection()
+        renewal.cancel()
+        await renewal.value
+        if outcome.systemExtensionProblem == nil {
+            didRemoveAnything = true
+            if (try? await authority.maintenance(.reserve(id))) != nil {
+                outcome.daemonProblem = daemon.unregister()
+            } else {
+                outcome.daemonProblem = "Retreat lost contact with background protection. Try again."
+            }
+        }
+        if outcome.systemExtensionProblem != nil || outcome.daemonProblem != nil {
+            _ = try? await authority.maintenance(.finish(id))
+        } else {
+            outcome.collectionProblem = collection.removeCollection()
+            outcome.privilegedCommand = Self.privilegedCommand(forBundleAt: bundleURL)
+                + " --reservation \(id.uuidString)"
+        }
 
         lastOutcome = outcome
         presenter.report(UninstallCopy.completion(for: outcome))
@@ -187,7 +207,11 @@ final class UninstallCoordinator {
             )
             .standardizedFileURL
             .path
-        let escaped = executable.replacingOccurrences(of: "\"", with: "\\\"")
+        let escaped = executable
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "$", with: "\\$")
+            .replacingOccurrences(of: "`", with: "\\`")
         return "sudo \"\(escaped)\" --uninstall"
     }
 }

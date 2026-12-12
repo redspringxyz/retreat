@@ -91,8 +91,9 @@ struct EnforcementReadinessReportTests {
             validatedAt: now
         )
         let encoded = try DaemonWireCoding.encode(report)
-        #expect(try DaemonWireCoding.decode(EnforcementReadinessReport.self, from: encoded)
-            == report)
+        #expect(
+            try DaemonWireCoding.decode(EnforcementReadinessReport.self, from: encoded)
+                == report)
     }
 
     @Test("A status from before ticket 0007 decodes as never validated")
@@ -124,5 +125,46 @@ struct EnforcementReadinessReportTests {
         // A failed enforcement check is a wall, and treating it as a route would
         // send the user into a flow for a Commitment that does not exist.
         #expect(!DaemonError.enforcementNotValidated(.neverValidated).routesToStrengthening)
+    }
+}
+
+extension EnforcementReadinessReportTests {
+    @Test("A passing test cannot override a disabled configuration")
+    func passRequiresConfiguration() {
+        let report = EnforcementReadinessReport(
+            filterConfigurationIsEnabled: false, validation: .passed, validatedAt: now)
+        #expect(report.activationRefusal(asOf: now) == .validationFailed(.filterNotArmed))
+    }
+
+    @Test("Build 4 wire data remains readable and older readers ignore new metadata")
+    func compatibilityAcrossVersions() throws {
+        struct LegacyStatus: Decodable {
+            let observedAt: Date
+            let commitment: CommitmentStatus
+            let enforcement: EnforcementHealthStatus
+            let readiness: EnforcementReadinessReport
+        }
+        let legacy = Data(
+            """
+            {"observedAt":800000000,"commitment":{"idle":{}},"enforcement":{"healthy":{}},
+             "readiness":{"filterConfigurationIsEnabled":true,"validation":{"passed":{}},"validatedAt":800000000}}
+            """.utf8)
+        let decoded = try DaemonWireCoding.decode(DaemonStatus.self, from: legacy)
+        #expect(decoded.daemonInstanceID == nil)
+        #expect(decoded.statusRevision == nil)
+        #expect(decoded.compatibility == nil)
+        let modern = DaemonStatus(
+            observedAt: now, commitment: .idle, readiness: decoded.readiness,
+            daemonInstanceID: UUID(), statusRevision: 3, lastCommandID: UUID(),
+            compatibility: DaemonCompatibility(build: "5"))
+        let data = try DaemonWireCoding.encode(modern)
+        #expect(try DaemonWireCoding.decode(DaemonStatus.self, from: data) == modern)
+        let oldReader = try DaemonWireCoding.decode(LegacyStatus.self, from: data)
+        #expect(oldReader.readiness == decoded.readiness)
+        #expect(oldReader.commitment == decoded.commitment)
+        #expect(modern.compatibility?.isCompatibleWithClient == true)
+        #expect(
+            !DaemonCompatibility(minimumProtocolVersion: 3, maximumProtocolVersion: 4)
+                .isCompatibleWithClient)
     }
 }

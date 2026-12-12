@@ -30,7 +30,7 @@ enum SettingsSection: String, CaseIterable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// The three preferences Retreat has, and the two seams they reach.
+/// Collection and system preferences shown in Settings.
 ///
 /// **Nothing here can weaken enforcement.** Every property is a visibility or
 /// convenience choice; the daemon holds the Commitment and does not read any of
@@ -84,6 +84,12 @@ final class SettingsModel {
     var showsMenuBarExtra: Bool {
         get { store.preferences.showsMenuBarExtra }
         set { store.preferences.showsMenuBarExtra = newValue }
+    }
+
+    /// Off until the user opts into contacting the websites in the collection.
+    var loadsWebsiteIcons: Bool {
+        get { store.preferences.loadsWebsiteIcons }
+        set { store.preferences.loadsWebsiteIcons = newValue }
     }
 
     /// Off by default and stored off (story 65). Setting it registers the app
@@ -217,7 +223,9 @@ enum SettingsCopy {
     static let checkForUpdates = "Check for updates automatically"
 
     /// ADR 0016 in one line, beside the toggle it qualifies.
-    static let updatesNote = "Updates found during a Commitment install after it ends."
+    static let loadWebsiteIcons = "Load website icons"
+    static let iconsNote = "Retreat contacts listed websites and their icon hosts to load icons."
+    static let updatesNote = "Retreat offers updates for installation when no Commitment is running."
 
     static let checkNow = "Check Now"
 
@@ -247,9 +255,9 @@ enum SettingsCopy {
     /// The resistance boundary's permanent home (ADR 0001) — stated in full
     /// here so the welcome can keep it to one clause.
     static let resistanceBoundary =
-        "Retreat resists workarounds during normal use of your Mac, including from an "
-        + "administrator. It does not survive erasing macOS, starting up in Recovery Mode, or "
-        + "a device-management profile removing it."
+        "Blocking continues when you quit Retreat. An administrator can disable protection by "
+        + "revoking permissions or removing components. Recovery Mode, erasing macOS and "
+        + "device-management changes can also interrupt protection."
 
     /// Every line, including the row labels: a sentence the sweeps cannot read
     /// is a sentence nothing is checking, so nothing user-visible in
@@ -257,7 +265,7 @@ enum SettingsCopy {
     static var everyLine: [String] {
         [
             generalSection, showMenuBarExtra, launchAtLogin, visibilityNote,
-            loginItemRefused, loginItemNoLongerRegistered, checkForUpdates, updatesNote,
+            loginItemRefused, loginItemNoLongerRegistered, checkForUpdates, updatesNote, loadWebsiteIcons, iconsNote,
             checkNow, lastChecked(.now), aboutSection, versionLabel, licenceLabel, sourceTitle,
             openSource, resistanceBoundary, AboutInfo.licence,
         ] + SettingsSection.allCases.map(\.title)

@@ -23,14 +23,18 @@ struct UpdaterConfigurationTests {
         #expect(configuration.sendsSystemProfile == false)
     }
 
-    /// ADR 0016: staging is automatic, replacement never is. Sparkle's
-    /// "automatically install" mode would replace components on quit, which is
-    /// exactly the mid-Commitment replacement the gate exists to prevent — and
-    /// it would do it without asking anyone.
-    @Test("Updates download on their own and install on nobody's own")
-    func updatesDownloadAutomaticallyAndInstallDeliberately() {
-        #expect(configuration.automaticallyDownloadsUpdates)
-        #expect(configuration.automaticallyInstallsUpdates == false)
+    @Test("Sparkle cannot opt into silent installs, and the real delegate receives both gates")
+    func installationPolicy() {
+        #expect(configuration.automaticallyDownloadsUpdates == false)
+        #expect(Bundle.main.object(forInfoDictionaryKey: "SUAllowsAutomaticUpdates") as? Bool == false)
+        for selector in [
+            "updater:shouldProceedWithUpdate:updateCheck:error:",
+            "updater:shouldPostponeRelaunchForUpdate:untilInvokingBlock:",
+            "updater:willInstallUpdateOnQuit:immediateInstallationBlock:",
+            "updater:didAbortWithError:",
+        ] {
+            #expect(SparkleUpdater.instancesRespond(to: NSSelectorFromString(selector)))
+        }
     }
 
     /// The feed request is the whole of the network use ADR 0017 permits, so it

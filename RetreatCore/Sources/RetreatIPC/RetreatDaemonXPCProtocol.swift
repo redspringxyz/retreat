@@ -67,6 +67,7 @@ public typealias DaemonReply = @Sendable (Data?, (any Error)?) -> Void
 public protocol RetreatDaemonXPCProtocol: NSObjectProtocol {
     /// Replies with an encoded ``DaemonStatus``.
     func status(reply: @escaping DaemonReply)
+    func maintenance(request: Data, reply: @escaping DaemonReply)
 
     /// Starts the one permitted active Commitment from an encoded
     /// ``ActivationRequest``; replies with the resulting ``DaemonStatus``, or

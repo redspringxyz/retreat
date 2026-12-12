@@ -122,6 +122,12 @@ final class RetreatAppDelegate: NSObject, NSApplicationDelegate {
         QuitRetreat.runConfirmationAlert(status: RetreatAppDelegate.statusSource())
     }
 
+    static var flushStorage: @MainActor () -> Void = {}
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Self.flushStorage()
+    }
+
     func applicationShouldTerminate(
         _ application: NSApplication
     ) -> NSApplication.TerminateReply {

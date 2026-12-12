@@ -157,13 +157,21 @@ public struct PrivilegedUninstall: Sendable {
     ///   of the state — a live daemon over XPC, or the durable record when the
     ///   daemon is not running — is decided in one place and this stays
     ///   testable without either.
-    public func perform(given ruling: UninstallRuling) -> UninstallReport {
+    public func perform(
+        given ruling: UninstallRuling, reservationID: UUID? = nil
+    ) -> UninstallReport {
         if case .refused(let cause) = ruling {
             // Nothing has been touched, and the report says which of the two
             // refusals it was so the caller can print something true.
             return UninstallReport(refusal: cause, steps: [])
         }
 
+        let store = DurableCommitmentStore.file(directory: locations.stateDirectory)
+        if case .refused(let reason) = Self.rulingFromDurableState(
+            store, reservationID: reservationID)
+        {
+            return UninstallReport(refusal: reason, steps: [])
+        }
         var steps: [UninstallStepResult] = []
 
         // Stopped first, so the daemon is not rewriting the checkpoint as the
@@ -172,8 +180,17 @@ public struct PrivilegedUninstall: Sendable {
         let label = RetreatDaemonService.launchDaemonLabel
         if let reason = jobs.unload(label: label) {
             steps.append(UninstallStepResult(item: label, outcome: .failed(reason: reason)))
+            return UninstallReport(refusal: nil, steps: steps)
         } else {
             steps.append(UninstallStepResult(item: label, outcome: .removed))
+        }
+
+        // A queued activation can reach a temporarily unresponsive daemon
+        // between an offline read and bootout. Never erase a newer decision.
+        if case .refused(let reason) = Self.rulingFromDurableState(
+            store, reservationID: reservationID)
+        {
+            return UninstallReport(refusal: reason, steps: steps)
         }
 
         for url in [
@@ -182,43 +199,43 @@ public struct PrivilegedUninstall: Sendable {
             locations.developmentHelperBundle,
             locations.legacyDevelopmentHelperBinary,
         ] {
-            steps.append(remove(url))
+            let step = remove(url)
+            steps.append(step)
+            if step.isFailure { break }
         }
 
         return UninstallReport(refusal: nil, steps: steps)
     }
 
-    /// The ruling read from the daemon's own durable records — the answer for
-    /// when the Mach service does not respond.
-    ///
-    /// Reached when the daemon is not running, which during a Commitment is
-    /// itself a suspicious state: an uninstall attempt that first stops the
-    /// authority and then asks it for permission must not get a free pass. So
-    /// the record is read directly, and it is read the way ADR 0015 says time
-    /// works — a Commitment recovered from disk has *not* been consuming its
-    /// remaining duration while nothing was running, so an unexpired record is
-    /// still an active Commitment however long ago it was written.
-    ///
-    /// Unreadable records refuse. That is the opposite of the daemon's own
-    /// start-up ladder, which fails open to keep a Mac usable (ADR 0018), and
-    /// deliberately so: failing open costs enforcement Retreat cannot deliver
-    /// anyway, while permitting an uninstall it cannot justify would hand a
-    /// bypass to anyone able to damage a file.
+    /// An unresponsive Mach service does not establish idle. Both records
+    /// must agree, including the exclusive maintenance reservation. A deadline
+    /// can establish expiry only within its own identified boot session.
     public static func rulingFromDurableState(
         _ store: DurableCommitmentStore = .file(),
-        asOf now: Date = Date()
+        asOf now: Date = Date(),
+        reservationID: UUID? = nil,
+        continuousSeconds: TimeInterval = BootClock.continuousSeconds,
+        bootID: String? = BootClock.bootID
     ) -> UninstallRuling {
         let recovery = store.recover()
-
-        guard recovery.source != .failedOpen else {
+        guard recovery.isSound else { return .refused(.enforcementStateUnknown) }
+        guard let checkpoint = recovery.checkpoint else { return .mayUninstall }
+        if let lease = checkpoint.reservation, lease.id != reservationID,
+            lease.isLive(at: continuousSeconds, bootID: bootID)
+        {
             return .refused(.enforcementStateUnknown)
         }
-        guard let commitment = recovery.checkpoint?.state.activeCommitment else {
-            return .mayUninstall
+        guard let active = checkpoint.state.activeCommitment else { return .mayUninstall }
+        var remaining = active.remainingDuration
+        if let anchor = checkpoint.anchor, let bootID, anchor.bootID == bootID,
+            anchor.continuousSeconds <= continuousSeconds
+        {
+            remaining = anchor.deadline - continuousSeconds
         }
-        guard commitment.remainingDuration > 0 else { return .mayUninstall }
-
-        return .refused(.commitmentActive(endsAt: commitment.projectedEndTime(asOf: now)))
+        guard remaining > 0 else { return .mayUninstall }
+        return .refused(
+            .commitmentActive(
+                endsAt: ProjectedEndTime(projectingFrom: now, remainingDuration: remaining)))
     }
 
     private func remove(_ url: URL) -> UninstallStepResult {

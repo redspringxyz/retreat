@@ -121,11 +121,17 @@ enum UninstallCopy {
             } ?? "Website blocking has been turned off."
         )
 
-        lines.append(
-            outcome.daemonProblem.map {
-                "Background protection is still registered — \($0)."
-            } ?? "Background protection has been removed."
-        )
+        if outcome.systemExtensionProblem != nil || outcome.daemonProblem != nil {
+            if let problem = outcome.daemonProblem {
+                lines.append("Background protection is still registered — \(problem).")
+            }
+            lines.append("Your websites and groups are still on this Mac. Try uninstalling again after resolving the issue.")
+            return UninstallCompletion(
+                title: "Retreat is partly uninstalled", body: lines.joined(separator: "\n\n"),
+                copyCommandTitle: copyCommand, command: "", doneTitle: done
+            )
+        }
+        lines.append("Background protection has been removed.")
 
         lines.append(
             outcome.collectionProblem.map {
@@ -142,7 +148,7 @@ enum UninstallCopy {
 
         return UninstallCompletion(
             title: outcome.isCompleteSoFar
-                ? "Retreat has been uninstalled"
+                ? "Finish uninstalling Retreat"
                 : "Retreat is partly uninstalled",
             body: lines.joined(separator: "\n\n"),
             copyCommandTitle: copyCommand,

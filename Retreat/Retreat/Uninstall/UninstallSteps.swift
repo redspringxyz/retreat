@@ -125,12 +125,16 @@ struct SMAppServiceDaemonUnregistration: DaemonUnregistering {
 @MainActor
 struct CollectionDirectoryRemoval: CollectionRemoving {
     func removeCollection() -> String? {
+        CollectionStore.flushPendingWrites()
         guard let directory = try? CollectionStore.applicationSupportDirectory() else {
-            return nil
+            return "Retreat couldn’t locate the collection folder."
         }
-        guard FileManager.default.fileExists(atPath: directory.path) else { return nil }
         do {
-            try FileManager.default.removeItem(at: directory)
+            try FaviconStore.shared.removeCache()
+            if FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.removeItem(at: directory)
+            }
+            OnboardingModel.forgetCompletion(in: .standard)
             return nil
         } catch {
             return error.localizedDescription
@@ -174,6 +178,11 @@ struct UninstallDialogs: UninstallPresenting {
         let alert = NSAlert()
         alert.messageText = completion.title
         alert.informativeText = completion.body
+        guard !completion.command.isEmpty else {
+            alert.addButton(withTitle: completion.doneTitle)
+            alert.runModal()
+            return
+        }
         alert.addButton(withTitle: completion.copyCommandTitle)
         alert.addButton(withTitle: completion.doneTitle)
 

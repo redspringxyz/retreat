@@ -59,7 +59,14 @@ public struct NEFilterManagerConfiguration: FilterConfiguring {
             // matched would leave whatever was last written on disk in force —
             // including a configuration naming a different provider bundle —
             // which is the one thing rebuilding it above was meant to prevent.
-            try await manager.saveToPreferences()
+            do {
+                try await manager.saveToPreferences()
+            } catch let error as NSError
+                where error.domain == NEFilterErrorDomain
+                && error.code == NEFilterManagerError.configurationPermissionDenied.rawValue
+            {
+                throw FilterConfigurationError.permissionDenied
+            }
             return
         }
 
@@ -138,6 +145,22 @@ public struct NEFilterManagerConfiguration: FilterConfiguring {
         return FilterPathReadiness(
             extensionIsApproved: names,
             filterConfigurationIsEnabled: names && manager.isEnabled
+                && manager.providerConfiguration?.filterSockets == true
+                && manager.providerConfiguration?.filterPackets == false
+                && manager.grade == .firewall
         )
+    }
+
+    public func changes() -> AsyncStream<Void> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task {
+                for await _ in NotificationCenter.default.notifications(
+                    named: .NEFilterConfigurationDidChange
+                ) {
+                    continuation.yield()
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 }

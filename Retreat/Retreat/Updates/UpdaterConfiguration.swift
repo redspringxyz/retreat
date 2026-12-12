@@ -22,16 +22,8 @@ struct UpdaterConfiguration: Hashable, Sendable {
     /// says nothing about itself beyond the version in its User-Agent.
     let sendsSystemProfile: Bool
 
-    /// `SPUUpdater.automaticallyDownloadsUpdates`. True: ADR 0016 wants an
-    /// update *staged* during a Commitment, so that expiry is followed by an
-    /// install rather than by a download.
+    /// Prevent Sparkle from silently staging an install for the next quit.
     let automaticallyDownloadsUpdates: Bool
-
-    /// Sparkle's "install on quit" behaviour. **False.** It would replace
-    /// components without asking anyone, which is both the mid-Commitment
-    /// replacement the gate exists to prevent and the mid-session surprise the
-    /// ticket rules out.
-    let automaticallyInstallsUpdates: Bool
 
     /// `SPUUpdater.updateCheckInterval`. Daily: often enough that a 24-hour
     /// Commitment does not hold an update for long, rare enough that the feed
@@ -42,8 +34,7 @@ struct UpdaterConfiguration: Hashable, Sendable {
     static let retreat = UpdaterConfiguration(
         feedURL: feedURL,
         sendsSystemProfile: false,
-        automaticallyDownloadsUpdates: true,
-        automaticallyInstallsUpdates: false,
+        automaticallyDownloadsUpdates: false,
         checkInterval: 24 * 60 * 60
     )
 

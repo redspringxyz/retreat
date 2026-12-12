@@ -16,6 +16,9 @@ public enum DaemonOperation: String, CaseIterable, Hashable, Sendable {
     /// Read the current authority state. Inspection only.
     case status
 
+    /// Temporarily exclude new activation during an idle-only update or removal.
+    case maintenance
+
     /// Start the one permitted active Commitment (ADR 0006). Refused with
     /// ``DaemonError/commitmentAlreadyActive`` while one is active — the app
     /// routes that into strengthening (story 30).

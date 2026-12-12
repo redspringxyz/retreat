@@ -199,12 +199,18 @@ if [[ -z "${RETREAT_SPARKLE_PUBLIC_KEY:-}" ]]; then
 fi
 
 if [[ "$SKIP_NOTARIZE" == "0" ]]; then
-	if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
-		note_missing "notarytool credentials for keychain profile \"$NOTARY_PROFILE\".
-           Store them once with:
+	if ! notary_error="$(xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" 2>&1 >/dev/null)"; then
+		if [[ "$notary_error" == *"required agreement"* ]]; then
+			note_missing "an active Apple Developer agreement. Ask the Account Holder to review
+           pending agreements at https://developer.apple.com/account/ and retry."
+		else
+			note_missing "notary service access for keychain profile \"$NOTARY_PROFILE\".
+           Run xcrun notarytool history --keychain-profile $NOTARY_PROFILE for details.
+           If the profile is missing, store it once with:
              xcrun notarytool store-credentials $NOTARY_PROFILE \\
                  --apple-id <apple-id> --team-id $TEAM_ID --password <app-specific-password>
-           Or re-run with --skip-notarize to sign without notarizing."
+           Use --skip-notarize only for a packaging dry run."
+		fi
 	fi
 fi
 
@@ -355,6 +361,8 @@ if [[ -z "${RETREAT_SPARKLE_PUBLIC_KEY:-}" ]]; then
            \"\$SPARKLE_BIN/generate_keys\" -p
        See Scripts/sparkle-keys.sh and docs/distribution.md § Key custody."
 fi
+[[ "$(plutil -extract SUAllowsAutomaticUpdates raw "$APP/Contents/Info.plist")" == false ]] ||
+    fail "This archive does not disable automatic installation. Check Retreat-Info.plist."
 say "Writing Sparkle keys into Info.plist"
 /usr/libexec/PlistBuddy \
 	-c "Add :SUPublicEDKey string $RETREAT_SPARKLE_PUBLIC_KEY" \
@@ -544,8 +552,8 @@ echo "  removed the build's own copies ($STAGE, $DMG_ROOT, $DERIVED_DATA)"
 
 if [[ "$SKIP_NOTARIZE" == "1" ]]; then
 	say "Skipping notarization (--skip-notarize)"
-	echo "  The disk image is signed but NOT notarized. Gatekeeper will refuse it"
-	echo "  on any Mac other than this one. Do not ship it."
+	echo "  This signed disk image is NOT notarized. macOS can reject the website"
+	echo "  filter even on the build Mac. Do not ship it or use it to test setup."
 	exit 0
 fi
 
@@ -562,10 +570,13 @@ echo "--- spctl -a -vvv -t install (disk image)"
 spctl -a -vvv -t install "$DMG" || true
 echo "--- spctl -a -vv (app inside the image)"
 CHECK_MOUNT="$(mktemp -d)"
+trap 'rmdir "$CHECK_MOUNT" 2>/dev/null || true' EXIT
 hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$CHECK_MOUNT" >/dev/null
-spctl -a -vv "$CHECK_MOUNT/Retreat.app" || true
+trap 'hdiutil detach "$CHECK_MOUNT" >/dev/null && rmdir "$CHECK_MOUNT"' EXIT
+spctl -a -vv "$CHECK_MOUNT/Retreat.app"
 codesign --verify --deep --strict --verbose=2 "$CHECK_MOUNT/Retreat.app"
 hdiutil detach "$CHECK_MOUNT" >/dev/null
+trap - EXIT
 rmdir "$CHECK_MOUNT" 2>/dev/null || true
 
 say "Appcast entry"

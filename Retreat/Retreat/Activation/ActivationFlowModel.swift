@@ -60,6 +60,8 @@ final class ActivationFlowModel {
     private let authority: any CommitmentAuthorityClient
     private let readinessChecker: any EnforcementReadinessChecking
     private let now: @Sendable () -> Date
+    private let currentStatus: (@MainActor () -> DaemonStatus?)?
+    private var checkID = 0
     private let onFinish: (Outcome) -> Void
 
     init(
@@ -68,6 +70,7 @@ final class ActivationFlowModel {
         authority: any CommitmentAuthorityClient,
         readinessChecker: any EnforcementReadinessChecking,
         now: @escaping @Sendable () -> Date = { .now },
+        currentStatus: (@MainActor () -> DaemonStatus?)? = nil,
         onFinish: @escaping (Outcome) -> Void = { _ in }
     ) {
         self.websites = websites
@@ -75,6 +78,7 @@ final class ActivationFlowModel {
         self.authority = authority
         self.readinessChecker = readinessChecker
         self.now = now
+        self.currentStatus = currentStatus
         self.onFinish = onFinish
         // The flow opens with All Websites chosen — the common case needs no
         // clicks, and the radio shows the choice it is making. This is still a
@@ -165,9 +169,17 @@ final class ActivationFlowModel {
         case expired
     }
 
+    /// A push can revoke a successful check while Review is still open.
+    private var hasCurrentProof: Bool {
+        guard let currentStatus else { return true }
+        guard let status = currentStatus(), status.commitment == .idle,
+              status.compatibility?.isCompatibleWithClient == true else { return false }
+        return status.readiness.permitsActivation(asOf: now())
+    }
+
     var readinessSummary: ReadinessSummary {
         if isCheckingReadiness { return .checking }
-        guard let readiness, readiness.permitsConfirmation(asOf: now()) else { return .expired }
+        guard hasCurrentProof, let readiness, readiness.permitsConfirmation(asOf: now()) else { return .expired }
         return .ready
     }
 
@@ -177,29 +189,35 @@ final class ActivationFlowModel {
     var canConfirm: Bool {
         guard proposal != nil, !isCheckingReadiness, !isActivating else { return false }
         guard let readiness else { return false }
-        return readiness.permitsConfirmation(asOf: now())
+        return hasCurrentProof && readiness.permitsConfirmation(asOf: now())
     }
 
     /// Whether the readiness answer has aged out and needs re-establishing.
     var isReadinessStale: Bool {
         guard let readiness else { return true }
-        return !readiness.isFresh(asOf: now())
+        return !readiness.isFresh(asOf: now()) || (readiness.isReady && !hasCurrentProof)
     }
 
     /// Re-establishes readiness when the last answer has aged out. The review
     /// screen calls this rather than letting a stale result sit there looking
     /// current.
     func refreshReadinessIfStale() async {
-        guard isReadinessStale, !isCheckingReadiness, !isActivating else { return }
+        guard step == .review, isReadinessStale, !isCheckingReadiness, !isActivating else { return }
         await refreshReadiness()
     }
 
     private func refreshReadiness() async {
+        checkID += 1
+        let token = checkID
         isCheckingReadiness = true
         let outcome = await readinessChecker.checkReadiness()
+        guard checkID == token else { return }
         isCheckingReadiness = false
-
-        let result = ReadinessResult(readiness: outcome, checkedAt: now())
+        guard step == .review else { return }
+        let answer: EnforcementReadiness = (outcome == .ready && !hasCurrentProof)
+            ? .notReady(.enforcementUnproven) : outcome
+        let date = answer == .ready ? currentStatus?()?.readiness.validatedAt : nil
+        let result = ReadinessResult(readiness: answer, checkedAt: date ?? now())
         readiness = result
         if let refusal = result.refusal {
             step = .refused(refusal)
@@ -230,10 +248,21 @@ final class ActivationFlowModel {
             onFinish(.activated(status))
         } catch {
             let daemonError = DaemonError.mapping(error)
-            if case .commitmentAlreadyActive(let active) = daemonError {
+            switch daemonError {
+            case .commitmentAlreadyActive(let active):
                 onFinish(.alreadyActive(active))
-            } else if let refusal = ActivationRefusal(daemonError: daemonError) {
-                step = .refused(refusal)
+            case .daemonDidNotAnswer, .daemonUnavailable:
+                // The transport already checked the command ID. Never
+                // turn remaining uncertainty into "nothing started".
+                if let status = try? await authority.status(), status.isActive {
+                    onFinish(.activated(status))
+                } else {
+                    step = .refused(ActivationRefusal(cause: .activationUnconfirmed))
+                }
+            default:
+                if let refusal = ActivationRefusal(daemonError: daemonError) {
+                    step = .refused(refusal)
+                }
             }
         }
     }
@@ -242,7 +271,17 @@ final class ActivationFlowModel {
 
     /// Re-runs the check. The only forward action a refusal offers.
     func retry() async {
-        guard case .refused = step else { return }
+        guard case .refused(let refusal) = step, !isCheckingReadiness else { return }
+        if refusal.cause == .activationUnconfirmed {
+            isCheckingReadiness = true
+            let status = try? await authority.status()
+            isCheckingReadiness = false
+            guard case .refused = step, let status else { return }
+            if status.isActive {
+                onFinish(.activated(status))
+                return
+            }
+        }
         step = .review
         await refreshReadiness()
     }
@@ -250,6 +289,8 @@ final class ActivationFlowModel {
     // MARK: - Navigation
 
     func goBack() {
+        checkID += 1
+        isCheckingReadiness = false
         switch step {
         case .choose:
             break
@@ -259,6 +300,8 @@ final class ActivationFlowModel {
     }
 
     func cancel() {
+        checkID += 1
+        step = .choose
         onFinish(.cancelled)
     }
 }

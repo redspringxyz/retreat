@@ -42,6 +42,9 @@ enum FilterConsentState: Hashable, Sendable {
 @MainActor
 protocol FilterConsentChecking: AnyObject {
     var state: FilterConsentState { get }
+    var latest: DaemonStatus? { get }
+    var obstacle: EnforcementTestObstacle? { get }
+    var isRequesting: Bool { get }
 
     /// Asks the daemon to bring the filter configuration up now, putting the
     /// consent alert in front of the person while step 2 explains it. Safe to
@@ -69,55 +72,110 @@ final class DaemonFilterConsentSource: FilterConsentChecking {
     private(set) var state: FilterConsentState = .notYetAsked
 
     private let authority: any CommitmentAuthorityClient
-    private var isRequesting = false
+    private let adopt: (DaemonStatus) -> Void
+    private let session: DaemonSession
+    private var requestedAt: ContinuousClock.Instant?
+    private(set) var isRequesting = false
+    private(set) var latest: DaemonStatus?
+    private(set) var obstacle: EnforcementTestObstacle?
+    private var generation = 0
 
-    nonisolated init(authority: any CommitmentAuthorityClient) {
+    init(
+        authority: any CommitmentAuthorityClient, session: DaemonSession,
+        adopt: @escaping (DaemonStatus) -> Void = { _ in }
+    ) {
+        self.session = session
         self.authority = authority
+        self.adopt = adopt
     }
 
-    func requestConsent() {
+    /// Only a connection failure *before* asking the daemon may retry on
+    /// its own. A timeout after sending can mean an alert is still open.
+    func requestConsent() { requestConsent(retrying: false) }
+
+    private func requestConsent(retrying: Bool) {
         guard state == .notYetAsked, !isRequesting else { return }
+        generation += 1
         isRequesting = true
-        // Asked is a fact the moment the request goes out, and it is all
-        // `waiting` claims. A request the daemon turns out not to answer —
-        // not installed yet, or a daemon from before this operation existed —
-        // steps back to notYetAsked so the watch loop asks again rather than
-        // waiting on a save nobody is attempting.
         state = .waiting
-        Task { [weak self] in
-            do {
-                let status = try await self?.authority.armFilterConfiguration()
-                self?.adopt(status)
-            } catch {
-                self?.state = .notYetAsked
+        obstacle = nil
+        Task {
+            defer { isRequesting = false }
+            for delay in [Duration.zero, .milliseconds(500), .seconds(2)] {
+                if delay > .zero { try? await Task.sleep(for: delay) }
+                do {
+                    let status = try await session.announce()
+                    record(status)
+                    guard status.compatibility?.isCompatibleWithClient == true,
+                        status.commitment == .idle, !state.isGranted,
+                        retrying || status.readiness.configurationFailure == nil else { return }
+                    break
+                } catch {
+                    let failure = DaemonError.mapping(error)
+                    if case .daemonUnavailable = failure, delay < .seconds(2) { continue }
+                    report(failure)
+                    return
+                }
             }
-            self?.isRequesting = false
+            do {
+                // The daemon starts the save asynchronously, so the first
+                // reply can legitimately still describe a disabled filter.
+                requestedAt = .now
+                record(try await authority.armFilterConfiguration())
+            } catch {
+                report(DaemonError.mapping(error))
+            }
         }
     }
 
     func askAgain() {
         guard state == .waiting, !isRequesting else { return }
         state = .notYetAsked
-        requestConsent()
+        requestConsent(retrying: true)
     }
 
     func refresh() async {
-        adopt(try? await authority.status())
+        guard !isRequesting else { return }
+        generation += 1
+        let token = generation
+        do {
+            let status = try await authority.status()
+            guard token == generation else { return }
+            record(status)
+        } catch {
+            guard token == generation else { return }
+            report(DaemonError.mapping(error))
+        }
     }
 
-    /// Adopts one status. Enabled is granted; not enabled changes nothing on
-    /// its own — a save can be legitimately in flight behind the alert, and
-    /// only a request that *errored* walks `waiting` back.
-    ///
-    /// `granted` does step down when the daemon stops reporting the
-    /// configuration: evidence that has gone is evidence Retreat no longer
-    /// has, the same rule the component rows keep.
-    private func adopt(_ status: DaemonStatus?) {
-        guard let status else { return }
-        if status.readiness.filterConfigurationIsEnabled {
+    private func report(_ failure: DaemonError) {
+        latest = nil
+        obstacle = DaemonEnforcementTest.obstacle(for: failure, evidence: .detected())
+        if state == .granted { state = .waiting }
+    }
+
+    private func record(_ status: DaemonStatus) {
+        latest = status
+        adopt(status)
+        guard status.compatibility?.isCompatibleWithClient == true else {
+            obstacle = .incompatibleDaemon
+            state = .waiting
+            return
+        }
+        if let failure = status.readiness.configurationFailure {
+            state = .waiting
+            obstacle = switch failure {
+            case .permissionDenied: .filterPermissionDenied
+            case .disabled: .filterNotArmed
+            case .unavailable: .filterUnavailable
+            }
+        } else if status.readiness.filterConfigurationIsEnabled {
             state = .granted
-        } else if state == .granted {
-            state = .notYetAsked
+            requestedAt = nil
+            obstacle = nil
+        } else if state == .granted || requestedAt.map({ $0.duration(to: .now) > .seconds(30) }) == true {
+            state = .waiting
+            obstacle = .filterNotArmed
         }
     }
 }
@@ -131,6 +189,9 @@ final class DaemonFilterConsentSource: FilterConsentChecking {
 @Observable
 final class StubFilterConsent: FilterConsentChecking {
     var state: FilterConsentState
+    var latest: DaemonStatus?
+    var obstacle: EnforcementTestObstacle?
+    var isRequesting = false
 
     /// How many times consent was asked for, so a test can assert the step
     /// asks exactly when the approvals it depends on are in.

@@ -139,6 +139,17 @@ struct ObservedCommitmentTests {
         #expect(extended.projectionMovedLater(than: before) == false)
     }
 
+    @Test func aShiftedCalendarLimitPreservesTheElapsedBudget() {
+        let observedAt = activatedAt.addingTimeInterval(48 * 3600)
+        let active = ActiveCommitmentStatus(
+            activatedAt: activatedAt, scopeGeneration: 1, scope: [Domain("example.com")!],
+            remainingDuration: 3600,
+            projectedEndTime: ProjectedEndTime(date: observedAt.addingTimeInterval(3600)),
+            latestPermittedEndTime: observedAt.addingTimeInterval(3 * 3600), health: .healthy)
+        let observed = ObservedCommitment(status: active, observedAt: observedAt)
+        #expect(observed.maximumExtension(asOf: observedAt) == 2 * 3600)
+    }
+
     // MARK: - Scope
 
     @Test func theScopeIsOfferedAsADomainModelScopeSoCoverageIsHierarchical() {

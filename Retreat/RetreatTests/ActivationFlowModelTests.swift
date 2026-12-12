@@ -390,7 +390,7 @@ struct ActivationFlowModelTests {
         #expect(reported == active)
     }
 
-    @Test func aDaemonRefusalLandsInTheRefusalStateRatherThanActivating() async {
+    @Test func aLostReplyLeavesTheOutcomeUnknown() async {
         let authority = StubCommitmentAuthorityClient(
             activationFailure: .daemonUnavailable(detail: "not installed")
         )
@@ -400,8 +400,35 @@ struct ActivationFlowModelTests {
 
         await model.beginCommitment()
 
-        #expect(model.step == .refused(ActivationRefusal(cause: .daemonUnavailable)))
+        #expect(model.step == .refused(ActivationRefusal(cause: .activationUnconfirmed)))
         #expect(outcome == nil)
+        authority.publish(SampleCollection.activeStatus())
+        await model.retry()
+        #expect(authority.activationRequests.count == 1)
+        guard case .activated(let status) = outcome else {
+            Issue.record("Retry should discover the active Commitment")
+            return
+        }
+        #expect(status.isActive)
+    }
+
+    @Test func liveRevocationWithdrawsConfirmationWithoutDiscardingSelection() async {
+        let authority = StubCommitmentAuthorityClient(currentStatus: DaemonStatus(
+            observedAt: .now, commitment: .idle, readiness: SampleCollection.validatedReadiness(),
+            compatibility: DaemonCompatibility()
+        ))
+        let model = ActivationFlowModel(
+            websites: websites, groups: groups, authority: authority,
+            readinessChecker: StubEnforcementReadinessChecker(readiness: .ready),
+            currentStatus: { authority.currentStatus }
+        )
+        await advancedToReview(model)
+        #expect(model.canConfirm)
+        authority.publish(DaemonStatus(observedAt: .now, commitment: .idle))
+        #expect(!model.canConfirm)
+        await model.beginCommitment()
+        #expect(authority.activationRequests.isEmpty)
+        #expect(model.selectionDraft.choosesAllWebsites)
     }
 
     @Test func cancellingFinishesWithoutStartingAnything() async {

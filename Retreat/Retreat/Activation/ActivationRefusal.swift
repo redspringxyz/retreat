@@ -28,6 +28,8 @@ nonisolated enum ActivationRefusalCause: Hashable, Sendable {
     /// ``daemonUnavailable`` because only this one has something to tell a
     /// person to do.
     case daemonApprovedButNotRunning
+    case incompatibleDaemon
+    case activationUnconfirmed
     /// The daemon took the request and did not answer it within the call's
     /// bounded wait (issue #76). Kept apart from ``daemonUnavailable`` for the
     /// same reason ``connectionNotAuthorized`` is: something was there, and
@@ -111,6 +113,8 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
     /// readiness line. Nothing started, and it says so.
     var headline: String {
         switch cause {
+        case .activationUnconfirmed:
+            "Retreat couldn’t confirm whether your Commitment started."
         case .scopeResolvedEmpty:
             "What you chose doesn’t contain any websites right now, so nothing started."
         default:
@@ -134,16 +138,11 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
             "Retreat couldn’t reach its background protection — the part that keeps a "
                 + "Commitment running."
         case .daemonApprovedButNotRunning:
-            // Says the two things it has established, what Retreat already
-            // tried on its own (issue #93's automatic re-bootstrap), and then
-            // hedges the one thing it has not: the app cannot read macOS's
-            // record of the registration, so "needs a fresh start" is offered
-            // as the usual reason, never as a finding.
-            "macOS reports Retreat’s background protection as approved, and Retreat’s own copy "
-                + "of it is in place — and nothing answered, even after Retreat tried "
-                + "re-registering it. Usually that means macOS’s record of it needs a fresh "
-                + "start: switching Retreat off and on under Login Items & Extensions is the "
-                + "lightest way to give it one, and installing Retreat again is the surest."
+            OnboardingCopy.cause(.daemonApprovedButNotRunning)
+        case .activationUnconfirmed:
+            "The connection was interrupted. Try Again checks the current status before you can begin."
+        case .incompatibleDaemon:
+            OnboardingCopy.cause(.incompatibleDaemon)
         case .daemonDidNotAnswer:
             "Background protection took the request and didn’t answer, so nothing has started."
         case .connectionNotAuthorized:
@@ -171,6 +170,8 @@ nonisolated extension ActivationRefusalCause {
         .enforcementUnproven,
         .daemonUnavailable,
         .daemonApprovedButNotRunning,
+        .incompatibleDaemon,
+        .activationUnconfirmed,
         .daemonDidNotAnswer,
         .connectionNotAuthorized,
         .scopeResolvedEmpty,

@@ -29,7 +29,7 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
         case .approved: "Approved"
         case .waiting: "Waiting for approval…"
         case .notRequested: "Retreat asks macOS in a moment."
-        case .needsRecovery: "Not approved yet — see “\(OnboardingCopy.approvalHelp)” below."
+        case .needsRecovery: "Needs attention — see the steps below."
         }
     }
 
@@ -84,11 +84,13 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
 /// and none of the component recovery vocabulary applies to it.
 struct FilterConsentRow: Hashable, Sendable {
     let state: FilterConsentState
+    var obstacle: EnforcementTestObstacle? = nil
 
     var label: String { OnboardingCopy.consentLabel }
 
     var detail: String {
-        switch state {
+        if obstacle != nil { return "Needs attention" }
+        return switch state {
         case .notYetAsked: OnboardingCopy.consentNotYetAsked
         case .waiting: OnboardingCopy.consentWaiting
         case .granted: OnboardingCopy.consentGranted
@@ -145,6 +147,12 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             "macOS couldn’t find Retreat’s website blocking"
         case .registrationNotFound:
             "macOS has no record of Retreat’s background protection"
+        case .differentBuild:
+            "Website blocking needs a matching version"
+        case .invalidSignature:
+            "macOS couldn’t verify Retreat’s website filter"
+        case .timedOut:
+            "macOS hasn’t confirmed website blocking"
         case .restartRequired:
             "Restart to finish installing website blocking"
         case .unattributed:
@@ -171,6 +179,14 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             "Background protection ships inside Retreat, and macOS still reports no usable "
                 + "record of it. That can happen when an earlier install from this developer left "
                 + "one behind. Retreat can’t tell from here, so it won’t say which."
+        case .differentBuild:
+            "Retreat can only replace an older version while background protection confirms "
+                + "there’s no Commitment running."
+        case .invalidSignature(let code):
+            "macOS rejected the filter’s signature (code \(code)). This copy of Retreat may be "
+                + "damaged or missing Apple’s notarization."
+        case .timedOut:
+            "The request timed out. Check for a pending approval, then try again."
         case .restartRequired:
             "macOS has accepted Retreat’s website blocking and will finish installing it the "
                 + "next time this Mac starts up. Until then Retreat can’t block anything, so it "
@@ -231,9 +247,7 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
                     + "that section only once some network extension is registered, so on this Mac "
                     + "there may well be none — and anything under it is left over from an earlier "
                     + "install.",
-                "If the section is there, press its ⓘ, remove the Retreat entry, and press Try "
-                    + "again. Retreat notices on its own either way — and if macOS keeps saying "
-                    + "this, it is worth reporting.",
+                "Leave existing entries enabled. If the problem continues, copy diagnostics for support.",
             ]
         case .registrationNotFound:
             [
@@ -241,6 +255,21 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
                 "Under \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)), look for "
                     + "Retreat — or an older entry from this developer — and switch it on.",
                 "Press Try again — Retreat asks macOS to register once more.",
+            ]
+        case .differentBuild:
+            [
+                "Open the latest version of Retreat from Applications.",
+                "After any Commitment ends, check that background protection is enabled and try again.",
+            ]
+        case .invalidSignature:
+            [
+                "Quit Retreat and download a fresh, signed and notarized copy from the developer.",
+                "Replace Retreat in Applications and open it again.",
+            ]
+        case .timedOut:
+            [
+                "Check Network Extensions in System Settings ▸ General ▸ Login Items & Extensions.",
+                "If there’s no pending approval, try again to check the installed version.",
             ]
         case .restartRequired:
             [
@@ -261,9 +290,9 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
     /// be worse than offering none.
     var destination: SystemSettingsDestination? {
         switch obstacle {
-        case .notAllowed, .extensionNotFound, .registrationNotFound, .unattributed:
+        case .timedOut, .notAllowed, .extensionNotFound, .registrationNotFound, .unattributed:
             .loginItemsAndExtensions
-        case .appNotInApplications, .restartRequired:
+        case .differentBuild, .invalidSignature, .appNotInApplications, .restartRequired:
             nil
         }
     }
@@ -324,7 +353,7 @@ extension PrivilegedComponentObstacle {
     /// Every obstacle, so the copy sweeps cannot miss one a new case introduces.
     static let allSampleObstacles: [PrivilegedComponentObstacle] = [
         .notAllowed, .appNotInApplications, .extensionNotFound(code: 4), .registrationNotFound,
-        .restartRequired, .unattributed(code: 4),
+        .restartRequired, .timedOut, .differentBuild, .invalidSignature(code: 8), .unattributed(code: 4),
     ]
 }
 

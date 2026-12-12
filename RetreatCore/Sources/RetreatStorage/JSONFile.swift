@@ -7,11 +7,13 @@ protocol StoredDocument: Codable, Sendable {
     var schemaVersion: Int { get }
 }
 
+private struct SchemaHeader: Decodable { let schemaVersion: Int }
+
 /// One durable JSON file: atomic saves (write-temp-then-rename), one `.bak`
 /// generation kept on every successful save, and a load path that prefers the
 /// main file, falls back to the backup, and never destroys a file it could not
 /// read.
-struct JSONFile<Document: StoredDocument> {
+struct JSONFile<Document: StoredDocument>: Sendable {
     let url: URL
 
     var backupURL: URL { url.appendingPathExtension("bak") }
@@ -39,6 +41,10 @@ struct JSONFile<Document: StoredDocument> {
             case .failure(let cause):
                 // The main file exists but is unusable. Move it aside before
                 // anything writes over it, then try the backup.
+                if case .writtenByANewerVersion = cause {
+                    return LoadResult(value: nil, error: .unreadable(
+                        file: url, quarantinedCopy: nil, cause: cause))
+                }
                 let quarantined = quarantine(url)
                 if fileManager.fileExists(atPath: backupURL.path),
                     case .success(let document) = decode(backupURL)
@@ -65,6 +71,10 @@ struct JSONFile<Document: StoredDocument> {
                     error: .recoveredFromBackup(file: url, quarantinedCopy: nil, cause: .missing)
                 )
             case .failure(let cause):
+                if case .writtenByANewerVersion = cause {
+                    return LoadResult(value: nil, error: .unreadable(
+                        file: url, quarantinedCopy: nil, cause: cause))
+                }
                 return LoadResult(
                     value: nil,
                     error: .unreadable(
@@ -84,12 +94,23 @@ struct JSONFile<Document: StoredDocument> {
             try fileManager.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-            try data.write(to: temporaryURL, options: .atomic)
-            if fileManager.fileExists(atPath: url.path) {
-                try? fileManager.removeItem(at: backupURL)
-                try fileManager.moveItem(at: url, to: backupURL)
+            // Never rename the only good primary out of the way. Check the
+            // header separately because future document fields may not decode.
+            if fileManager.fileExists(atPath: backupURL.path),
+                let header = try? decoder.decode(SchemaHeader.self, from: Data(contentsOf: backupURL)),
+                header.schemaVersion > Document.currentSchemaVersion {
+                return .saveFailed(file: url, reason: "A newer version of Retreat wrote the backup")
             }
-            try fileManager.moveItem(at: temporaryURL, to: url)
+            if fileManager.fileExists(atPath: url.path) {
+                let contents = try Data(contentsOf: url)
+                let header = try decoder.decode(SchemaHeader.self, from: contents)
+                guard header.schemaVersion <= Document.currentSchemaVersion else {
+                    return .saveFailed(file: url, reason: "Open this file in a newer version of Retreat")
+                }
+                _ = try decoder.decode(Document.self, from: contents)
+                try contents.write(to: backupURL, options: .atomic)
+            }
+            try data.write(to: url, options: .atomic)
             return nil
         } catch {
             return .saveFailed(file: url, reason: error.localizedDescription)
@@ -104,11 +125,11 @@ struct JSONFile<Document: StoredDocument> {
     private func decode(_ file: URL) -> DecodeOutcome {
         do {
             let data = try Data(contentsOf: file)
-            let document = try decoder.decode(Document.self, from: data)
-            guard document.schemaVersion <= Document.currentSchemaVersion else {
-                return .failure(.writtenByANewerVersion(schemaVersion: document.schemaVersion))
+            let header = try decoder.decode(SchemaHeader.self, from: data)
+            guard header.schemaVersion <= Document.currentSchemaVersion else {
+                return .failure(.writtenByANewerVersion(schemaVersion: header.schemaVersion))
             }
-            return .success(document)
+            return .success(try decoder.decode(Document.self, from: data))
         } catch {
             return .failure(.malformed(reason: error.localizedDescription))
         }

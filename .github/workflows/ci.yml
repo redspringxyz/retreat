@@ -11,14 +11,29 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Build & unit tests (macOS 15)
-    runs-on: macos-15
-    timeout-minutes: 30
+    name: ${{ matrix.os }} · Xcode ${{ matrix.xcode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            xcode: '26.3'
+          - os: macos-26
+            xcode: '26.6'
+    runs-on: ${{ matrix.os }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Record toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --show-sdk-version
+          swift --version
+          cat Retreat/Retreat.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
       # Code signing is disabled on CI: the filter system extension and daemon
       # entitlements require Developer ID assets that never live on runners.
@@ -38,22 +53,34 @@ jobs:
             test | tee xcodebuild.log | grep -vE '^$' | tail -200
 
       - name: Swift package tests
-        # Local Swift packages (e.g. RetreatCore, ticket 0001/issue #17) are
-        # tested directly as they appear; safe no-op until then.
+        run: swift test --package-path RetreatCore
+
+      - name: Verify distribution and diagnostics with local fixtures
         run: |
-          set -e
-          found=0
-          for pkg in $(find . -name Package.swift -not -path "*/.build/*" -not -path "*/checkouts/*"); do
-            found=1
-            dir=$(dirname "$pkg")
-            echo "== swift test in $dir =="
-            (cd "$dir" && swift test)
+          bash Scripts/tests/appcast.sh
+          bash Scripts/tests/filter-samples.sh
+
+      - name: Verify optimized universal distribution layout
+        run: |
+          set -o pipefail
+          xcodebuild -project Retreat/Retreat.xcodeproj -scheme Retreat \
+            -configuration Release -destination 'generic/platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" \
+            SWIFT_STRICT_CONCURRENCY=complete CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/products" \
+            build | tee release.log | tail -100
+          app="$RUNNER_TEMP/products/Retreat.app"
+          test "$(plutil -extract SUAllowsAutomaticUpdates raw "$app/Contents/Info.plist")" = false
+          for executable in "$app/Contents/MacOS/Retreat" \
+            "$app/Contents/Library/Helpers/RetreatDaemon.app/Contents/MacOS/RetreatDaemon" \
+            "$app"/Contents/Library/SystemExtensions/*.systemextension/Contents/MacOS/*; do
+            lipo "$executable" -verify_arch arm64 x86_64
           done
-          [ "$found" = "0" ] && echo "No Swift packages yet — skipping." || true
 
       - name: Upload build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: xcodebuild-log
-          path: xcodebuild.log
+          name: xcodebuild-log-${{ matrix.os }}
+          path: |
+            xcodebuild.log
+            release.log

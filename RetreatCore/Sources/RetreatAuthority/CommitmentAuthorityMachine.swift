@@ -17,6 +17,15 @@ import RetreatIPC
 public struct CommitmentAuthorityMachine: Sendable {
     public private(set) var state: AuthorityState
 
+    /// Only the daemon supplies a continuous-time origin. The pure machine
+    /// also accepts legacy commitments that have no elapsed-time metadata.
+    var anchor: CommitmentCheckpoint.Anchor?
+
+    private func boundary(for commitment: Commitment, at now: Date) -> ActivationBoundary {
+        guard let anchor else { return commitment.boundary }
+        return ActivationBoundary(activatedAt: now.addingTimeInterval(-anchor.elapsed))
+    }
+
     /// Whether Retreat can verify that the Scope is enforced, and why not when
     /// it cannot.
     ///
@@ -74,21 +83,24 @@ public struct CommitmentAuthorityMachine: Sendable {
         case .idle:
             .idle
         case .active(let commitment):
-            .active(Self.activeStatus(for: commitment, asOf: now))
+            .active(activeStatus(for: commitment, asOf: now))
         case .expired(let endedAt):
             .expired(endedAt: endedAt)
         }
     }
 
-    static func activeStatus(for commitment: Commitment, asOf now: Date) -> ActiveCommitmentStatus {
+    func activeStatus(for commitment: Commitment, asOf now: Date) -> ActiveCommitmentStatus {
         ActiveCommitmentStatus(
             activatedAt: commitment.activatedAt,
             scopeGeneration: commitment.scope.generation,
             scope: commitment.scope.domains,
             remainingDuration: commitment.remainingDuration,
             projectedEndTime: commitment.projectedEndTime(asOf: now),
-            latestPermittedEndTime: commitment.boundary.latestPermittedEndTime,
-            health: commitment.health
+            latestPermittedEndTime: boundary(for: commitment, at: now).latestPermittedEndTime,
+            health: commitment.health,
+            commitmentID: anchor?.commitmentID,
+            bootID: anchor?.bootID,
+            expiryContinuousSeconds: anchor?.deadline
         )
     }
 
@@ -110,7 +122,7 @@ public struct CommitmentAuthorityMachine: Sendable {
         now: Date
     ) throws(DaemonError) -> DaemonStatus {
         if case .active(let existing) = state {
-            throw .commitmentAlreadyActive(active: Self.activeStatus(for: existing, asOf: now))
+            throw .commitmentAlreadyActive(active: activeStatus(for: existing, asOf: now))
         }
 
         let scope = Scope.resolving(request.selection, from: request.collectionSnapshot)
@@ -189,9 +201,12 @@ public struct CommitmentAuthorityMachine: Sendable {
         guard case .active(var commitment) = state else { throw .noActiveCommitment }
 
         let current = commitment.projectedEndTime(asOf: now)
-        switch commitment.boundary.rulingForExtension(from: current, to: newEndTime) {
+        switch boundary(for: commitment, at: now).rulingForExtension(from: current, to: newEndTime) {
         case .permitted:
             commitment.remainingDuration = newEndTime.date.timeIntervalSince(now)
+            if let sample = anchor?.continuousSeconds {
+                anchor?.deadline = sample + commitment.remainingDuration
+            }
             state = .active(commitment)
             return status(asOf: now)
         case .doesNotStrengthen:
@@ -247,13 +262,19 @@ public struct CommitmentAuthorityMachine: Sendable {
         readiness = EnforcementReadinessReport(
             filterConfigurationIsEnabled: readiness.filterConfigurationIsEnabled,
             validation: validation,
-            validatedAt: instant
+            validatedAt: instant,
+            configurationFailure: readiness.configurationFailure
         )
         return status(asOf: now)
     }
 
-    /// Records what macOS holds for the filter configuration, without
-    /// disturbing the last verdict.
+    mutating func invalidateValidation() {
+        readiness = EnforcementReadinessReport(
+            filterConfigurationIsEnabled: readiness.filterConfigurationIsEnabled,
+            configurationFailure: readiness.configurationFailure)
+    }
+
+    /// A changed configuration invalidates evidence from the previous one.
     ///
     /// Named for what it records. It was `recordFilterArming`, and the caller
     /// passed it the state the daemon had just asked for — an intention filed
@@ -261,14 +282,14 @@ public struct CommitmentAuthorityMachine: Sendable {
     /// reported as enforcement (issue #88).
     @discardableResult
     public mutating func recordFilterConfigurationIsEnabled(
-        _ isEnabled: Bool,
+        _ isEnabled: Bool, failure: FilterConfigurationFailure? = nil,
         now: Date
     ) -> DaemonStatus {
-        readiness = EnforcementReadinessReport(
-            filterConfigurationIsEnabled: isEnabled,
-            validation: readiness.validation,
-            validatedAt: readiness.validatedAt
-        )
+        let enabled = isEnabled && failure == nil
+        if readiness.filterConfigurationIsEnabled != enabled || readiness.configurationFailure != failure {
+            readiness = EnforcementReadinessReport(
+                filterConfigurationIsEnabled: enabled, configurationFailure: failure)
+        }
         return status(asOf: now)
     }
 
@@ -293,7 +314,10 @@ public struct CommitmentAuthorityMachine: Sendable {
         guard seconds > 0, case .active(var commitment) = state else { return status(asOf: now) }
 
         commitment.remainingDuration -= seconds
+        anchor?.elapsed += seconds
+        anchor?.continuousSeconds += seconds
         if commitment.remainingDuration <= 0 {
+            anchor = nil
             state = .expired(endedAt: now)
         } else {
             state = .active(commitment)
