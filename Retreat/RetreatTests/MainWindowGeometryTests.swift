@@ -86,20 +86,26 @@ struct MainWindowGeometryTests {
         )
     }
 
-    /// The acceptance criterion from issue #81: the fail-open header is one
-    /// banner of text, and it may cost the window about that much and no more.
-    @Test("Degraded with no Commitment stays within a header's height of Idle")
-    func degradedCostsNoMoreThanItsHeader() {
+    /// Issue #81 bounds the banner. The recovery buttons now occupy a separate
+    /// row, and native control heights vary by macOS release.
+    @Test("Degraded adds one bounded banner and one row of recovery controls")
+    func degradedCostsNoMoreThanItsHeader() throws {
         let idle = minimumContentSize(of: .idle).height
         let degraded = minimumContentSize(of: .degradedWithoutCommitment).height
+        let model = window(for: .degradedWithoutCommitment).active
+        let presentation = try #require(model.degradedPresentation)
+        let banner = NSHostingController(rootView: UnverifiedEnforcementView(presentation: presentation))
+        let bannerHeight = banner.sizeThatFits(
+            in: CGSize(width: CollectionWindow.minimumWidth, height: 0)
+        ).height
+        #expect(bannerHeight > 0)
+        #expect(bannerHeight < 120)
 
-        #expect(
-            degraded - idle < 120,
-            "Idle \(idle), Degraded \(degraded)"
-        )
-        // And it is not *shorter* than Idle either: the header is really there,
-        // so a pass here cannot mean the Degraded treatment stopped rendering.
-        #expect(degraded > idle)
+        // The controls have 10pt of vertical padding on each side. Allow a
+        // single control up to 40pt tall without hiding a second row.
+        let recoveryHeight = degraded - idle - bannerHeight
+        #expect(recoveryHeight > 20)
+        #expect(recoveryHeight <= 60)
     }
 
     /// Idle is the collection and nothing else, so the floor it lands on is the
