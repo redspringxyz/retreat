@@ -128,7 +128,8 @@ struct ActiveCommitmentModelTests {
                 observedAt: start,
                 commitment: .idle,
                 enforcement: .degraded(.failedOpen),
-                readiness: SampleCollection.validatedReadiness(asOf: start)
+                readiness: SampleCollection.validatedReadiness(asOf: start),
+                compatibility: DaemonCompatibility()
             )
         )
 
@@ -151,7 +152,8 @@ struct ActiveCommitmentModelTests {
             DaemonStatus(
                 observedAt: start,
                 commitment: .idle,
-                readiness: SampleCollection.validatedReadiness(asOf: start)
+                readiness: SampleCollection.validatedReadiness(asOf: start),
+                compatibility: DaemonCompatibility()
             )
         )
 
@@ -552,7 +554,8 @@ struct ActiveCommitmentModelTests {
             DaemonStatus(
                 observedAt: start,
                 commitment: .expired(endedAt: start),
-                readiness: SampleCollection.validatedReadiness(asOf: start)
+                readiness: SampleCollection.validatedReadiness(asOf: start),
+                compatibility: DaemonCompatibility()
             )
         )
 
@@ -592,7 +595,8 @@ struct ActiveCommitmentModelTests {
                 observedAt: start,
                 commitment: .expired(endedAt: start),
                 enforcement: .degraded(.failedOpen),
-                readiness: SampleCollection.validatedReadiness(asOf: start)
+                readiness: SampleCollection.validatedReadiness(asOf: start),
+                compatibility: DaemonCompatibility()
             )
         )
 
@@ -622,7 +626,8 @@ struct ActiveCommitmentModelTests {
             DaemonStatus(
                 observedAt: start,
                 commitment: .expired(endedAt: start),
-                readiness: SampleCollection.validatedReadiness(asOf: start)
+                readiness: SampleCollection.validatedReadiness(asOf: start),
+                compatibility: DaemonCompatibility()
             )
         )
 
@@ -645,7 +650,8 @@ struct ActiveCommitmentModelTests {
             DaemonStatus(
                 observedAt: start,
                 commitment: .expired(endedAt: start),
-                readiness: SampleCollection.validatedReadiness(asOf: start)
+                readiness: SampleCollection.validatedReadiness(asOf: start),
+                compatibility: DaemonCompatibility()
             )
         )
         await model.refresh()

@@ -14,10 +14,9 @@ import Foundation
 /// what is true is that there is nothing to press yet, and one thing to do
 /// instead.
 ///
-/// **Deliberately narrow.** The gate fronts exactly one condition: a Mac that
-/// has *never* passed the end-to-end test (since issue #95, a set-up daemon
-/// whose last passing check has merely aged out reads Ready, because activation
-/// re-proves freshness itself). And the collection stays editable behind it —
+/// The gate is only for unfinished setup. A previously configured Mac can
+/// open Review even when a network change has erased the earlier verdict.
+/// Review must obtain fresh proof. The collection stays editable throughout —
 /// adding Websites and Groups before the first Commitment is the natural thing
 /// to do and touches nothing privileged.
 ///

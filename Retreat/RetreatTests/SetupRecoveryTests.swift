@@ -88,6 +88,41 @@ struct SetupRecoveryTests {
         try await pollUntil { authority.subscriberCount == 1 }
     }
 
+    @Test func firstSetupStaysGatedUntilAnExplicitRetryPasses() async {
+        let authority = StubCommitmentAuthorityClient(currentStatus: status(enabled: true))
+        authority.validationSequence = [.failed(.networkUnavailable), .passed]
+        let active = ActiveCommitmentModel(authority: authority, collection: SampleCollection.emptyStore())
+        let adopt: @MainActor @Sendable (DaemonStatus) -> Void = { active.apply($0) }
+        let session = DaemonSession(authority: authority, adopt: adopt)
+        let setup = OnboardingModel(
+            systemExtension: StubSystemExtensionApproval(approval: .approved),
+            backgroundItem: StubBackgroundItemApproval(approval: .approved),
+            filterConsent: DaemonFilterConsentSource(authority: authority, session: session, adopt: adopt),
+            enforcementTest: DaemonEnforcementReadinessChecker(authority: authority, adopt: adopt),
+            enforcement: active, currentStatus: { active.daemonStatus }
+        )
+
+        await setup.reconcileOnLaunch()
+        #expect(setup.isPresented)
+        #expect(authority.validationRequests == 0)
+        await setup.begin()
+        await setup.runEnforcementTestIfNeeded()
+        #expect(setup.test == .didNotPass(.networkUnavailable))
+        #expect(!setup.hasCompletedSetup)
+        #expect(active.status == .setupIncomplete)
+        #expect(active.menuBar.items.first?.intent == .finishSetup)
+
+        await setup.runEnforcementTest()
+        #expect(authority.validationRequests == 2)
+        #expect(setup.canFinish)
+        setup.finish()
+        #expect(!setup.isPresented)
+        #expect(setup.hasCompletedSetup)
+        active.apply(status(enabled: true))
+        #expect(active.status == .idle)
+        #expect(!setup.hasProvenEnforcement)
+    }
+
     @Test func diagnosticsNeverCopyScopeAddressesOrFreeformBuildMetadata() {
         let commitment = SampleCollection.activeStatus()
         let sample = DaemonStatus(

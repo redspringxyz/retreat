@@ -59,7 +59,10 @@ final class StubLaunchAtLogin: LaunchAtLoginPreference {
 @Observable
 final class OnboardingModel {
     private(set) var step: OnboardingStep = .welcome
-    private(set) var approvals = PrivilegedComponentApprovals()
+    private(set) var approvals: PrivilegedComponentApprovals {
+        get { enforcement.setupProgress.approvals }
+        set { enforcement.setupProgress.approvals = newValue }
+    }
     private(set) var test: EnforcementTestState = .notRun
 
     /// Where macOS's filter-content consent stands — the third checklist row.
@@ -101,8 +104,8 @@ final class OnboardingModel {
     private let log = Logger(subsystem: "com.redspring.Retreat", category: "setup")
     private(set) var isPresented = false
     private(set) var isChecking = false
-    private(set) var hasCompletedSetup = false
-    private(set) var hasInspected = false
+    var hasCompletedSetup: Bool { enforcement.setupProgress.hasCompletedSetup }
+    var hasInspected: Bool { enforcement.setupProgress.hasInspected }
     private(set) var idleObstacle: EnforcementTestObstacle?
     private var checkingGeneration = 0
     private var lastAttempt: Date?
@@ -163,7 +166,6 @@ final class OnboardingModel {
     ) {
         self.currentStatus = currentStatus
         self.completion = completion
-        hasCompletedSetup = completion?.bool(forKey: Self.completedKey) == true
         self.recheckLinger = recheckLinger
         self.approvedBeat = approvedBeat
         self.systemExtension = systemExtension
@@ -175,6 +177,9 @@ final class OnboardingModel {
         self.launchAtLogin = launchAtLogin
         self.refreshEnforcement = refreshEnforcement
         self.onClose = onClose
+        if completion?.bool(forKey: Self.completedKey) == true {
+            enforcement.setupProgress.hasCompletedSetup = true
+        }
     }
 
     // MARK: - Entering and resuming
@@ -182,13 +187,14 @@ final class OnboardingModel {
     /// Completion only affects routing. Neither an aged pass (also rendered
     /// as Idle) nor an unverified status is proof for this check.
     var hasProvenEnforcement: Bool {
-        guard enforcement.status == .idle, let status = currentStatus() else { return false }
+        guard let status = currentStatus(), status.commitment == .idle,
+              status.enforcement == .healthy, !enforcement.status.isDegraded else { return false }
         return status.compatibility?.isCompatibleWithClient == true
             && status.readiness.permitsActivation(asOf: .now)
     }
 
-    /// A network change may trigger a new daemon verdict without a UI
-    /// request. An old cached pass must not erase a newer transport failure.
+    /// A delayed status push can arrive after a check returns. An old
+    /// cached pass must not erase a newer transport failure.
     func reconcileReadiness() {
         guard hasProvenEnforcement, let validated = currentStatus()?.readiness.validatedAt,
               validated >= (lastAttempt ?? .distantPast) else { return }
@@ -201,7 +207,7 @@ final class OnboardingModel {
 
     private func recordCompletion() {
         guard !hasCompletedSetup else { return }
-        hasCompletedSetup = true
+        enforcement.setupProgress.hasCompletedSetup = true
         completion?.set(true, forKey: Self.completedKey)
     }
 
@@ -214,29 +220,30 @@ final class OnboardingModel {
         let provider = systemExtension.installedBuilds.map(SetupDiagnostics.build).joined(separator: ",")
         let daemon = SetupDiagnostics.build(status?.compatibility?.build ?? "")
         let app = SetupDiagnostics.build(AboutInfo.current().build)
+        // The setup flow's consent snapshot can predate the latest daemon push.
+        // Report the actual filter configuration separately, without probing.
+        let filter = status.map { String($0.readiness.filterConfigurationIsEnabled) } ?? "unknown"
+        let failure = status.map { $0.readiness.configurationFailure?.rawValue ?? "none" } ?? "unknown"
         return [
             "Retreat build=\(app) macOS=\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
-            "step=\(step.rawValue) setupCompleted=\(hasCompletedSetup)",
+            "step=\(step.rawValue) setupCompleted=\(hasCompletedSetup) inspected=\(hasInspected)",
             "extension=\(approvals[.systemExtension]) builds=\(provider)",
             "background=\(approvals[.backgroundItem]) daemon=\(daemon) revision=\(revision)",
-            "filter=\(filterConsent.state) issue=\(String(describing: consentObstacle))",
-            "check=\(test) idleIssue=\(String(describing: idleObstacle))",
-            lastTestDescription,
+            "filterEnabled=\(filter) configurationFailure=\(failure)",
+            "setupConsent=\(filterConsent.state) issue=\(String(describing: consentObstacle))",
+            "setupTest=\(test) idleIssue=\(String(describing: idleObstacle))",
+            Self.validationDescription(status?.readiness),
         ].joined(separator: "\n")
     }
 
-    var lastTestDescription: String {
-        guard let report = currentStatus()?.readiness, let validation = report.validation,
-              let date = report.validatedAt else { return "No current test result." }
+    private static func validationDescription(_ report: EnforcementReadinessReport?) -> String {
+        guard let report else { return "validation=unknown" }
+        guard let validation = report.validation else { return "validation=none" }
         let result: String = switch validation {
-        case .passed: "Test connection blocked"
-        case .failed(.networkUnavailable): "Network unavailable"
-        case .failed(.connectionNotDropped): "Test page reachable"
-        case .failed(.extensionNotApproved): "Approval needed"
-        case .failed(.filterNotArmed): "Network filtering unavailable"
-        case .failed(.inconclusive): "Test inconclusive"
+        case .passed: "passed"
+        case .failed(let failure): failure.rawValue
         }
-        return result + " · " + date.formatted(.relative(presentation: .named))
+        return "validation=\(result) checkedAt=\(report.validatedAt?.ISO8601Format() ?? "unknown")"
     }
 
     var consentObstacle: EnforcementTestObstacle? { filterConsent.obstacle }
@@ -258,7 +265,7 @@ final class OnboardingModel {
         await systemExtension.inspect()
         guard !Task.isCancelled, !isPresented else { return }
         applyComponents()
-        hasInspected = true
+        enforcement.setupProgress.hasInspected = true
         if enforcement.status.activeCommitment != nil { return }
         if case .expired = enforcement.status { return }
         if approvals.allAreApproved {
@@ -268,19 +275,13 @@ final class OnboardingModel {
             if case .expired = enforcement.status { return }
             // Migrate users who already passed before completion was
             // recorded locally. An aged result is never proof for Review.
-            if let status = currentStatus(), status.compatibility?.isCompatibleWithClient == true,
-               status.readiness.validation == .passed, let checked = status.readiness.validatedAt,
-               checked <= .now, filterConsent.state.isGranted {
+            if let status = currentStatus(), SetupProgress.hasPriorPass(status, asOf: .now),
+               filterConsent.state.isGranted {
                 recordCompletion()
                 return
             }
         }
-        if !hasCompletedSetup {
-            show()
-        } else if approvals.allAreApproved, filterConsent.state.isGranted,
-            currentStatus()?.readiness.validation == nil {
-            await checkIdle()
-        }
+        if !hasCompletedSetup { show() }
     }
 
     func checkAgain() async {
@@ -289,7 +290,7 @@ final class OnboardingModel {
         defer { isChecking = false }
         await systemExtension.inspect()
         applyComponents()
-        hasInspected = true
+        enforcement.setupProgress.hasInspected = true
         guard approvals.allAreApproved else { show(); return }
         await filterConsent.refresh()
         guard filterConsent.state.isGranted else {
@@ -297,11 +298,7 @@ final class OnboardingModel {
             if filterConsent.latest != nil, consentObstacle != .incompatibleDaemon { show() }
             return
         }
-        await checkIdle()
-    }
-
-    private func checkIdle() async {
-        guard let status = currentStatus(), !status.isActive else { return }
+        guard currentStatus()?.commitment == .idle else { return }
         lastAttempt = .now
         let outcome = await enforcementTest.runEnforcementTest()
         idleObstacle = outcome.state.obstacle
@@ -335,7 +332,7 @@ final class OnboardingModel {
         test = .notRun
         await systemExtension.inspect()
         guard !Task.isCancelled, lifecycle == token else { return }
-        hasInspected = true
+        enforcement.setupProgress.hasInspected = true
         applyComponents()
         if approvals.allAreApproved { await filterConsent.refresh() }
         guard !Task.isCancelled, lifecycle == token else { return }
@@ -384,7 +381,7 @@ final class OnboardingModel {
             refreshApprovals()
             if step == .enforcementTest, !test.isRunning {
                 reconcileReadiness()
-                if test.didPass, enforcement.status != .idle {
+                if test.didPass, !hasProvenEnforcement {
                     test = .didNotPass(.inconclusive)
                 }
             }
@@ -730,7 +727,7 @@ final class OnboardingModel {
     /// The one gate between the test and the rest of the product.
     var canFinish: Bool {
         step == .enforcementTest && test.didPass && approvals.allAreApproved && consent.isGranted
-            && enforcement.status == .idle
+            && hasProvenEnforcement
     }
 
     // MARK: - Ready

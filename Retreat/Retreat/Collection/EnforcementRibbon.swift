@@ -44,10 +44,14 @@ struct EnforcementRibbon: Hashable, Sendable {
                 label: "Setup incomplete",
                 detail: "Finish setting up Retreat before starting a Commitment."
             )
+        case .connecting:
+            EnforcementRibbon(tone: .setup, label: "Connecting…", detail: "Checking Commitment status.")
+        case .needsAttention(let issue):
+            EnforcementRibbon(tone: .setup, label: "Needs attention", detail: issue.message)
         case .idle:
             EnforcementRibbon(
                 tone: .ready,
-                label: "Ready",
+                label: "Idle",
                 detail: "No active Commitment. No websites blocked."
             )
         case .enforcementUnverified(let reason):
@@ -105,6 +109,10 @@ struct EnforcementRibbon: Hashable, Sendable {
             nil
         case .setupIncomplete:
             "Finish setting up Retreat to start a Commitment."
+        case .connecting:
+            "Connecting…"
+        case .needsAttention:
+            "Start unavailable."
         case .enforcementUnverified(let reason):
             DegradedPresentation.describing(reason, subject: .noCommitment).detail
         case .expired:

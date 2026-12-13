@@ -5,6 +5,7 @@ import SwiftUI
 /// ``SettingsSection/allCases`` so it cannot quietly grow a third.
 struct SettingsView: View {
     @Bindable var model: SettingsModel
+    let setup: OnboardingModel
 
     var body: some View {
         TabView {
@@ -93,6 +94,7 @@ struct SettingsView: View {
                 LabeledContent(SettingsCopy.licenceLabel, value: AboutInfo.licence)
                 Link(SettingsCopy.sourceTitle, destination: AboutInfo.source)
                 note(SettingsCopy.openSource)
+                DiagnosticsButton(model: setup)
             }
 
             // The resistance boundary's permanent home (ADR 0001): the welcome
@@ -133,7 +135,8 @@ struct SettingsView: View {
             store: SampleCollection.emptyStore(),
             loginItem: PreviewLoginItem(),
             updateChecks: NoUpdater()
-        )
+        ),
+        setup: OnboardingPreviewFixtures.model()
     )
 }
 

@@ -168,12 +168,87 @@ struct MainWindowGeometryTests {
         return size
     }
 
-    @Test func recoveryIsAvailableAfterExpiryWithInvalidatedReadiness() {
+    @Test func expiryReturnsToTheCollectionWithoutDemandingAnotherTest() async {
         let window = window(for: .idle)
-        window.active.apply(DaemonStatus(observedAt: .now, commitment: .expired(endedAt: .now)))
+        await window.setup.reconcileOnLaunch()
+        window.active.apply(DaemonStatus(
+            observedAt: .now, commitment: .expired(endedAt: .now), compatibility: DaemonCompatibility()
+        ))
         #expect(!window.showsRecovery)
         window.active.acknowledgeExpiry()
+        #expect(!window.showsRecovery)
+        #expect(window.viewModel.startCommitmentUnavailableReason == nil)
+        #expect(window.active.menuBar.items.first?.intent == .startCommitment)
+    }
+
+    @Test(arguments: [false, true])
+    func returningLaunchAndReconnectDoNotProbeOrDisplayARecoveryRow(enabled: Bool) async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "Retreat.didPassSetup")
+        let store = SampleCollection.populatedStore()
+        let status = DaemonStatus(
+            observedAt: .now, commitment: .idle,
+            readiness: EnforcementReadinessReport(filterConfigurationIsEnabled: enabled),
+            compatibility: DaemonCompatibility()
+        )
+        let authority = StubCommitmentAuthorityClient(currentStatus: status)
+        let active = ActiveCommitmentModel(authority: authority, collection: store)
+        let session = DaemonSession(authority: authority, adopt: { active.apply($0) })
+        let consent = DaemonFilterConsentSource(authority: authority, session: session, adopt: { active.apply($0) })
+        let checker = DaemonEnforcementReadinessChecker(authority: authority, adopt: { active.apply($0) })
+        let background = StubBackgroundItemApproval(approval: .approved)
+        let setup = OnboardingModel(
+            systemExtension: StubSystemExtensionApproval(approval: .approved), backgroundItem: background,
+            filterConsent: consent, enforcementTest: checker, enforcement: active,
+            currentStatus: { active.isDisconnected ? nil : active.daemonStatus }, completion: defaults
+        )
+        let window = MainWindow(
+            viewModel: CollectionViewModel(store: store, enforcement: active),
+            active: active, authority: authority, readinessChecker: checker, router: MenuBarRouter(), setup: setup
+        )
+
+        #expect(active.status == .connecting)
+        #expect(window.viewModel.offersStartEntryPoint)
+        #expect(!window.showsRecovery)
+        await setup.reconcileOnLaunch()
+        #expect(!setup.isPresented)
+        #expect(!setup.hasProvenEnforcement)
+        #expect(!window.showsRecovery)
+        #expect(window.viewModel.startCommitmentUnavailableReason == nil)
+        #expect(active.menuBar.items.first?.intent == .startCommitment)
+        #expect(MenuBarRouting.destination(of: .startCommitment, in: active.status) == .activationFlow)
+
+        active.markDisconnected()
+        #expect(active.status == .needsAttention(.disconnected))
         #expect(window.showsRecovery)
+        #expect(!active.status.canStartCommitment)
+        active.apply(status)
+        #expect(!window.showsRecovery)
+        #expect(active.status == .idle)
+        active.apply(DaemonStatus(observedAt: .now, commitment: .idle))
+        #expect(active.status == .needsAttention(.incompatibleDaemon))
+        #expect(window.showsRecovery)
+        active.apply(status)
+        background.approval = .waiting
+        await setup.reconcileOnLaunch()
+        #expect(active.status == .needsAttention(.approvals))
+        #expect(window.showsRecovery)
+        #expect(!setup.isPresented)
+        #expect(!active.menuBar.items.contains { $0.intent == .startCommitment })
+        #expect(authority.validationRequests == 0)
+        #expect(authority.armingRequests == 0)
+
+        if enabled {
+            background.approval = .approved
+            authority.validationSequence = [.failed(.networkUnavailable)]
+            await setup.checkAgain()
+            #expect(authority.validationRequests == 1)
+            #expect(setup.idleObstacle == .networkUnavailable)
+            #expect(!window.showsRecovery)
+            #expect(active.status == .idle)
+        }
     }
 
     // MARK: - The window, in a state

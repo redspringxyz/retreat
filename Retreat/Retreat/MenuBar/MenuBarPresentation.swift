@@ -70,8 +70,11 @@ struct MenuBarPresentation: Hashable, Sendable {
         case .setupIncomplete:
             // Said once, as the entry.
             return nil
+        case .connecting, .needsAttention:
+            let ribbon = EnforcementRibbon.describing(status)
+            return (ribbon.label, ribbon.detail)
         case .idle:
-            return (MenuBarCopy.ready, MenuBarCopy.readyDetail)
+            return (EnforcementRibbon.describing(.idle).label, MenuBarCopy.idleDetail)
         case .expired:
             return (ActiveCommitmentCopy.expiredTitle, ActiveCommitmentCopy.expiredBody)
         case .enforcementUnverified(let reason):
@@ -105,7 +108,7 @@ struct MenuBarPresentation: Hashable, Sendable {
         let state: String =
             switch status {
             case .setupIncomplete: SetupGateCopy.title
-            case .idle: MenuBarCopy.ready
+            case .connecting, .needsAttention, .idle: EnforcementRibbon.describing(status).label
             case .expired: ActiveCommitmentCopy.expiredTitle
             case .enforcementUnverified: DegradedCopy.label
             case .active(let commitment):
@@ -222,8 +225,7 @@ struct MenuBarItem: Hashable, Sendable, Identifiable {
 /// The menu bar's own words. Short, because almost everything it says is
 /// borrowed from the surfaces that already say it.
 enum MenuBarCopy {
-    static let ready = "Ready"
-    static let readyDetail = "No websites blocked."
+    static let idleDetail = "No websites blocked."
 
     /// `"Active · 2:14 remaining"`.
     static func activeHeadline(remaining: String) -> String {

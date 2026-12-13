@@ -15,7 +15,7 @@ enum MenuBarGlyph: String, CaseIterable, Hashable, Sendable {
     /// state that asks for something.
     case setup
 
-    /// Armed and verified, nothing running. A plain outline.
+    /// A plain outline for idle or awaiting status.
     case idle
 
     /// A Commitment is running and verified. Solid, with the remaining time
@@ -34,8 +34,8 @@ enum MenuBarGlyph: String, CaseIterable, Hashable, Sendable {
     /// *menu* carries, in words, rather than a fifth glyph nobody has designed.
     static func describing(_ status: EnforcementStatus) -> MenuBarGlyph {
         switch status {
-        case .setupIncomplete: .setup
-        case .idle, .expired: .idle
+        case .setupIncomplete, .needsAttention: .setup
+        case .connecting, .idle, .expired: .idle
         case .enforcementUnverified: .degraded
         case .active(let commitment): commitment.health == .degraded ? .degraded : .active
         }

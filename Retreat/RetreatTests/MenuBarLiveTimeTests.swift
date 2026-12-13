@@ -110,7 +110,8 @@ struct MenuBarLiveTimeTests {
             DaemonStatus(
                 observedAt: clock.start,
                 commitment: .expired(endedAt: clock.start),
-                readiness: SampleCollection.validatedReadiness(asOf: clock.start)
+                readiness: SampleCollection.validatedReadiness(asOf: clock.start),
+                compatibility: DaemonCompatibility()
             )
         )
         #expect(active.isShowingExpiryAcknowledgment)

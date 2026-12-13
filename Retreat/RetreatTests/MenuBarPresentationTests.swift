@@ -33,8 +33,8 @@ struct MenuBarPresentationTests {
 
         #expect(menu.glyph == .idle)
         #expect(menu.items.map(\.intent) == [.startCommitment, .openRetreat, .openSettings, .quit])
-        #expect(menu.headline == MenuBarCopy.ready)
-        #expect(menu.detail == MenuBarCopy.readyDetail)
+        #expect(menu.headline == "Idle")
+        #expect(menu.detail == MenuBarCopy.idleDetail)
     }
 
     /// While a Commitment runs the strengthen verbs are one click away —

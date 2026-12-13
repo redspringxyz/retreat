@@ -41,8 +41,6 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting, Enforcemen
     private var lastPath: NetworkPathSnapshot?
     private var pathTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
-    private var idleRetryTask: Task<Void, Never>?
-    private var needsIdleCheck = false
 
     /// Bumped every time the health verdict changes.
     ///
@@ -149,8 +147,6 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting, Enforcemen
     public func stop() {
         pathTask?.cancel()
         pathTask = nil
-        idleRetryTask?.cancel()
-        idleRetryTask = nil
         recoveryTask?.cancel()
         recoveryTask = nil
     }
@@ -189,49 +185,22 @@ public actor EnforcementHealthCoordinator: EnforcementFaultReporting, Enforcemen
 
         verdictEpoch += 1
         let epoch = verdictEpoch
-        let status = await authority.status()
-        guard epoch == verdictEpoch else { return }
-        if !status.isActive, status.readiness.validation != nil { needsIdleCheck = true }
+        // Discard proof from the old path, including any check still in flight.
+        // While idle, the next explicit check or activation review obtains new
+        // proof. Switching networks alone should never start a background test.
         await authority.invalidateValidation()
-        guard epoch == verdictEpoch else { return }
-        idleRetryTask?.cancel()
-        idleRetryTask = nil
-
-        if status.isActive {
-            guard path.isSatisfied else {
-                await reportEnforcementFault(.pathUnverified)
-                return
-            }
-            // Let the monitor invalidate in-flight work immediately on the
-            // next material change, even if a connection is still pending.
-            let task = Task {
-                guard self.verdictEpoch == epoch else { return }
-                await self.verifyCurrentPublication()
-            }
-            if waitForCheck { await task.value }
-        } else if path.isSatisfied && needsIdleCheck
-            && status.readiness.filterConfigurationIsEnabled
-        {
-            let task = Task { await self.retryIdleCheck(epoch: epoch) }
-            idleRetryTask = task
-            if waitForCheck { await task.value }
+        guard await authority.hasActiveCommitment, epoch == verdictEpoch else { return }
+        guard path.isSatisfied else {
+            await reportEnforcementFault(.pathUnverified)
+            return
         }
-    }
-
-    private func retryIdleCheck(epoch: Int) async {
-        var attempt = 1
-        while !Task.isCancelled, epoch == verdictEpoch {
-            let current = await authority.status()
-            guard !current.isActive, current.readiness.filterConfigurationIsEnabled,
-                current.readiness.validation?.didPass != true
-            else { break }
-            let result = await verifier.verifyEnforcement(of: nil)
-            guard epoch == verdictEpoch else { return }
-            if result == .verified || result == .unverified(.failedOpen) { break }
-            do { try await wait(forAttempt: attempt) } catch { return }
-            attempt += 1
+        // Let the monitor invalidate in-flight work immediately on the
+        // next material change, even if a connection is still pending.
+        let task = Task {
+            guard self.verdictEpoch == epoch else { return }
+            await self.verifyCurrentPublication()
         }
-        if epoch == verdictEpoch { needsIdleCheck = false }
+        if waitForCheck { await task.value }
     }
 
     // MARK: - Recovery

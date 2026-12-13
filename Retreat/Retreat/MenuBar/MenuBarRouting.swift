@@ -55,9 +55,8 @@ enum MenuBarRouting {
             // A start clicked a heartbeat before a Commitment began becomes
             // strengthening, not a second Commitment (ADR 0006, story 30).
             if status.activeCommitment != nil { return .strengthen(.addWebsites) }
-            // Not merely "not active": the flow is entered only from a state
-            // that can actually reach a Commitment, so a start never opens a
-            // review that ends in a refusal (ADR 0014).
+            // Idle permits choosing websites. Review verifies blocking before
+            // the user can confirm.
             return status.canStartCommitment ? .activationFlow : .mainWindow
         case .quit:
             return .quit

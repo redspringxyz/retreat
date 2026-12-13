@@ -786,7 +786,7 @@ extension CommitmentStatus {
 }
 
 extension EnforcementHealthCoordinatorTests {
-    @Test("A failed idle check retries on reconnection while the filter is still enabled")
+    @Test("Reconnecting after an idle failure waits for an explicit check")
     func reconnectWhileIdle() async {
         let authority = CommitmentAuthority()
         await authority.recordFilterConfigurationIsEnabled(true)
@@ -796,8 +796,38 @@ extension EnforcementHealthCoordinatorTests {
         await health.restoreEnforcement()
         await health.observe(.init(isSatisfied: false, usesVPN: false, interfaces: []))
         await health.observe(.init(isSatisfied: true, usesVPN: false, interfaces: ["en0"]))
+        #expect(verifier.verificationCount == 0)
+        #expect(await authority.activationRefusal() == .neverValidated)
+        _ = await health.validate()
         #expect(verifier.verificationCount == 1)
         await health.stop()
+    }
+
+    @Test("Changing networks while idle invalidates proof without probing or permitting activation")
+    func idlePathChangeInvalidatesProof() async throws {
+        let authority = CommitmentAuthority(clock: { self.activation })
+        await authority.recordFilterConfigurationIsEnabled(true)
+        await authority.recordValidation(.passed, at: activation)
+        let priorEpoch = await authority.validationEpoch
+        let verifier = ScriptedEnforcementVerifier(answers: [.verified])
+        let events = HealthEventLog()
+        let health = coordinator(authority: authority, verifier: verifier, events: events)
+        await health.restoreEnforcement()
+        await health.observe(.init(isSatisfied: true, usesVPN: false, interfaces: ["en0"]))
+        #expect(await authority.activationRefusal() == nil)
+        await health.observe(.init(isSatisfied: true, usesVPN: true, interfaces: ["en0", "utun4"]))
+        #expect(await !authority.recordValidation(.passed, at: activation, ifCurrent: priorEpoch))
+        let status = await authority.status()
+        #expect(status.readiness.validation == nil)
+        #expect(status.readiness.validatedAt == nil)
+        #expect(status.readiness.filterConfigurationIsEnabled)
+        #expect(status.enforcement.isHealthy)
+        #expect(verifier.verificationCount == 0)
+        #expect(events.events.isEmpty)
+        let proposal = try request("example.com")
+        await #expect(throws: DaemonError.enforcementNotValidated(.neverValidated)) {
+            try await authority.activate(proposal)
+        }
     }
 }
 

@@ -329,7 +329,7 @@ struct RetreatApp: App {
         .menuBarExtraStyle(.menu)
 
         Settings {
-            SettingsView(model: settings)
+            SettingsView(model: settings, setup: setup)
         }
     }
 

@@ -47,7 +47,8 @@ public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
     public let filterConfigurationIsEnabled: Bool
     public let configurationFailure: FilterConfigurationFailure?
 
-    /// The last end-to-end validation verdict, or `nil` when none has ever run.
+    /// The last end-to-end verdict, or `nil` before a check or after invalidation.
+    /// A missing verdict does not say whether the user completed setup.
     public let validation: EnforcementValidation?
 
     /// When that verdict was established.
@@ -108,7 +109,7 @@ public struct EnforcementReadinessReport: Hashable, Sendable, Codable {
 /// "we have not checked recently enough" are different things to say to a
 /// person, and ui-spec §8 refuses in both cases rather than warning in either.
 public enum ActivationValidationRefusal: Hashable, Sendable, Codable {
-    /// No end-to-end validation has ever run on this daemon.
+    /// No verdict applies to the current path and filter configuration.
     case neverValidated
 
     /// The last verdict passed, but too long ago to act on.

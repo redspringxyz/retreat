@@ -32,11 +32,11 @@ struct EnforcementRibbonTests {
             .replacingOccurrences(of: "\u{00A0}", with: " ")
     }
 
-    @Test func idleSaysReadyAndNamesNoCommitment() {
+    @Test func idleNamesNoCommitment() {
         let ribbon = EnforcementRibbon.describing(.idle)
 
         #expect(ribbon.tone == .ready)
-        #expect(ribbon.label == "Ready")
+        #expect(ribbon.label == "Idle")
         #expect(ribbon.detail == "No active Commitment. No websites blocked.")
     }
 

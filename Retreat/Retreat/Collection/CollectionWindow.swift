@@ -181,7 +181,7 @@ struct CollectionWindow: View {
                     // word together, so they sit tighter than the bar's items.
                     HStack(spacing: 6) {
                         StatusDot(tone: .ready)
-                        Text("Ready")
+                        Text(EnforcementRibbon.describing(.idle).label)
                             .fontWeight(.medium)
                     }
                 }

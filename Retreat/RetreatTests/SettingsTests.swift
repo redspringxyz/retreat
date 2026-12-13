@@ -1,5 +1,6 @@
 import Foundation
 import RetreatCore
+import RetreatIPC
 import RetreatStorage
 import Testing
 
@@ -35,6 +36,33 @@ struct SettingsTests {
     /// Two tabs, in this order, and nothing else (ux-overhaul wireframes).
     @Test func settingsHasExactlyTwoTabs() {
         #expect(SettingsSection.allCases == [.general, .about])
+    }
+
+    @Test func diagnosticsReportCurrentConfigurationWithoutTestingOrRequestingConsent() {
+        let authority = StubCommitmentAuthorityClient(currentStatus: DaemonStatus(
+            observedAt: .now, commitment: .idle,
+            readiness: EnforcementReadinessReport(filterConfigurationIsEnabled: true)
+        ))
+        let consent = StubFilterConsent(state: .notYetAsked)
+        let setup = OnboardingModel(
+            systemExtension: StubSystemExtensionApproval(), backgroundItem: StubBackgroundItemApproval(),
+            filterConsent: consent, enforcementTest: DaemonEnforcementTest(authority: authority),
+            enforcement: StubEnforcementStatusSource(), settings: RecordedSystemSettings(),
+            currentStatus: { authority.currentStatus }
+        )
+        let view = SettingsView(model: model(), setup: setup)
+        let report = view.setup.diagnostics
+        #expect(report.contains("filterEnabled=true configurationFailure=none"))
+        #expect(report.contains("setupConsent=notYetAsked"))
+        #expect(report.contains("validation=none"))
+
+        authority.publish(DaemonStatus(
+            observedAt: .now, commitment: .idle,
+            readiness: EnforcementReadinessReport(configurationFailure: .permissionDenied)
+        ))
+        #expect(view.setup.diagnostics.contains("filterEnabled=false configurationFailure=permissionDenied"))
+        #expect(authority.validationRequests == 0)
+        #expect(consent.requests == 0)
     }
 
     /// No accounts, no sync, no payment surfaces of any kind (ADR 0012, 0019,

@@ -58,6 +58,7 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
     /// until it has been told something.
     private(set) var daemonStatus: DaemonStatus?
     private(set) var isDisconnected = false
+    var setupProgress = SetupProgress()
     @ObservationIgnored private var sequence = StatusSequence()
 
     func markDisconnected() {
@@ -134,22 +135,28 @@ final class ActiveCommitmentModel: EnforcementStatusSource {
 
     /// The window's state, derived from the daemon's last word (ADR 0013).
     var status: EnforcementStatus {
-        guard let daemonStatus else { return .setupIncomplete }
+        guard let daemonStatus else {
+            guard setupProgress.hasCompletedSetup else { return .setupIncomplete }
+            if setupProgress.hasInspected && !setupProgress.approvals.allAreApproved {
+                return .needsAttention(.approvals)
+            }
+            return isDisconnected ? .needsAttention(.disconnected) : .connecting
+        }
         if isDisconnected {
             guard case .active(let active) = daemonStatus.commitment else {
-                return .enforcementUnverified(.pathUnverified)
+                return .needsAttention(.disconnected)
             }
             return .active(ObservedCommitment(
                 status: active, observedAt: daemonStatus.observedAt,
                 enforcement: .degraded(.pathUnverified)
             ))
         }
-        let described = EnforcementStatus.describing(daemonStatus, asOf: now)
+        let described = EnforcementStatus.describing(daemonStatus, asOf: now, setup: setupProgress)
         // Once the acknowledgment is done the window goes back to whatever the
         // daemon says about a Mac with no Commitment on it — which is not
         // automatically "Ready".
         if case .expired = described, hasAcknowledgedExpiry {
-            return EnforcementStatus.withoutCommitment(daemonStatus, asOf: now)
+            return EnforcementStatus.withoutCommitment(daemonStatus, asOf: now, setup: setupProgress)
         }
         return described
     }

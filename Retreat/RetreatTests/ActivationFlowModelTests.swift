@@ -412,6 +412,40 @@ struct ActivationFlowModelTests {
         #expect(status.isActive)
     }
 
+    @Test func untestedIdleWaitsForReviewAndCannotActivateAcrossAPathChange() async {
+        let untested = DaemonStatus(
+            observedAt: .now, commitment: .idle,
+            readiness: EnforcementReadinessReport(filterConfigurationIsEnabled: true),
+            compatibility: DaemonCompatibility()
+        )
+        let authority = StubCommitmentAuthorityClient(currentStatus: untested)
+        authority.validationSequence = [.passed, .failed(.networkUnavailable), .passed]
+        let model = ActivationFlowModel(
+            websites: websites, groups: groups, authority: authority,
+            readinessChecker: DaemonEnforcementReadinessChecker(authority: authority),
+            currentStatus: { authority.currentStatus }
+        )
+        #expect(model.canReview)
+        #expect(!model.canConfirm)
+        #expect(authority.validationRequests == 0)
+
+        await model.continueToReview()
+        #expect(authority.validationRequests == 1)
+        #expect(model.canConfirm)
+
+        authority.publish(untested)
+        #expect(!model.canConfirm)
+        await model.beginCommitment()
+        #expect(authority.validationRequests == 2)
+        #expect(!model.canConfirm)
+        #expect(authority.activationRequests.isEmpty)
+
+        await model.retry()
+        #expect(authority.validationRequests == 3)
+        #expect(model.canConfirm)
+        #expect(authority.activationRequests.isEmpty)
+    }
+
     @Test func liveRevocationWithdrawsConfirmationWithoutDiscardingSelection() async {
         let authority = StubCommitmentAuthorityClient(currentStatus: DaemonStatus(
             observedAt: .now, commitment: .idle, readiness: SampleCollection.validatedReadiness(),

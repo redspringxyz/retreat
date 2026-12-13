@@ -143,30 +143,17 @@ struct MainWindow: View {
         if active.isActive {
             ActiveCommitmentView(model: active)
         }
-        if active.isDisconnected && !active.isActive {
-            Text("Background protection isn’t responding. Retreat shows the last known status while it reconnects.")
-                .font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background { DegradedSurface() }
-        } else if !active.isActive, let degraded = active.degradedPresentation {
+        if !active.isActive, let degraded = active.degradedPresentation {
             UnverifiedEnforcementView(presentation: degraded)
         }
         if showsRecovery {
             HStack(spacing: 12) {
-                if let status = active.daemonStatus, status.compatibility?.isCompatibleWithClient != true {
-                    Text(OnboardingCopy.cause(.incompatibleDaemon))
+                if case .needsAttention(let issue) = active.status {
+                    Text(issue.message)
                 } else if let obstacle = setup.idleObstacle {
                     Text(OnboardingCopy.cause(obstacle))
-                } else if !setup.hasInspected {
-                    Text("Checking setup…")
-                } else if needsSetup && !setup.approvals.allAreApproved {
-                    Text(SetupGateCopy.title)
-                } else {
-                    Text(setup.lastTestDescription)
                 }
                 Spacer(minLength: 4)
-                DiagnosticsButton(model: setup)
                 Button("Review Setup", action: setup.show)
                     .disabled(setup.isChecking)
                 Button(setup.isChecking ? "Checking…" : "Check Again") {
@@ -182,13 +169,10 @@ struct MainWindow: View {
     }
 
     var showsRecovery: Bool {
-        !active.isActive && !active.isShowingExpiryAcknowledgment
-            && (active.status != .idle || needsSetup || setup.idleObstacle != nil)
-    }
-
-    private var needsSetup: Bool {
-        setup.hasInspected && (!setup.approvals.allAreApproved || active.status == .setupIncomplete
-            || active.daemonStatus?.compatibility?.isCompatibleWithClient != true)
+        switch active.status {
+        case .needsAttention, .enforcementUnverified: true
+        case .setupIncomplete, .connecting, .idle, .active, .expired: false
+        }
     }
 
     /// Carries out whatever the menu bar asked for, if anything.
@@ -224,15 +208,16 @@ struct MainWindow: View {
             active.presentStrengthen()
             return
         }
-        guard viewModel.status.canStartCommitment, !setup.isChecking else { return }
-        guard !needsSetup else { setup.show(); return }
+        guard viewModel.status.canStartCommitment, !setup.isPresented else { return }
 
         activation = ActivationFlowModel(
             websites: viewModel.collectionSnapshot,
             groups: viewModel.groups,
             authority: authority,
             readinessChecker: readinessChecker,
-            currentStatus: { active.isDisconnected ? nil : active.daemonStatus },
+            // A component can lose approval while Review is open. Check the
+            // route again before Review evaluates the daemon's proof.
+            currentStatus: { active.status.canStartCommitment ? active.daemonStatus : nil },
             onFinish: finish
         )
     }
