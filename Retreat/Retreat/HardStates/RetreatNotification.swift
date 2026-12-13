@@ -42,7 +42,7 @@ enum RetreatNotification: Hashable, Sendable {
         case .becameDegraded(let reason):
             switch reason {
             case .pathUnverified: "Retreat can’t verify blocking on this network"
-            case .recoveringFromCorruption: "Retreat can’t verify blocking while it restores"
+            case .recoveringFromCorruption: "Retreat can’t verify blocking during recovery"
             case .failedOpen: "Retreat isn’t blocking right now"
             }
         case .commitmentEnded:

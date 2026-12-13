@@ -22,22 +22,22 @@ enum OnboardingCopy {
 
     // MARK: - Step 1 · Welcome
 
-    static let welcomeTitle = "Block distracting websites,\nfor as long as you choose."
+    static let welcomeTitle = "Block distracting websites"
 
     /// The three facts that matter, one line each.
-    static let chooseFact = "Choose websites and a duration — up to 24 hours."
+    static let chooseFact = "A Commitment blocks the websites you choose for up to 24 hours."
 
     static let oneWayFact =
-        "Once started, a Commitment can’t be stopped early or shortened. It can only grow."
+        "A Commitment can’t be stopped early or shortened. You can add websites or extend the time."
 
     /// ADR 0001's resistance boundary as one clause. The full statement keeps a
     /// permanent home in Settings ▸ About, so it can be short here without
     /// being lost.
     static let boundaryFact =
-        "It holds through normal use of your Mac — but not through erasing macOS or "
-        + "Recovery\u{00A0}Mode."
+        "Quitting Retreat doesn’t end a Commitment. Recovery\u{00A0}Mode or erasing macOS "
+        + "can interrupt blocking."
 
-    static let welcomeFooter = "Setup takes three approvals and a quick test."
+    static let welcomeFooter = "Setup requires three approvals and a test."
 
     // MARK: - Step 2 · Approvals
 
@@ -47,7 +47,7 @@ enum OnboardingCopy {
     /// Three things: the two components in System Settings, and the
     /// filter-content consent alert the third row waits on.
     static let approvalsSubtitle =
-        "macOS asks you to approve three things. This list updates by itself."
+        "Retreat needs three approvals. This list updates automatically."
 
     static let openSystemSettings = "Open System Settings"
 
@@ -57,8 +57,7 @@ enum OnboardingCopy {
     /// this note is the standing instruction that survives the alert floating
     /// over the window.
     static let filterAlertNote =
-        "macOS will also ask about filtering network content — choose Allow. That’s how "
-        + "blocking works."
+        "When macOS asks to filter network content, click Allow so Retreat can block websites."
 
     // MARK: - Step 2 · The filter-content consent row
 
@@ -68,11 +67,11 @@ enum OnboardingCopy {
 
     /// Before the consent can be asked for: the save that triggers macOS's
     /// alert needs both components approved first.
-    static let consentNotYetAsked = "macOS asks about this once the approvals above are in."
+    static let consentNotYetAsked = "macOS asks after the first two approvals."
 
     /// While macOS's alert is (or should be) on screen. The row watches; only
     /// the configuration actually saving flips it.
-    static let consentWaiting = "Waiting for you to choose Allow…"
+    static let consentWaiting = "Click Allow in the macOS alert."
 
     /// macOS's own word for what its Allow button granted.
     static let consentGranted = "Allowed"
@@ -81,10 +80,9 @@ enum OnboardingCopy {
     /// as the component recoveries. There is no switch in System Settings for
     /// this one — asking macOS to show the alert again is the whole fix.
     static let consentHelp =
-        "If you chose Don’t Allow — or no alert appeared — Retreat can ask macOS to show "
-        + "it again."
+        "If you chose Don’t Allow or didn’t see the alert, click Ask Again."
 
-    static let consentAskAgain = "Ask again"
+    static let consentAskAgain = "Ask Again"
 
     /// The progressive-disclosure handle in front of the recovery help. The
     /// fixes live behind it rather than as always-on panels.
@@ -96,10 +94,9 @@ enum OnboardingCopy {
     nonisolated static func approvalHelpWaiting(
         onMacOS major: Int = SystemSettingsVocabulary.currentMajorVersion
     ) -> String {
-        "Both approvals live in System Settings ▸ General ▸ Login Items & Extensions — "
-            + "website blocking under Network Extensions, background protection under "
-            + "\(SystemSettingsVocabulary.backgroundSection(onMacOS: major)). Give macOS a "
-            + "moment after switching one on."
+        "Open System Settings ▸ General ▸ Login Items & Extensions. Turn on Retreat under "
+            + "Network Extensions and \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)). "
+            + "Changes may take a moment to appear."
     }
 
     /// The brief beat after the last approval lands, so the step doesn't
@@ -109,15 +106,14 @@ enum OnboardingCopy {
 
     // MARK: - Step 3 · Test, then ready
 
-    static let testTitle = "Checking that blocking works…"
+    static let testTitle = "Testing website blocking…"
 
     static let testBody =
-        "Retreat briefly blocks one of its own test pages and makes sure this Mac can’t "
-        + "reach it."
+        "Retreat briefly blocks a test page and checks whether this Mac can reach it."
 
-    static let readyTitle = "Retreat is ready."
+    static let readyTitle = "Retreat is ready"
 
-    static let readyBody = "Nothing is blocked yet — that begins with your first Commitment."
+    static let readyBody = "Start a Commitment to block websites."
 
     static let readyDone = "Done"
 
@@ -125,59 +121,49 @@ enum OnboardingCopy {
 
     /// The failure state's one plain sentence. The cause and any fix live
     /// behind the details disclosure.
-    static let testDidNotPassTitle = "Retreat couldn’t confirm blocking works yet."
+    static let testDidNotPassTitle = "Retreat couldn’t verify website blocking"
 
     static let runTestAgain = "Try Again"
 
     static let reviewApprovals = "Review Approvals"
 
     /// The disclosure in front of the diagnostic detail.
-    static let detailsHandle = "What Retreat found"
+    static let detailsHandle = "Test details"
 
     nonisolated static func cause(_ obstacle: EnforcementTestObstacle) -> String {
         switch obstacle {
         case .extensionNotApproved:
-            "Website blocking isn’t approved in System Settings yet, so macOS isn’t letting "
-                + "Retreat block anything."
+            "Approve website blocking in System Settings, then try again."
         case .filterNotArmed:
-            "Network filtering is off. Check Retreat under System Settings ▸ Network ▸ VPN & Filters, then try again."
+            "Network filtering is off. Turn on Retreat in System Settings ▸ Network ▸ VPN & Filters."
         case .filterPermissionDenied:
-            "macOS didn’t allow network filtering. Choose Ask again, then Allow when macOS asks."
+            "In setup, click Ask Again. When macOS asks to filter network content, click Allow."
         case .filterUnavailable:
             "Retreat couldn’t read the network filtering settings. Try again in a moment."
         case .connectionNotDropped:
-            "This Mac reached the test page. Check whether a VPN or proxy is in use and try again."
+            "This Mac reached the test page. Check your VPN or proxy settings and try again."
         case .networkUnavailable:
-            "Retreat couldn’t reach its test pages. This Mac may be offline. Check your connection and try again."
+            "This Mac may be offline. Check your internet connection and try again."
         case .inconclusive:
-            "Something answered in the test page’s place — a captive portal or a proxy — or "
-                + "the check couldn’t finish. Retreat can’t tell what happened, so it won’t claim "
-                + "a result."
+            "Check your internet connection. If the network requires a sign-in, sign in before trying again."
         case .daemonUnavailable:
-            // Two honest possibilities and no way to tell them apart from here
-            // (issue #79).
-            "Retreat couldn’t reach its background protection — the part that keeps a "
-                + "Commitment running. That happens while macOS is still bringing it up, and "
-                + "also when this copy of Retreat is missing part of itself. Running the check "
-                + "again is the first thing to try."
+            "Retreat couldn’t reach background protection. Wait a moment and try again."
         case .daemonApprovedButNotRunning:
-            "macOS reports background protection as approved and its program is present. "
-                + "Retreat couldn’t reach it. Leave it enabled while Retreat reconnects."
+            "Background protection is approved but isn’t responding. Leave it on while Retreat reconnects."
         case .incompatibleDaemon:
-            "Retreat and its background protection are different versions. After any "
-                + "Commitment ends, restart your Mac and open the latest Retreat in Applications."
+            "Retreat and background protection have different versions. After any Commitment "
+                + "ends, restart your Mac and open the latest version of Retreat in Applications."
         case .daemonNotAuthorized:
-            "Retreat couldn’t confirm it was talking to its own background protection, so it "
-                + "didn’t trust the answer."
+            "Retreat couldn’t verify the identity of its background protection service."
         case .daemonDidNotAnswer:
-            "Background protection never answered. Wait a moment and try again. "
-                + "If it still doesn’t respond, copy diagnostics for support."
+            "Background protection didn’t respond in time. Try again in a moment. "
+                + "If the problem continues, copy diagnostics for support."
         }
     }
 
     /// The heading over a numbered fix, shared with the approval recovery help
     /// so the two places that offer one cannot word it differently.
-    nonisolated static let fixStepsHeading = "To fix it:"
+    nonisolated static let fixStepsHeading = "Next steps"
 
     /// The numbered fix, for the obstacles whose remedy is a sequence rather
     /// than a sentence. Empty for every other obstacle: a heading with nothing
@@ -187,8 +173,7 @@ enum OnboardingCopy {
         case .daemonApprovedButNotRunning:
             [
                 "Check that Retreat is enabled in System Settings ▸ General ▸ Login Items & Extensions.",
-                "Wait a moment and try again. If it still doesn’t respond, copy diagnostics "
-                    + "for support. Keep Retreat installed and enabled.",
+                "Try again in a moment. If the problem continues, copy diagnostics for support.",
             ]
         case .incompatibleDaemon:
             []

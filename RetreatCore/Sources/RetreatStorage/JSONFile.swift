@@ -99,13 +99,13 @@ struct JSONFile<Document: StoredDocument>: Sendable {
             if fileManager.fileExists(atPath: backupURL.path),
                 let header = try? decoder.decode(SchemaHeader.self, from: Data(contentsOf: backupURL)),
                 header.schemaVersion > Document.currentSchemaVersion {
-                return .saveFailed(file: url, reason: "A newer version of Retreat wrote the backup")
+                return .saveFailed(file: url, reason: "Update Retreat to use the newer backup.")
             }
             if fileManager.fileExists(atPath: url.path) {
                 let contents = try Data(contentsOf: url)
                 let header = try decoder.decode(SchemaHeader.self, from: contents)
                 guard header.schemaVersion <= Document.currentSchemaVersion else {
-                    return .saveFailed(file: url, reason: "Open this file in a newer version of Retreat")
+                    return .saveFailed(file: url, reason: "Update Retreat to open this file.")
                 }
                 _ = try decoder.decode(Document.self, from: contents)
                 try contents.write(to: backupURL, options: .atomic)

@@ -50,7 +50,7 @@ enum SetupGateCopy {
     static let title = "Finish setting up Retreat"
 
     /// Names the proof, not the paperwork (ADR 0014) — in one sentence.
-    static let body = "Blocking has to pass a quick test first."
+    static let body = "Retreat needs to test website blocking before you start a Commitment."
 
     static let action = "Finish Setup…"
 }

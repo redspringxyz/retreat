@@ -17,10 +17,10 @@ struct WebsiteDeletionCopy: Hashable, Sendable {
 
     var title: String { "Remove \(domain.name)?" }
 
-    /// The load-bearing clause, bolded, in one sentence. Markdown.
+    /// Keep the commitment separate from its current blocking status.
     var body: String {
-        "**It stays blocked until \(activeScopeEndTime)** — removing it changes future "
-            + "Commitments only."
+        "**This website stays in your Commitment until \(activeScopeEndTime).** "
+            + "Removing it affects future Commitments only."
     }
 
     var confirmButtonTitle: String { "Remove" }

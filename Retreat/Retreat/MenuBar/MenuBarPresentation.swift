@@ -223,7 +223,7 @@ struct MenuBarItem: Hashable, Sendable, Identifiable {
 /// borrowed from the surfaces that already say it.
 enum MenuBarCopy {
     static let ready = "Ready"
-    static let readyDetail = "Nothing is blocked right now."
+    static let readyDetail = "No websites blocked."
 
     /// `"Active · 2:14 remaining"`.
     static func activeHeadline(remaining: String) -> String {
@@ -237,7 +237,7 @@ enum MenuBarCopy {
 
     /// `"Your Commitment is still running · 2:14 remaining"`.
     static func degradedActiveDetail(remaining: String) -> String {
-        "Your Commitment is still running · \(remaining) remaining"
+        "Commitment active · \(remaining) remaining"
     }
 
     static let openRetreat = "Open Retreat"
@@ -247,7 +247,7 @@ enum MenuBarCopy {
     static let startCommitment = "Start Commitment…"
 
     /// The setup state's one saying of the one thing to do.
-    static let finishSetup = "Finish Setting Up Retreat…"
+    static let finishSetup = "Finish Setup…"
 
     static let settings = "Settings…"
 

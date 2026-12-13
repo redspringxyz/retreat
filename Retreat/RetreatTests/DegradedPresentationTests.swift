@@ -114,7 +114,7 @@ struct DegradedPresentationTests {
         let recovering = try #require(
             DegradedPresentation.describing(.recoveringFromCorruption, subject: .commitment).hint
         )
-        #expect(recovering.contains("last record it verified"))
+        #expect(recovering.contains("last list of websites it verified"))
 
         // Fail-open needs no hint: the detail already says the whole truth.
         #expect(
@@ -141,7 +141,7 @@ struct DegradedPresentationTests {
         for reason in DegradedReason.allCases {
             let presentation = DegradedPresentation.describing(reason, subject: .noCommitment)
             #expect(!presentation.detail.contains("your Commitment"))
-            #expect(presentation.detail.contains("won’t take on a Commitment"))
+            #expect(presentation.detail.contains("can’t start a Commitment"))
         }
     }
 

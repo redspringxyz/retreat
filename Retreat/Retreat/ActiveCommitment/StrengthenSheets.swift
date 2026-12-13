@@ -135,7 +135,7 @@ private struct AddWebsitesSheet: View {
             if let addition = model.typedAddition {
                 VStack(alignment: .leading, spacing: 5) {
                     if addition.input.lowercased() != addition.resolvedDomain.name {
-                        Text("Will be added as \(addition.resolvedDomain.name).")
+                        Text(verbatim: addition.resolvedDomain.name)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -147,7 +147,7 @@ private struct AddWebsitesSheet: View {
                         .font(.callout)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button(ActivationCopy.cancelTitle, action: model.clearTypedWebsite)
+                    Button(ActiveCommitmentCopy.typedWebsiteClear, action: model.clearTypedWebsite)
                         .buttonStyle(.link)
                         .font(.callout)
                 }

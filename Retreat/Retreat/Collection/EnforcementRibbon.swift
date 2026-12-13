@@ -48,7 +48,7 @@ struct EnforcementRibbon: Hashable, Sendable {
             EnforcementRibbon(
                 tone: .ready,
                 label: "Ready",
-                detail: "No active Commitment. Nothing is blocked right now."
+                detail: "No active Commitment. No websites blocked."
             )
         case .enforcementUnverified(let reason):
             // No Commitment running *and* enforcement unverified: ADR 0018's
@@ -108,7 +108,7 @@ struct EnforcementRibbon: Hashable, Sendable {
         case .enforcementUnverified(let reason):
             DegradedPresentation.describing(reason, subject: .noCommitment).detail
         case .expired:
-            "Your Commitment has just ended."
+            "Your Commitment has ended."
         }
     }
 

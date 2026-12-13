@@ -72,7 +72,7 @@ struct SetupGateTests {
 
             #expect(model.offersStartEntryPoint)
             let reason = try #require(model.startCommitmentUnavailableReason)
-            #expect(reason.contains("won’t take on a Commitment"))
+            #expect(reason.contains("can’t start a Commitment"))
         }
     }
 
@@ -93,7 +93,7 @@ struct SetupGateTests {
         #expect(model.offersStartEntryPoint)
         #expect(
             model.startCommitmentUnavailableReason
-                == "Add a website first — a Commitment needs at least one."
+                == "Add a website to start a Commitment."
         )
     }
 

@@ -47,16 +47,15 @@ struct ActivationRefusalTests {
     @Test func aKnownCauseIsNamed() {
         #expect(
             ActivationRefusal(cause: .filterNotResponding).causeDetail
-                == "The part of Retreat that blocks websites didn’t respond. It may be "
-                + "restarting after a macOS update."
+                == "The website filter didn’t respond. It may be restarting after a macOS update."
         )
         #expect(
             ActivationRefusal(cause: .privilegedComponentsNotApproved).causeDetail
-                == "Retreat isn’t approved in System Settings yet."
+                == "Approve Retreat in System Settings, then try again."
         )
         #expect(
             ActivationRefusal(cause: .scopeResolvedEmpty).headline
-                == "What you chose doesn’t contain any websites right now, so nothing started."
+                == "No websites were selected, so nothing started."
         )
     }
 
@@ -65,7 +64,7 @@ struct ActivationRefusalTests {
     @Test func anUnknownCauseAdmitsItRatherThanGuessing() {
         let refusal = ActivationRefusal(cause: .unspecified)
 
-        #expect(refusal.causeDetail.contains("can’t name"))
+        #expect(refusal.causeDetail.contains("cause is unknown"))
     }
 
     // MARK: - Mapping the daemon's refusals
@@ -93,9 +92,9 @@ struct ActivationRefusalTests {
         )
 
         #expect(refusal.cause == .daemonDidNotAnswer)
-        #expect(refusal.causeDetail.contains("didn’t answer"))
+        #expect(refusal.causeDetail.contains("didn’t respond in time"))
         #expect(!refusal.causeDetail.contains("couldn’t reach"))
-        #expect(refusal.causeDetail.contains("nothing has started"))
+        #expect(refusal.causeDetail.contains("No Commitment started"))
     }
 
     /// The refusal's headline is one plain sentence, never a paragraph.
@@ -113,7 +112,7 @@ struct ActivationRefusalTests {
         let refusal = try #require(ActivationRefusal(daemonError: .notAuthorized))
 
         #expect(refusal.cause == .connectionNotAuthorized)
-        #expect(refusal.causeDetail.contains("didn’t hand over the Commitment"))
+        #expect(refusal.causeDetail.contains("didn’t send the request"))
         #expect(!refusal.causeDetail.contains("couldn’t reach"))
     }
 

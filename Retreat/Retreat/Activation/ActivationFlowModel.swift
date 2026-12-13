@@ -111,7 +111,7 @@ final class ActivationFlowModel {
         guard resolvedWebsiteCount > 0, let chosen = duration.duration else { return nil }
         let endTime = ProjectedEndTime(date: now().addingTimeInterval(chosen.seconds))
         return counted(resolvedWebsiteCount, "website", "websites")
-            + " · until " + formatter.text(for: endTime, asOf: now())
+            + " · ends " + formatter.text(for: endTime, asOf: now())
     }
 
     /// Moves to the review and immediately asks whether enforcement is ready.

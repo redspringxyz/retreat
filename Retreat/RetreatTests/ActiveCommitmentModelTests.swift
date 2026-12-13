@@ -311,7 +311,7 @@ struct ActiveCommitmentModelTests {
         model.resolveTypedWebsite()
         model.chooseTypedSubdomain(.narrowerSubdomain)
 
-        #expect(model.typedWebsiteProblem == "old.reddit.com is already blocked.")
+        #expect(model.typedWebsiteProblem == "old.reddit.com is already in this Commitment.")
         #expect(model.pendingWebsiteAdditions.isEmpty)
         #expect(model.canConfirmAddWebsites == false)
     }

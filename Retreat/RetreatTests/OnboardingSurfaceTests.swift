@@ -416,7 +416,7 @@ struct OnboardingSurfaceTests {
 
         #expect(silence != OnboardingCopy.cause(.daemonUnavailable))
         #expect(silence != OnboardingCopy.cause(.daemonNotAuthorized))
-        #expect(silence.contains("never answered"))
+        #expect(silence.contains("didn’t respond in time"))
     }
 
     /// ADR 0017, as amended on 2026-07-25: the pre-activation check is carved
@@ -498,7 +498,7 @@ struct OnboardingSurfaceTests {
         // The restart is the remedy, so it is step 1 rather than a postscript.
         let first = try #require(recovery.steps.first)
         #expect(first.contains("Restart"))
-        #expect(first.contains("Try again"))
+        #expect(first.contains("Try Again"))
 
         // The pane is still named, because a leftover from an earlier install is
         // the one thing worth looking for there — and is the only reason the

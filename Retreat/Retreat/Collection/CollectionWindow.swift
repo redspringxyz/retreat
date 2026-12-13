@@ -109,7 +109,7 @@ struct CollectionWindow: View {
                 TextField(
                     "Add a website",
                     text: $viewModel.draftWebsite,
-                    prompt: Text("Add a website — reddit.com, or paste a link")
+                    prompt: Text("Enter a domain or paste a link")
                 )
                 .paletteField()
                 .accessibilityIdentifier("collection.addWebsite")
@@ -139,7 +139,7 @@ struct CollectionWindow: View {
                     )
                 }
 
-                TextField("Filter", text: $viewModel.filterText)
+                TextField("Filter websites", text: $viewModel.filterText)
                     .paletteField()
                     .frame(width: 150)
                     .accessibilityLabel("Filter websites")

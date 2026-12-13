@@ -77,7 +77,7 @@ final class SystemExtensionDeactivator: NSObject, SystemExtensionDeactivating,
         Task { @MainActor in
             self.finish(
                 result == .willCompleteAfterReboot
-                    ? "macOS finishes removing it at the next restart"
+                    ? "Restart your Mac to finish removing it."
                     : nil
             )
         }

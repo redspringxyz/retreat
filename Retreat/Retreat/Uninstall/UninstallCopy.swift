@@ -47,8 +47,7 @@ enum UninstallCopy {
     static let menuItem = "Uninstall Retreat…"
 
     static let settingsNote =
-        "Uninstalling removes all of what Retreat installed on this Mac. While a Commitment is "
-        + "active, Retreat refuses to uninstall until it ends."
+        "Uninstalling deletes your websites and groups. You can uninstall Retreat when no Commitment is active."
 
     // MARK: - The refusal
 
@@ -64,9 +63,7 @@ enum UninstallCopy {
             return UninstallRefusalNotice(
                 title: "Retreat can’t be uninstalled during a Commitment",
                 body: """
-                    A Commitment is running, so Retreat keeps it going and won’t remove itself. \
-                    You can uninstall once it ends \
-                    (\(formatter.text(for: endsAt, asOf: now))). \
+                    You can uninstall Retreat after your Commitment ends \(formatter.text(for: endsAt, asOf: now)). \
                     \(ProjectedEndTimeFormatter.poweredOffCaveat)
                     """,
                 acknowledgeTitle: refusalAcknowledge
@@ -78,8 +75,8 @@ enum UninstallCopy {
             return UninstallRefusalNotice(
                 title: "Retreat can’t be uninstalled right now",
                 body: """
-                    Retreat can’t confirm whether a Commitment is running right now. Nothing has \
-                    been removed. Try again in a moment — a Commitment may still be in force.
+                    Retreat can’t confirm whether a Commitment is active. Nothing was removed. \
+                    Try again in a moment.
                     """,
                 acknowledgeTitle: refusalAcknowledge
             )
@@ -91,9 +88,9 @@ enum UninstallCopy {
     static let prompt = UninstallPrompt(
         title: "Uninstall Retreat?",
         body: """
-            This removes what Retreat installed on this Mac and deletes your websites and \
-            groups. No Commitment is running, so nothing is cut short. You’ll move Retreat to \
-            the Trash at the end.
+            Uninstalling deletes your websites and groups and removes Retreat’s website filter and \
+            background protection. To finish, run a command in Terminal as an administrator, then \
+            move Retreat to the Trash.
             """,
         confirmTitle: "Uninstall",
         cancelTitle: "Cancel"
@@ -116,16 +113,17 @@ enum UninstallCopy {
 
         lines.append(
             outcome.systemExtensionProblem.map {
-                "Website blocking is still installed — \($0). "
-                    + "You can turn it off under Login Items & Extensions in System Settings."
-            } ?? "Website blocking has been turned off."
+                "Website blocking is still installed. \($0)\n"
+                    + "You can turn it off in System Settings ▸ General ▸ Login Items & Extensions "
+                    + "▸ Network Extensions."
+            } ?? "Website blocking is off."
         )
 
         if outcome.systemExtensionProblem != nil || outcome.daemonProblem != nil {
             if let problem = outcome.daemonProblem {
-                lines.append("Background protection is still registered — \(problem).")
+                lines.append("Background protection is still registered. \(problem)")
             }
-            lines.append("Your websites and groups are still on this Mac. Try uninstalling again after resolving the issue.")
+            lines.append("Your websites and groups are still on this Mac. Resolve the issue and try uninstalling again.")
             return UninstallCompletion(
                 title: "Retreat is partly uninstalled", body: lines.joined(separator: "\n\n"),
                 copyCommandTitle: copyCommand, command: "", doneTitle: done
@@ -135,14 +133,14 @@ enum UninstallCopy {
 
         lines.append(
             outcome.collectionProblem.map {
-                "Your websites and groups are still on this Mac — \($0)."
+                "Retreat couldn’t delete your websites and groups. \($0)"
             } ?? "Your websites and groups have been deleted."
         )
 
         lines.append(
             """
-            Retreat’s Commitment records are protected and need an administrator to remove. \
-            Run this in Terminal to finish, then move Retreat to the Trash:
+            Run this command in Terminal as an administrator to remove the protected Commitment records. \
+            Then move Retreat to the Trash.
             """
         )
 

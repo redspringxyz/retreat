@@ -46,8 +46,7 @@ struct PendingWebsiteAddition: Hashable, Sendable, Identifiable {
     /// subdomain.
     var questionTitle: String {
         let name = narrowCandidate?.name ?? registrableCandidate.name
-        let verb = input.contains("://") || input.contains("/") ? "You pasted" : "You typed"
-        return "\(verb) **\(name)** — a subdomain."
+        return "**\(name)** is a subdomain. Which address do you want to add?"
     }
 
     var resolvedDomainIsAlreadyInCollection: Bool {
@@ -62,10 +61,10 @@ struct PendingWebsiteAddition: Hashable, Sendable, Identifiable {
     func candidateDetail(for choice: SubdomainChoice) -> String {
         switch choice {
         case .registrableDomain:
-            "The whole site, including "
-                + "\(narrowCandidate?.name ?? registrableCandidate.name). Usually what you want."
+            "The entire website and all its subdomains, including "
+                + "\(narrowCandidate?.name ?? registrableCandidate.name)."
         case .narrowerSubdomain:
-            "Just this subdomain."
+            "This subdomain and its own subdomains."
         }
     }
 }
@@ -80,10 +79,9 @@ enum AddWebsiteErrorCopy {
         case .emptyInput:
             "Enter a website address."
         case .noHost, .invalidHostname:
-            "That doesn’t look like a website address. Try a domain like example.com."
+            "Enter a valid website address, such as example.com."
         case .ipAddressUnsupported:
-            "Retreat blocks websites by domain, so an IP address can’t be one. Try the domain "
-                + "name instead."
+            "Retreat blocks websites by domain. Enter a domain name instead of an IP address."
         case .publicSuffixOnly(let suffix):
             "“\(suffix)” isn’t a complete website address. Try a domain like example.com."
         }

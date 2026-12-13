@@ -66,17 +66,17 @@ struct ActivationCopyTests {
             formatter: ProjectedEndTimeFormatter(calendar: calendar)
         )
 
-        #expect(normalizingSpaces(summary.consequence) == "Until around 4:00 PM.")
+        #expect(normalizingSpaces(summary.consequence) == "Ends around 4:00 PM.")
     }
 
     /// The one-way rule is said once, on the review screen, and says both what
     /// can grow and what can never happen.
-    @Test func theOneWayRuleSaysBothDirectionsInOneSentence() {
-        #expect(ActivationCopy.oneWayNote.contains("can grow"))
-        #expect(ActivationCopy.oneWayNote.contains("more websites, more time"))
-        #expect(ActivationCopy.oneWayNote.contains("stopped early"))
-        #expect(ActivationCopy.oneWayNote.contains("shortened"))
-        #expect(ActivationCopy.oneWayNote.contains("narrowed"))
+    @Test func theOneWayRuleSaysBothDirections() {
+        #expect(ActivationCopy.oneWayNote.contains("add websites"))
+        #expect(ActivationCopy.oneWayNote.contains("extend the Commitment"))
+        #expect(ActivationCopy.oneWayNote.contains("can’t end the Commitment early"))
+        #expect(ActivationCopy.oneWayNote.contains("shorten it"))
+        #expect(ActivationCopy.oneWayNote.contains("remove websites"))
     }
 
     /// ADR 0004: no pause, cancel, exception or emergency release exists —
@@ -124,6 +124,6 @@ struct ActivationCopyTests {
     /// The confirm is a plain default button — no hold control, no ceremony
     /// device in the words either.
     @Test func theConfirmIsAPlainButton() {
-        #expect(ActivationCopy.beginTitle == "Begin Commitment")
+        #expect(ActivationCopy.beginTitle == "Start Commitment")
     }
 }

@@ -49,7 +49,7 @@ struct WebsiteListView: View {
                         // a sidebar Group (App Map decision #5).
                         .draggable(website.domain.name)
                         .contextMenu {
-                            Button("Remove") {
+                            Button("Remove from Collection") {
                                 viewModel.requestWebsiteDeletion(
                                     website.domain,
                                     undoManager: undoManager
@@ -108,7 +108,7 @@ struct WebsiteListView: View {
             ContentUnavailableView {
                 Label("No websites yet", systemImage: "globe")
             } description: {
-                Text("Add a website above — reddit.com, or paste a link.")
+                Text("Enter a website address above, then click Add.")
             }
         } else if !viewModel.filterText.isEmpty {
             ContentUnavailableView.search(text: viewModel.filterText)
@@ -120,9 +120,8 @@ struct WebsiteListView: View {
                 Label("No websites in “\(viewModel.selectedSidebarTitle)”", systemImage: "tray")
             } description: {
                 Text(
-                    "A group collects websites from All Websites. Drag one onto "
-                        + "“\(viewModel.selectedSidebarTitle)” in the sidebar, or click "
-                        + "the + on a website’s row."
+                    "In All Websites, drag a website to “\(viewModel.selectedSidebarTitle)” "
+                        + "in the sidebar or click + next to a website."
                 )
             }
         }
@@ -174,8 +173,8 @@ private struct WebsiteRow: View {
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.borderless)
-            .help("Add \(website.domain.name) to groups")
-            .accessibilityLabel("Add \(website.domain.name) to groups")
+            .help("Edit groups for \(website.domain.name)")
+            .accessibilityLabel("Edit groups for \(website.domain.name)")
             .popover(isPresented: $isShowingGroupPicker, arrowEdge: .bottom) {
                 GroupMembershipPopover(viewModel: viewModel, website: website)
             }
@@ -290,7 +289,7 @@ private struct GroupMembershipPopover: View {
                 .padding(.bottom, 4)
 
             if viewModel.groups.isEmpty {
-                Text("No groups yet.")
+                Text("No groups yet")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)

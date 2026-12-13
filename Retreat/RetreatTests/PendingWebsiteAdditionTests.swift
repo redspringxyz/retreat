@@ -36,12 +36,12 @@ struct PendingWebsiteAdditionTests {
         #expect(pending.choice == .registrableDomain)
         #expect(pending.resolvedDomain.name == "reddit.com")
         #expect(pending.narrowCandidate?.name == "old.reddit.com")
-        #expect(pending.questionTitle == "You typed **old.reddit.com** — a subdomain.")
+        #expect(pending.questionTitle == "**old.reddit.com** is a subdomain. Which address do you want to add?")
         #expect(
             pending.candidateDetail(for: .registrableDomain)
-                == "The whole site, including old.reddit.com. Usually what you want."
+                == "The entire website and all its subdomains, including old.reddit.com."
         )
-        #expect(pending.candidateDetail(for: .narrowerSubdomain) == "Just this subdomain.")
+        #expect(pending.candidateDetail(for: .narrowerSubdomain) == "This subdomain and its own subdomains.")
     }
 
     @Test func keepingTheNarrowSubdomainChangesWhatWillBeSaved() throws {
@@ -53,12 +53,12 @@ struct PendingWebsiteAdditionTests {
     }
 
     /// A subdomain input can carry URL trappings too — the question still
-    /// names the cleaned subdomain, and says it was pasted.
+    /// names the cleaned subdomain without guessing how it was entered.
     @Test func aSubdomainPastedAsAURLAsksAboutTheCleanedName() throws {
         let pending = try pending("https://old.reddit.com/r/all")
 
         #expect(pending.offersSubdomainChoice)
-        #expect(pending.questionTitle == "You pasted **old.reddit.com** — a subdomain.")
+        #expect(pending.questionTitle == "**old.reddit.com** is a subdomain. Which address do you want to add?")
     }
 
     @Test func flagsACandidateTheCollectionAlreadyHas() throws {
@@ -84,6 +84,6 @@ struct PendingWebsiteAdditionTests {
         let message = AddWebsiteErrorCopy.message(for: .ipAddressUnsupported("127.0.0.1"))
 
         #expect(message.contains("by domain"))
-        #expect(message.contains("Try the domain name instead"))
+        #expect(message.contains("Enter a domain name instead of an IP address"))
     }
 }

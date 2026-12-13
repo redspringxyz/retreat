@@ -41,7 +41,7 @@ struct GroupDeletionCopyTests {
     @Test func defaultBodySaysEveryWebsiteStays() {
         #expect(
             wireframeCopy().body(alsoDeletingExclusiveWebsites: false)
-                == "Its 6 websites stay in your collection."
+                == "You’ll keep 6 websites in your collection."
         )
     }
 
@@ -50,7 +50,7 @@ struct GroupDeletionCopyTests {
     @Test func theOptInNamesTheExclusiveCount() {
         let copy = wireframeCopy()
 
-        #expect(copy.optInLabel == "Also delete the 2 websites that are only in this group")
+        #expect(copy.optInLabel == "Also delete the 2 websites found only in this group")
         #expect(copy.confirmButtonTitle == "Delete")
     }
 
@@ -68,7 +68,7 @@ struct GroupDeletionCopyTests {
             impact: GroupDeletionImpact(group: social, members: [])
         )
 
-        #expect(copy.body(alsoDeletingExclusiveWebsites: false) == "No websites belong to it.")
+        #expect(copy.body(alsoDeletingExclusiveWebsites: false) == "This group is empty.")
         #expect(copy.optInLabel == nil)
     }
 
@@ -83,7 +83,7 @@ struct GroupDeletionCopyTests {
         #expect(copy.optInLabel == nil)
         #expect(
             copy.body(alsoDeletingExclusiveWebsites: false)
-                == "Its 1 website stays in your collection."
+                == "You’ll keep 1 website in your collection."
         )
     }
 
@@ -97,7 +97,7 @@ struct GroupDeletionCopyTests {
 
         #expect(
             copy.body(alsoDeletingExclusiveWebsites: true)
-                == "Its 2 websites will be deleted with it."
+                == "This also deletes 2 websites from your collection."
         )
     }
 
@@ -112,7 +112,7 @@ struct GroupDeletionCopyTests {
             )
         )
 
-        #expect(copy.optInLabel == "Also delete the 1 website that is only in this group")
+        #expect(copy.optInLabel == "Also delete the 1 website found only in this group")
         #expect(
             copy.body(alsoDeletingExclusiveWebsites: true)
                 == "The 1 website shared with other groups stays in your collection."

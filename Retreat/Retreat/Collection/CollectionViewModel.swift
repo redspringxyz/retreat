@@ -170,7 +170,7 @@ final class CollectionViewModel {
         if status.activeCommitment != nil { return nil }
         if let reason = EnforcementRibbon.startUnavailableReason(for: status) { return reason }
         if store.websites.isEmpty {
-            return "Add a website first — a Commitment needs at least one."
+            return "Add a website to start a Commitment."
         }
         return nil
     }
@@ -272,14 +272,14 @@ final class CollectionViewModel {
         input: String,
         wasAlreadyInCollection: Bool
     ) -> String {
-        if wasAlreadyInCollection { return "already in your collection" }
-        let added = input.lowercased() == domain.name ? "added" : "added as \(domain.name)"
+        if wasAlreadyInCollection { return "Already in your collection" }
+        let added = input.lowercased() == domain.name ? "Added" : "Added as \(domain.name)"
         let coverage =
             switch WebsiteMatching.of(domain) {
-            case .domainAndSubdomains: "covers all subdomains"
-            case .subdomainOnly: "just this subdomain"
+            case .domainAndSubdomains: "includes all subdomains"
+            case .subdomainOnly: "includes its own subdomains"
             }
-        return "\(added) — \(coverage)"
+        return "\(added) · \(coverage)"
     }
 
     /// Makes a row visible and selects it, clearing whatever was hiding it.

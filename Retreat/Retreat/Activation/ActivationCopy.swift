@@ -13,12 +13,12 @@ enum ActivationCopy {
     // Screen 1 — Choose
     static let blockHeading = "Block"
     static let allWebsites = "All websites"
-    static let forHeading = "For"
+    static let forHeading = "Duration"
     static let customDuration = "Custom"
     /// The prompt inside the custom duration field.
     static let customDurationPrompt = "3:30"
     /// What the field accepts, shown while it is empty.
-    static let customDurationHint = "Hours and minutes — 1h 45m, 90m, or 1:45."
+    static let customDurationHint = "Enter a duration like 1h 45m, 90m, or 1:45."
     static let reviewTitle = "Review"
 
     // Screen 2 — Review and begin
@@ -29,20 +29,20 @@ enum ActivationCopy {
 
     /// The one-way rule — its only appearance in the flow.
     static let oneWayNote =
-        "Once it begins, a Commitment can grow — more websites, more time — but it can’t be "
-        + "stopped early, shortened, or narrowed."
+        "Once you start, you can’t end the Commitment early, shorten it, or remove websites. "
+        + "You can add websites or extend the Commitment."
 
-    static let readinessChecking = "Checking that blocking works…"
+    static let readinessChecking = "Testing website blocking…"
     static let readinessReady = "Test connection blocked"
     /// The readiness answer aged out while the user was reading. Says what is
     /// happening rather than leaving the line blank and the button dead.
-    static let readinessExpired = "Checking again…"
+    static let readinessExpired = "Testing website blocking again…"
 
-    static let beginTitle = "Begin Commitment"
-    static let startingCommitment = "Starting your Commitment…"
+    static let beginTitle = "Start Commitment"
+    static let startingCommitment = "Starting Commitment…"
 
     // Refusal — inline on the review screen, never a separate screen.
-    static let refusalDetailsHandle = "What Retreat found"
+    static let refusalDetailsHandle = "Details"
     nonisolated static let tryAgainTitle = "Try Again"
 
     // Shared
@@ -57,7 +57,7 @@ struct ActivationSummary: Hashable, Sendable {
     /// `"Block 8 websites for 2 hours."`
     let headline: String
 
-    /// `"Until around 4:30 PM."`
+    /// `"Ends around 4:30 PM."`
     let consequence: String
 
     static func describing(
@@ -70,7 +70,7 @@ struct ActivationSummary: Hashable, Sendable {
         let endTime = formatter.text(for: proposal.projectedEndTime(asOf: now), asOf: now)
         return ActivationSummary(
             headline: ActivationCopy.reviewHeadline(websites: websites, duration: duration),
-            consequence: "Until \(endTime)."
+            consequence: "Ends \(endTime)."
         )
     }
 }

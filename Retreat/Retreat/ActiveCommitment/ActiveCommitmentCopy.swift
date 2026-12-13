@@ -22,15 +22,14 @@ enum ActiveCommitmentCopy {
 
     /// The powered-off explanation, shown once when a projection has moved
     /// later (ADR 0015, story 46).
-    static let projectionMovedLaterTitle = "The end moved later."
+    static let projectionMovedLaterTitle = "Your Commitment will end later"
     static let projectionMovedLaterBody =
-        "Your Mac was powered off for a while, and powered-off time doesn’t count toward a "
-        + "Commitment. The remaining duration is unchanged — it just lands later on the clock."
-    static let dismissTitle = "Got it"
+        "Time doesn’t count toward your Commitment while your Mac is shut down."
+    static let dismissTitle = "Dismiss"
 
     /// `"+2 more"` beside the first run of chips.
     static func moreDomains(_ count: Int) -> String { "+\(count) more" }
-    static let showLess = "Show less"
+    static let showLess = "Show Less"
 
     // MARK: - The two verbs
 
@@ -38,48 +37,47 @@ enum ActiveCommitmentCopy {
     static let extendButton = "Extend…"
 
     static let addWebsitesAccessibilityHint = "Block more websites until this Commitment ends."
-    static let extendAccessibilityHint = "Move the end later — never earlier."
+    static let extendAccessibilityHint = "Add time to this Commitment."
 
     // MARK: - Add Websites sheet
 
     static let addWebsitesTitle = "Add Websites"
     static let addWebsitesCollectionHeading = "From your collection"
     static let addWebsitesGroupsHeading = "Groups"
-    static let addWebsitesStagedHeading = "Will be blocked"
-    static let addWebsitesConfirm = "Add"
+    static let addWebsitesStagedHeading = "Websites to add"
+    static let addWebsitesConfirm = "Add to Commitment"
     static let addWebsitesEmptyCollection =
-        "Every website in your collection is already blocked — enter a new one to add it."
-    static let typedWebsitePrompt = "Add a website — reddit.com, or paste a link"
-    static let typedWebsiteAdd = "Add"
-    static let typedWebsiteAlsoSaved = "A website you enter here is also saved to your collection."
-    static let nothingNewChosen = "Choose at least one website that isn’t already blocked."
+        "No other websites in your collection. Enter a website above."
+    static let typedWebsitePrompt = "Enter a domain or paste a link"
+    static let typedWebsiteAdd = "Preview"
+    static let typedWebsiteClear = "Clear"
+    static let typedWebsiteAlsoSaved = "Retreat also saves this website to your collection."
+    static let nothingNewChosen = "Choose a website to add."
 
     static func alreadyBlocked(_ domain: Domain) -> String {
-        "\(domain.name) is already blocked."
+        "\(domain.name) is already in this Commitment."
     }
 
     /// The one-way reminder, said once inside each sheet at the point of
     /// action (ux-overhaul wireframes).
     static let oneWayReminder =
-        "One-way: what you add stays blocked until the Commitment ends."
+        "Websites you add stay in this Commitment until it ends."
 
     // MARK: - Extend dialog
 
-    static let extendTitle = "Extend this Commitment"
+    static let extendTitle = "Extend Commitment"
 
-    /// The boundary shown as a fact line, not narrated: `"Started at 9:14 AM ·
-    /// can run until Tue 9:14 AM at most."` Both are facts, so neither says
-    /// "around" (ADR 0004).
+    /// The start and latest permitted end are fixed, so neither says "around".
     static func extendLead(started: String, boundary: String) -> String {
-        "Started at \(started) · can run until \(boundary) at most."
+        "Started \(started) · Latest end time \(boundary)"
     }
 
-    /// `"New end: around 5:30 PM"` — assembled in the view beside the bold time.
-    static let extendNewEndPrefix = "New end:"
+    /// Assembled in the view beside the bold time.
+    static let extendNewEndPrefix = "Ends"
     static let extendConfirm = "Extend"
 
     /// At the limit, the button row is replaced by this one sentence.
-    static let boundaryReached = "This Commitment already runs to its 24-hour limit."
+    static let boundaryReached = "This Commitment has reached its 24-hour limit."
 
     /// `"+15m"`, `"+1h"`, `"+1h 30m"` — compact, like the wireframe's row.
     static func extensionOptionTitle(minutes: Int) -> String {
@@ -91,8 +89,8 @@ enum ActiveCommitmentCopy {
 
     // MARK: - Expiry
 
-    static let expiredTitle = "Your Commitment ended."
-    static let expiredBody = "Those websites are available again."
+    static let expiredTitle = "Commitment ended"
+    static let expiredBody = "Retreat is no longer blocking these websites."
     static let expiredDone = "Done"
 
     // MARK: - Problems
@@ -104,19 +102,17 @@ enum ActiveCommitmentCopy {
     static func problem(for error: DaemonError) -> String {
         switch error {
         case .strengtheningAddsNoWebsites:
-            "Those websites are already blocked."
+            "These websites are already in this Commitment."
         case .extensionDoesNotStrengthen:
-            "That end isn’t later than the one running now. A Commitment can only grow."
+            "Choose a later end time."
         case .extensionExceedsActivationBoundary:
-            "That’s past 24 hours from when this Commitment started, which is as far as a "
-                + "Commitment can run."
+            "You can’t extend a Commitment beyond 24 hours from its start."
         case .noActiveCommitment:
-            "No Commitment is running now."
+            "No Commitment is active."
         case .daemonUnavailable, .daemonDidNotAnswer:
             "Retreat couldn’t confirm the change. Check the websites and end time before trying again."
         default:
-            "Retreat couldn’t make that change. Your Commitment is still running as it was — "
-                + "try again in a moment."
+            "Retreat couldn’t make the change. Your Commitment is unchanged. Try again in a moment."
         }
     }
 }

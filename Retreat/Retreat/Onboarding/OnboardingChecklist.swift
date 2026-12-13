@@ -28,8 +28,8 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
         switch approval {
         case .approved: "Approved"
         case .waiting: "Waiting for approval…"
-        case .notRequested: "Retreat asks macOS in a moment."
-        case .needsRecovery: "Needs attention — see the steps below."
+        case .notRequested: "Approval not yet requested"
+        case .needsRecovery: "Follow the steps below."
         }
     }
 
@@ -51,11 +51,11 @@ struct PrivilegedComponentRow: Hashable, Sendable, Identifiable {
         guard approval == .waiting else { return nil }
         switch component {
         case .systemExtension:
-            return "Behind the ⓘ next to Network Extensions — macOS asks for your login "
-                + "password."
+            return "Click ⓘ next to Network Extensions and turn on Retreat. "
+                + "Enter your login password if asked."
         case .backgroundItem:
             return "Under \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)), "
-                + "switch Retreat on."
+                + "turn on Retreat."
         }
     }
 
@@ -142,19 +142,19 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             case .backgroundItem: "macOS didn’t allow background protection"
             }
         case .appNotInApplications:
-            "Retreat needs to be in your Applications folder"
+            "Move Retreat to Applications"
         case .extensionNotFound:
-            "macOS couldn’t find Retreat’s website blocking"
+            "macOS couldn’t find Retreat’s website filter"
         case .registrationNotFound:
-            "macOS has no record of Retreat’s background protection"
+            "macOS couldn’t find background protection"
         case .differentBuild:
-            "Website blocking needs a matching version"
+            "The website filter version doesn’t match Retreat"
         case .invalidSignature:
             "macOS couldn’t verify Retreat’s website filter"
         case .timedOut:
             "macOS hasn’t confirmed website blocking"
         case .restartRequired:
-            "Restart to finish installing website blocking"
+            "Restart your Mac to finish setup"
         case .unattributed:
             "macOS didn’t complete the approval"
         }
@@ -165,35 +165,25 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
     var body: String {
         switch obstacle {
         case .notAllowed:
-            "Usually the Allow button macOS offered wasn’t pressed within the short window it "
-                + "gives it, or a device-management profile is restricting what this Mac may "
-                + "install."
+            "The approval request may have expired, or your organization may restrict installations."
         case .appNotInApplications:
-            "macOS only installs website blocking from an app in the Applications folder, so "
-                + "Retreat hasn’t asked yet. Nothing has gone wrong — it just can’t ask from where "
-                + "it is running."
+            "macOS requires Retreat to run from Applications to install the website filter."
         case .extensionNotFound(let code):
-            "Website blocking ships inside Retreat, and macOS still reported it as not found "
-                + "(code \(code)). Retreat can’t see why from here, so it won’t guess at a reason."
+            "The filter is included with Retreat. macOS couldn’t locate it (code \(code))."
         case .registrationNotFound:
-            "Background protection ships inside Retreat, and macOS still reports no usable "
-                + "record of it. That can happen when an earlier install from this developer left "
-                + "one behind. Retreat can’t tell from here, so it won’t say which."
+            "An earlier installation may have left an outdated entry in System Settings."
         case .differentBuild:
-            "Retreat can only replace an older version while background protection confirms "
-                + "there’s no Commitment running."
+            "Before updating the filter, Retreat needs background protection to confirm "
+                + "that no Commitment is active."
         case .invalidSignature(let code):
             "macOS rejected the filter’s signature (code \(code)). This copy of Retreat may be "
                 + "damaged or missing Apple’s notarization."
         case .timedOut:
             "The request timed out. Check for a pending approval, then try again."
         case .restartRequired:
-            "macOS has accepted Retreat’s website blocking and will finish installing it the "
-                + "next time this Mac starts up. Until then Retreat can’t block anything, so it "
-                + "can’t prove anything yet."
+            "macOS approved the website filter. Retreat can’t block websites until your Mac restarts."
         case .unattributed(let code):
-            "Retreat can’t name the reason this time. macOS reported code \(code), which doesn’t "
-                + "map to anything Retreat knows how to explain."
+            "macOS reported code \(code) without a known cause."
         }
     }
 
@@ -215,22 +205,22 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             case .systemExtension:
                 [
                     "Open System Settings ▸ General ▸ Login Items & Extensions.",
-                    "Press the ⓘ next to Network Extensions and switch Retreat on.",
-                    "Come back here — Retreat notices on its own.",
+                    "Click ⓘ next to Network Extensions and turn on Retreat.",
+                    "Return to Retreat. The list updates automatically.",
                 ]
             case .backgroundItem:
                 [
                     "Open System Settings ▸ General ▸ Login Items & Extensions.",
                     "Under \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)), "
-                        + "allow Retreat.",
-                    "Come back here — Retreat notices on its own.",
+                        + "turn on Retreat.",
+                    "Return to Retreat. The list updates automatically.",
                 ]
             }
         case .appNotInApplications:
             [
                 "Quit Retreat.",
-                "Move Retreat to your Applications folder.",
-                "Open it from there — this step picks up where it left off.",
+                "Move Retreat to Applications.",
+                "Open Retreat from Applications to resume setup.",
             ]
         case .extensionNotFound:
             // Not a trip to System Settings first, because in this state there
@@ -240,21 +230,16 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             // restart is the remedy; the pane is worth a look only for what an
             // earlier install may have left behind.
             [
-                "Restart this Mac, open Retreat, and press Try again — a restart is what usually "
-                    + "clears this.",
-                "If macOS says the same thing after that, open System Settings ▸ General ▸ Login "
-                    + "Items & Extensions and look for a Network Extensions section. macOS shows "
-                    + "that section only once some network extension is registered, so on this Mac "
-                    + "there may well be none — and anything under it is left over from an earlier "
-                    + "install.",
-                "Leave existing entries enabled. If the problem continues, copy diagnostics for support.",
+                "Restart your Mac, open Retreat, and click Try Again.",
+                "Check System Settings ▸ General ▸ Login Items & Extensions. Network Extensions "
+                    + "appears only once macOS registers an extension. You may see an earlier installation of Retreat.",
+                "Leave Retreat enabled. If the problem continues, copy diagnostics for support.",
             ]
         case .registrationNotFound:
             [
                 "Open System Settings ▸ General ▸ Login Items & Extensions.",
-                "Under \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)), look for "
-                    + "Retreat — or an older entry from this developer — and switch it on.",
-                "Press Try again — Retreat asks macOS to register once more.",
+                "Under \(SystemSettingsVocabulary.backgroundSection(onMacOS: major)), turn on Retreat if it’s listed.",
+                "Click Try Again to register background protection.",
             ]
         case .differentBuild:
             [
@@ -273,14 +258,14 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
             ]
         case .restartRequired:
             [
-                "Restart this Mac when it suits you.",
-                "Open Retreat again — setup resumes at this step.",
+                "Restart your Mac.",
+                "Open Retreat to resume setup.",
             ]
         case .unattributed:
             [
                 "Open System Settings ▸ General ▸ Login Items & Extensions.",
                 "Check whether Retreat is listed and allowed.",
-                "Try again — and if it keeps happening, this is worth reporting.",
+                "Click Try Again. If the problem continues, copy diagnostics for support.",
             ]
         }
     }
@@ -308,7 +293,7 @@ struct PrivilegedComponentRecovery: Hashable, Sendable {
 
     /// The second action. Never "skip", never "continue anyway": the only thing
     /// on offer besides the fix is asking macOS again (ADR 0014).
-    var tryAgainTitle: String { "Try again" }
+    var tryAgainTitle: String { "Try Again" }
 
     var everyLine: [String] {
         [heading, body, stepsHeading, tryAgainTitle]
@@ -339,9 +324,9 @@ enum ApprovalsRecheck: Hashable, Sendable, CaseIterable {
     var message: String {
         switch self {
         case .answerChanged:
-            "Checked just now — macOS answered differently, so the list above has moved."
+            "Approval status changed. Retreat updated the list."
         case .answerUnchanged:
-            "Checked just now — macOS still reports the same thing. Retreat keeps watching."
+            "Approval status is the same. Retreat will keep checking."
         }
     }
 

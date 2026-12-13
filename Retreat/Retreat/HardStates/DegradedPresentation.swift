@@ -155,30 +155,28 @@ enum DegradedCopy {
 
     // A headline per reason, so two causes never read identically where the
     // headline stands alone (ticket 0011 scope item 5).
-    static let headline = "Can’t verify blocking right now"
+    static let headline = "Can’t verify blocking"
     static let pathHeadline = "Can’t verify blocking on this network"
-    static let recoveringHeadline = "Can’t verify blocking while restoring its record"
+    static let recoveringHeadline = "Can’t verify blocking during recovery"
     static let failedOpenHeadline = "Not blocking right now"
 
     /// The one sentence of reassurance, once, while a Commitment runs.
     static let commitmentReassurance =
-        "Your Commitment is still running. Retreat keeps checking automatically until it ends."
+        "Your Commitment is still running. Retreat keeps checking until it ends."
 
     /// Fail-open, with a Commitment running: Retreat has stopped blocking, and
     /// the sentence says so plainly rather than hiding behind "can't verify"
     /// (ADR 0018). Honest, still not red.
     static let commitmentFailedOpen =
-        "Retreat couldn’t restore what this Commitment covers. It keeps trying until the end."
+        "Retreat couldn’t restore the websites in your Commitment. It keeps trying until the Commitment ends."
 
     /// With nothing running, the honest consequence is about the next
     /// Commitment, not the absent one.
     static let noCommitmentDetail =
-        "Retreat won’t take on a Commitment until it can verify blocking again. It keeps "
-        + "checking automatically."
+        "You can’t start a Commitment until Retreat verifies blocking. Retreat keeps checking."
 
     static let noCommitmentFailedOpen =
-        "Retreat isn’t blocking anything and won’t take on a Commitment until it can verify "
-        + "blocking again. It keeps checking automatically."
+        "Retreat isn’t blocking websites. " + noCommitmentDetail
 
     // MARK: - Hints
     //
@@ -186,11 +184,11 @@ enum DegradedCopy {
     // instruction, never a control, and no trailing reassurance — that was
     // said once above.
 
-    static let pathHint = "A VPN or other network change can cause this."
+    static let pathHint = "A VPN or a change in network settings can affect blocking."
 
     static let commitmentRecoveringHint =
-        "Retreat is blocking the last record it verified while it rebuilds."
+        "Retreat is using the last list of websites it verified while it restores your Commitment."
 
     static let noCommitmentRecoveringHint =
-        "Retreat is rebuilding its record of what to block."
+        "Retreat is restoring its list of websites to block."
 }

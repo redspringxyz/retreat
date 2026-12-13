@@ -90,7 +90,7 @@ struct CollectionViewModelTests {
         #expect(viewModel.draftWebsite.isEmpty)
         #expect(viewModel.selectedDomains == [domain("reddit.com")])
         #expect(viewModel.highlightedDomain == domain("reddit.com"))
-        #expect(viewModel.freshAdditionNote == "added — covers all subdomains")
+        #expect(viewModel.freshAdditionNote == "Added · includes all subdomains")
     }
 
     /// URL cleanup happens silently; the note shows the saved name so the
@@ -103,7 +103,7 @@ struct CollectionViewModelTests {
         viewModel.submitDraftWebsite()
 
         #expect(store.websites.map(\.domain.name) == ["reddit.com"])
-        #expect(viewModel.freshAdditionNote == "added as reddit.com — covers all subdomains")
+        #expect(viewModel.freshAdditionNote == "Added as reddit.com · includes all subdomains")
     }
 
     /// A typed subdomain is the only add that asks — nothing is saved until
@@ -141,7 +141,7 @@ struct CollectionViewModelTests {
 
         #expect(store.websites.map(\.domain.name) == ["reddit.com"])
         #expect(viewModel.draftWebsite.isEmpty)
-        #expect(viewModel.freshAdditionNote == "added as reddit.com — covers all subdomains")
+        #expect(viewModel.freshAdditionNote == "Added as reddit.com · includes all subdomains")
     }
 
     @Test func keepingTheNarrowSubdomainSavesExactlyThat() {
@@ -154,7 +154,7 @@ struct CollectionViewModelTests {
         viewModel.confirmPendingAddition()
 
         #expect(store.websites.map(\.domain.name) == ["old.reddit.com"])
-        #expect(viewModel.freshAdditionNote == "added — just this subdomain")
+        #expect(viewModel.freshAdditionNote == "Added · includes its own subdomains")
     }
 
     /// Story 2: a Website is a unique domain, so re-adding one selects and
@@ -169,7 +169,7 @@ struct CollectionViewModelTests {
 
         #expect(viewModel.pendingAddition == nil, "no confirmation is needed to add nothing")
         #expect(viewModel.addWebsiteError == nil)
-        #expect(viewModel.freshAdditionNote == "already in your collection")
+        #expect(viewModel.freshAdditionNote == "Already in your collection")
         #expect(viewModel.selectedDomains == [domain("reddit.com")])
         #expect(viewModel.highlightedDomain == domain("reddit.com"))
         #expect(store.websites.count == 1)
@@ -338,7 +338,7 @@ struct CollectionViewModelTests {
         viewModel.requestWebsiteDeletion(domain("reddit.com"))
 
         let copy = viewModel.pendingWebsiteDeletion?.copy
-        #expect(copy?.body.contains("stays blocked until around ") == true)
+        #expect(copy?.body.contains("stays in your Commitment until around ") == true)
         #expect(store.website(for: domain("reddit.com")) != nil, "nothing removed before confirm")
 
         viewModel.confirmWebsiteDeletion()
@@ -441,7 +441,7 @@ struct CollectionViewModelTests {
 
         #expect(
             viewModel.startCommitmentUnavailableReason
-                == "Add a website first — a Commitment needs at least one."
+                == "Add a website to start a Commitment."
         )
     }
 

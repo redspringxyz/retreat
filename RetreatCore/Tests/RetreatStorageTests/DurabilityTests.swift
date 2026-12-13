@@ -67,6 +67,8 @@ struct DurabilityTests {
         }
         // The damaged file was kept, not overwritten.
         #expect(try Data(contentsOf: try #require(quarantinedCopy)) == Data("\u{0}garbage".utf8))
+        #expect(error.userFacingMessage.contains("backup"))
+        #expect(error.userFacingMessage.contains("Recent changes may be missing"))
     }
 
     @Test func corruptFileWithNoBackupStartsTheCollectionEmptyAndKeepsTheFile() throws {

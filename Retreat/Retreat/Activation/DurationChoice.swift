@@ -95,7 +95,7 @@ struct DurationChoice: Hashable, Sendable {
         }
         return minutes == 0
             ? "Choose at least one minute."
-            : "A Commitment can run for at most 24 hours."
+            : "Choose a duration of 24 hours or less."
     }
 
     /// Parses the custom field. Accepted shapes: `"3:30"` (hours:minutes),

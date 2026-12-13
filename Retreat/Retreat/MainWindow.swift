@@ -144,7 +144,7 @@ struct MainWindow: View {
             ActiveCommitmentView(model: active)
         }
         if active.isDisconnected && !active.isActive {
-            Text("Background protection isn’t responding. Showing the last known status while Retreat reconnects.")
+            Text("Background protection isn’t responding. Retreat shows the last known status while it reconnects.")
                 .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)

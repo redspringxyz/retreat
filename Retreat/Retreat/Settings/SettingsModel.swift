@@ -207,25 +207,23 @@ enum SettingsCopy {
 
     /// The one shared caveat for the two visibility preferences (story 66).
     static let visibilityNote =
-        "These change what you see — never what’s blocked. A Commitment runs whether Retreat "
-        + "is open or not."
+        "These settings only change what you see. Your Commitment continues when you quit Retreat."
 
     static let loginItemRefused =
-        "macOS didn’t allow Retreat to open at login. You can allow it under Login Items in "
-        + "System Settings."
+        "macOS couldn’t change Retreat’s login setting. Check System Settings ▸ General "
+        + "▸ Login Items & Extensions."
 
     /// Said when the two have come apart behind Retreat's back, rather than
     /// leaving a switch on that nothing is behind.
     static let loginItemNoLongerRegistered =
-        "Retreat is no longer set to open at login — it was removed under Login Items in "
-        + "System Settings."
+        "Retreat no longer opens at login. Turn on “Open Retreat at login” to restore it."
 
     static let checkForUpdates = "Check for updates automatically"
 
     /// ADR 0016 in one line, beside the toggle it qualifies.
     static let loadWebsiteIcons = "Load website icons"
-    static let iconsNote = "Retreat contacts listed websites and their icon hosts to load icons."
-    static let updatesNote = "Retreat offers updates for installation when no Commitment is running."
+    static let iconsNote = "To load icons, Retreat contacts websites in your collection and their icon hosts."
+    static let updatesNote = "You can install updates when no Commitment is active."
 
     static let checkNow = "Check Now"
 

@@ -68,7 +68,7 @@ struct MenuBarPresentationTests {
         #expect(degraded.label == DegradedCopy.label)
         // Led by plain language, with the remaining time riding along.
         #expect(menu.headline == degraded.headline)
-        #expect(menu.detail?.contains("Your Commitment is still running") == true)
+        #expect(menu.detail?.contains("Commitment active") == true)
     }
 
     /// The fail-open case: nothing is running and Retreat cannot verify that it

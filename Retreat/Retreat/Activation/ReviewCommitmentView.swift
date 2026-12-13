@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// The review is the confirmation: one screen carries the headline, the full
 /// list, the one-way rule (its only appearance in the flow), readiness, and
-/// the confirm. **A plain button is enough** — "Begin Commitment" is a
+/// the confirm. **A plain button is enough** — "Start Commitment" is a
 /// standard default button, so it works with Return, VoiceOver, and switch
 /// control for free; the deliberateness lives in the flow and the review
 /// itself, not in an input trick.
@@ -68,7 +68,7 @@ struct ReviewCommitmentView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Why the end can move later")
+                .accessibilityLabel("Why the end time can change")
                 .popover(isPresented: $isShowingProjectionCaveat) {
                     Text(ProjectedEndTimeFormatter.poweredOffCaveat)
                         .font(.callout)

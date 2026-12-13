@@ -230,8 +230,8 @@ final class OnboardingModel {
               let date = report.validatedAt else { return "No current test result." }
         let result: String = switch validation {
         case .passed: "Test connection blocked"
-        case .failed(.networkUnavailable): "Test offline"
-        case .failed(.connectionNotDropped): "Test connection allowed"
+        case .failed(.networkUnavailable): "Network unavailable"
+        case .failed(.connectionNotDropped): "Test page reachable"
         case .failed(.extensionNotApproved): "Approval needed"
         case .failed(.filterNotArmed): "Network filtering unavailable"
         case .failed(.inconclusive): "Test inconclusive"

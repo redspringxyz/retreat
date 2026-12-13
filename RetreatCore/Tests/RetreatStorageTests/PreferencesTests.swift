@@ -47,6 +47,19 @@ struct PreferencesTests {
         #expect(reopened.preferences.launchesAtLogin)
     }
 
+    @Test func settingsWarningDoesNotImplyTheCollectionIsEmpty() throws {
+        let store = CollectionStore(directory: directory.url)
+        store.addWebsite(domain: domain("example.com"))
+        try directory.write("{", to: "preferences.json")
+
+        let reopened = CollectionStore(directory: directory.url)
+        let warning = try #require(reopened.recoverableErrors.first?.userFacingMessage)
+        #expect(reopened.websites.count == 1)
+        #expect(warning.contains("default settings"))
+        #expect(!warning.contains("empty collection"))
+        #expect(warning.contains(directory.file("preferences.json.unreadable").path))
+    }
+
     /// A preference added by a later version reads back as its default rather
     /// than making the whole file unusable.
     @Test func unknownAndMissingPreferenceFieldsFallBackToDefaults() throws {

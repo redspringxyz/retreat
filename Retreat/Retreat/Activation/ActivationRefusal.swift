@@ -116,7 +116,7 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
         case .activationUnconfirmed:
             "Retreat couldn’t confirm whether your Commitment started."
         case .scopeResolvedEmpty:
-            "What you chose doesn’t contain any websites right now, so nothing started."
+            "No websites were selected, so nothing started."
         default:
             "Retreat couldn’t verify blocking, so nothing started."
         }
@@ -128,31 +128,28 @@ nonisolated struct ActivationRefusal: Hashable, Sendable {
     var causeDetail: String {
         switch cause {
         case .privilegedComponentsNotApproved:
-            "Retreat isn’t approved in System Settings yet."
+            "Approve Retreat in System Settings, then try again."
         case .filterNotResponding:
-            "The part of Retreat that blocks websites didn’t respond. It may be restarting "
-                + "after a macOS update."
+            "The website filter didn’t respond. It may be restarting after a macOS update."
         case .enforcementUnproven:
-            "Retreat couldn’t confirm that blocking works on this network right now."
+            "Retreat couldn’t verify blocking on this network. Check your connection and try again."
         case .daemonUnavailable:
-            "Retreat couldn’t reach its background protection — the part that keeps a "
-                + "Commitment running."
+            "Retreat couldn’t reach background protection. Try again in a moment."
         case .daemonApprovedButNotRunning:
             OnboardingCopy.cause(.daemonApprovedButNotRunning)
         case .activationUnconfirmed:
-            "The connection was interrupted. Try Again checks the current status before you can begin."
+            "The connection was interrupted. Click Try Again to check the status before starting."
         case .incompatibleDaemon:
             OnboardingCopy.cause(.incompatibleDaemon)
         case .daemonDidNotAnswer:
-            "Background protection took the request and didn’t answer, so nothing has started."
+            "Background protection didn’t respond in time. No Commitment started."
         case .connectionNotAuthorized:
-            "Retreat couldn’t confirm it was talking to its own genuine components, so it "
-                + "didn’t hand over the Commitment."
+            "Retreat couldn’t verify its background service, so it didn’t send the request."
         case .scopeResolvedEmpty:
-            "Remove and re-make the choice, or add websites to the groups you chose."
+            "Go back and choose websites or a group that contains websites."
         case .unspecified:
-            "Retreat can’t name the cause this time. Try again, and if it keeps happening, "
-                + "check that Retreat is still allowed in System Settings."
+            "The cause is unknown. Try again. If the problem continues, check Retreat’s "
+                + "permissions in System Settings."
         }
     }
 

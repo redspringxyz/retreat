@@ -160,12 +160,12 @@ struct ActivationFlowModelTests {
         // The prefilled All Websites choice states its consequence from the
         // first frame…
         let opening = model.chooseSummary(formatter: formatter)
-        #expect(opening?.hasPrefix("3 websites · until around ") == true)
+        #expect(opening?.hasPrefix("3 websites · ends around ") == true)
 
         // …follows the choice as it changes…
         model.selectionDraft.toggleGroup(social)
         let summary = model.chooseSummary(formatter: formatter)
-        #expect(summary?.hasPrefix("2 websites · until around ") == true)
+        #expect(summary?.hasPrefix("2 websites · ends around ") == true)
 
         // …and says nothing when nothing is chosen.
         model.selectionDraft.toggleGroup(social)
@@ -337,7 +337,7 @@ struct ActivationFlowModelTests {
 
         let summary = try #require(model.summary(formatter: ProjectedEndTimeFormatter()))
         #expect(summary.headline == "Block 3 websites for 2 hours.")
-        #expect(summary.consequence.hasPrefix("Until around "))
+        #expect(summary.consequence.hasPrefix("Ends around "))
     }
 
     @Test func beginningTheCommitmentSendsTheChoiceAndSnapshotToTheAuthority() async throws {

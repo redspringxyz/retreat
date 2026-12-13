@@ -122,20 +122,20 @@ struct QuitDuringCommitmentTests {
 
     // MARK: - Copy
 
-    /// Two sentences, and both are load-bearing: blocking continues to the
+    /// Two sentences, and both are load-bearing: the Commitment continues to the
     /// end, and reopening shows status (ux-overhaul wireframes, Dialogs).
     @Test func theConfirmationStatesWhatSurvivesQuitting() {
         let body = QuitCopy.body(endTime: "around 4:30 PM")
 
-        #expect(body == "Blocking continues until around 4:30 PM. Reopen any time to see status.")
+        #expect(body == "Your Commitment continues in the background until around 4:30 PM. Reopen Retreat to check blocking.")
         #expect(QuitCopy.keepOpen != QuitCopy.quit)
     }
 
     /// When Retreat cannot name the end it says so honestly, rather than
     /// inventing a time or dropping the sentence.
-    @Test func aBodyWithoutAnEndStillSaysBlockingContinues() {
+    @Test func aBodyWithoutAnEndStillSaysTheCommitmentContinues() {
         let body = QuitCopy.body(endTime: nil)
 
-        #expect(body.contains("Blocking continues until your Commitment ends."))
+        #expect(body.contains("Your Commitment continues in the background."))
     }
 }

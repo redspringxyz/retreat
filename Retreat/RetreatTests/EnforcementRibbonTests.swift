@@ -37,7 +37,7 @@ struct EnforcementRibbonTests {
 
         #expect(ribbon.tone == .ready)
         #expect(ribbon.label == "Ready")
-        #expect(ribbon.detail == "No active Commitment. Nothing is blocked right now.")
+        #expect(ribbon.detail == "No active Commitment. No websites blocked.")
     }
 
     @Test func setupIncompleteSaysWhatIsMissing() {
@@ -78,8 +78,7 @@ struct EnforcementRibbonTests {
         #expect(ribbon.label == "Degraded")
         #expect(
             ribbon.detail
-                == "Your Commitment is still running. Retreat keeps checking automatically "
-                + "until it ends."
+                == "Your Commitment is still running. Retreat keeps checking until it ends."
         )
         for forbidden in ["failed", "disabled", "broken", "inactive"] {
             #expect(!ribbon.detail.lowercased().contains(forbidden))
@@ -115,7 +114,7 @@ struct EnforcementRibbonTests {
 
             #expect(ribbon.tone == .degraded)
             #expect(ribbon.label == "Degraded")
-            #expect(ribbon.detail.contains("won’t take on a Commitment"))
+            #expect(ribbon.detail.contains("can’t start a Commitment"))
         }
     }
 

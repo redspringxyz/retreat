@@ -62,8 +62,8 @@ enum QuitCopy {
     /// - Parameter endTime: the projected end, already formatted (`"around
     ///   4:30 PM"`), or `nil` when Retreat cannot name one.
     static func body(endTime: String?) -> String {
-        let until = endTime ?? "your Commitment ends"
-        return "Blocking continues until \(until). Reopen any time to see status."
+        let duration = endTime.map { " until \($0)" } ?? ""
+        return "Your Commitment continues in the background\(duration). Reopen Retreat to check blocking."
     }
 
     static let keepOpen = "Keep Open"

@@ -76,8 +76,8 @@ enum UpdateCopy {
         case .commitmentActive(let endsAt):
             let endTime = formatter.text(for: endsAt, asOf: now)
             return """
-                Retreat \(update.version) will install after your Commitment ends \
-                (\(endTime)). Retreat asks before restarting.
+                You can install Retreat \(update.version) after your Commitment ends \(endTime). \
+                Retreat asks before restarting.
                 """
 
         case .enforcementStateUnknown:
@@ -85,9 +85,8 @@ enum UpdateCopy {
             // installs after your Commitment" here would be a promise about a
             // Commitment nobody has confirmed exists.
             return """
-                Retreat \(update.version) is downloaded and set aside. Retreat can’t confirm \
-                whether a Commitment is running right now, so it installs once it can see \
-                that none is — and it asks before restarting.
+                Retreat \(update.version) is downloaded. Once Retreat confirms that no Commitment is \
+                active, it will ask before installing the update and restarting.
                 """
         }
     }
@@ -108,10 +107,9 @@ enum UpdateCopy {
         let body =
             switch cause {
             case .commitmentActive:
-                "Your Commitment ended, so the update can go ahead. Retreat will "
-                    + "restart to finish."
+                "Your Commitment ended. Retreat will restart to install the update."
             case .enforcementStateUnknown, nil:
-                "The update is downloaded and ready. Retreat will restart to finish."
+                "Retreat will restart to install the update."
             }
         return UpdateInstallPrompt(
             title: "Install Retreat \(update.version)?",

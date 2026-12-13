@@ -193,6 +193,7 @@ struct CanonicalLanguageTests {
             ActiveCommitmentCopy.addWebsitesConfirm,
             ActiveCommitmentCopy.addWebsitesEmptyCollection,
             ActiveCommitmentCopy.typedWebsitePrompt, ActiveCommitmentCopy.typedWebsiteAdd,
+            ActiveCommitmentCopy.typedWebsiteClear,
             ActiveCommitmentCopy.typedWebsiteAlsoSaved, ActiveCommitmentCopy.nothingNewChosen,
             ActiveCommitmentCopy.alreadyBlocked(Domain("reddit.com")!),
             ActiveCommitmentCopy.oneWayReminder,

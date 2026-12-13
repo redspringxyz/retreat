@@ -107,7 +107,7 @@ struct DurationChoiceTests {
         let choice = DurationChoice(mode: .custom, customText: "24:01")
 
         #expect(choice.duration == nil)
-        #expect(choice.problem == "A Commitment can run for at most 24 hours.")
+        #expect(choice.problem == "Choose a duration of 24 hours or less.")
     }
 
     /// Both screens print the duration; both go through here so neither can
